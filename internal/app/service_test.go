@@ -1,0 +1,300 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/xigemax/apace/internal/config"
+	"github.com/xigemax/apace/internal/domain"
+	"github.com/xigemax/apace/internal/provider"
+)
+
+func TestStartTunnelStartsProvidersConcurrentlyAndToleratesPartialFailure(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+
+	entered := make(chan domain.ProviderID, 4)
+	release := make(chan struct{})
+	service.runners = map[domain.ProviderID]provider.Runner{
+		domain.ProviderCloudflare:   blockedRunner{id: domain.ProviderCloudflare, entered: entered, release: release, startErr: errors.New("cloudflare unavailable")},
+		domain.ProviderLocaltunnel:  blockedRunner{id: domain.ProviderLocaltunnel, entered: entered, release: release},
+		domain.ProviderServeo:       blockedRunner{id: domain.ProviderServeo, entered: entered, release: release},
+		domain.ProviderLocalhostRun: blockedRunner{id: domain.ProviderLocalhostRun, entered: entered, release: release},
+	}
+
+	profile, err := service.CreateTunnel(context.Background(), domain.CreateTunnelInput{
+		Name:       "并发四路",
+		LocalURL:   "http://127.0.0.1:8080",
+		ProviderID: domain.ProviderCloudflare,
+		ProviderIDs: []domain.ProviderID{
+			domain.ProviderCloudflare,
+			domain.ProviderLocaltunnel,
+			domain.ProviderServeo,
+			domain.ProviderLocalhostRun,
+		},
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := make(chan error, 1)
+	go func() {
+		_, startErr := service.StartTunnel(context.Background(), profile.ID, domain.StartTunnelInput{})
+		result <- startErr
+	}()
+
+	enteredProviders := make(map[domain.ProviderID]struct{}, 4)
+	for range 4 {
+		select {
+		case providerID := <-entered:
+			enteredProviders[providerID] = struct{}{}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("providers started sequentially; only %v entered Start", enteredProviders)
+		}
+	}
+	close(release)
+
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("partial provider failure returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("StartTunnel did not return")
+	}
+
+	saved, err := service.GetTunnel(context.Background(), profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.ProviderRuns) != 4 {
+		t.Fatalf("provider run count = %d, want 4", len(saved.ProviderRuns))
+	}
+	for _, run := range saved.ProviderRuns {
+		if run.ProviderID == domain.ProviderCloudflare {
+			if run.State != domain.RunError {
+				t.Fatalf("cloudflare state = %s, want ERROR", run.State)
+			}
+			continue
+		}
+		if run.State != domain.RunStarting {
+			t.Fatalf("%s state = %s, want STARTING", run.ProviderID, run.State)
+		}
+	}
+
+	if err := service.StopTunnel(context.Background(), profile.ID); err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := service.GetTunnel(context.Background(), profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range stopped.ProviderRuns {
+		if run.ProviderID == domain.ProviderCloudflare {
+			continue
+		}
+		if run.State != domain.RunStopped {
+			t.Fatalf("%s state after stop = %s, want STOPPED", run.ProviderID, run.State)
+		}
+	}
+}
+
+func TestStaticSiteTunnelLifecycle(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+
+	draft, err := service.BeginStaticSite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AddStaticSiteFile(
+		context.Background(),
+		draft.ID,
+		"index.html",
+		[]byte("<!doctype html><title>Static Apace</title>"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	site, err := service.CompleteStaticSite(context.Background(), draft.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel, err := service.CreateTunnel(context.Background(), domain.CreateTunnelInput{
+		Name:         "静态站点",
+		SourceType:   domain.SourceStatic,
+		StaticSiteID: site.ID,
+		ProviderID:   domain.ProviderCloudflare,
+		HealthPath:   "/",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tunnel.SourceType != domain.SourceStatic || tunnel.StaticSite == nil {
+		t.Fatalf("static tunnel metadata missing: %+v", tunnel)
+	}
+	if !strings.HasPrefix(tunnel.LocalURL, "http://127.0.0.1:") || !strings.HasSuffix(tunnel.LocalURL, "/") {
+		t.Fatalf("static local URL = %q", tunnel.LocalURL)
+	}
+	response, err := http.Get(tunnel.LocalURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), "Static Apace") {
+		t.Fatalf("static site response status=%d body=%q", response.StatusCode, body)
+	}
+	if err := service.DeleteStaticSite(context.Background(), site.ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("DeleteStaticSite() error = %v, want conflict", err)
+	}
+	if err := service.DeleteTunnel(context.Background(), tunnel.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.GetStaticSite(context.Background(), site.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("static site after tunnel delete error = %v, want not found", err)
+	}
+}
+
+func TestStaticSiteTunnelURLRefreshesOnRestart(t *testing.T) {
+	paths := newTestPaths(t)
+	service := newTestServiceWithPaths(t, paths)
+
+	draft, err := service.BeginStaticSite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AddStaticSiteFile(
+		context.Background(),
+		draft.ID,
+		"index.html",
+		[]byte("<!doctype html><title>Persistent site</title>"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	site, err := service.CompleteStaticSite(context.Background(), draft.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel, err := service.CreateTunnel(context.Background(), domain.CreateTunnelInput{
+		Name:         "重启静态站点",
+		SourceType:   domain.SourceStatic,
+		StaticSiteID: site.ID,
+		ProviderID:   domain.ProviderCloudflare,
+		HealthPath:   "/",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	service = newTestServiceWithPaths(t, paths)
+	defer service.Close()
+	reloaded, err := service.GetTunnel(context.Background(), tunnel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.LocalURL == "" {
+		t.Fatalf("refreshed static local URL = %q (previous %q)", reloaded.LocalURL, tunnel.LocalURL)
+	}
+	response, err := http.Get(reloaded.LocalURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), "Persistent site") {
+		t.Fatalf("reloaded static response status=%d body=%q", response.StatusCode, body)
+	}
+}
+
+type blockedRunner struct {
+	id       domain.ProviderID
+	entered  chan<- domain.ProviderID
+	release  <-chan struct{}
+	startErr error
+}
+
+func (r blockedRunner) ID() domain.ProviderID {
+	return r.id
+}
+
+func (blockedRunner) Check(context.Context, domain.Provider) (domain.CoreStatus, error) {
+	return domain.CoreStatus{}, nil
+}
+
+func (r blockedRunner) Start(context.Context, provider.StartRequest) (provider.Session, error) {
+	r.entered <- r.id
+	<-r.release
+	if r.startErr != nil {
+		return nil, r.startErr
+	}
+	return &testSession{events: make(chan provider.Event)}, nil
+}
+
+type testSession struct {
+	events   chan provider.Event
+	stopOnce sync.Once
+}
+
+func (s *testSession) Events() <-chan provider.Event {
+	return s.events
+}
+
+func (s *testSession) Stop(context.Context) error {
+	s.stopOnce.Do(func() {
+		close(s.events)
+	})
+	return nil
+}
+
+func newTestService(t *testing.T) *Service {
+	t.Helper()
+	return newTestServiceWithPaths(t, newTestPaths(t))
+}
+
+func newTestPaths(t *testing.T) config.Paths {
+	t.Helper()
+	root := t.TempDir()
+	paths := config.Paths{
+		DataDir:   root,
+		DBPath:    filepath.Join(root, "apace.db"),
+		LogDir:    filepath.Join(root, "logs"),
+		TokenPath: filepath.Join(root, "api-token"),
+		CoreDir:   filepath.Join(root, "cores"),
+	}
+	for _, directory := range []string{paths.LogDir, paths.CoreDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return paths
+}
+
+func newTestServiceWithPaths(t *testing.T, paths config.Paths) *Service {
+	t.Helper()
+	service, err := New(context.Background(), Options{Paths: paths, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service
+}

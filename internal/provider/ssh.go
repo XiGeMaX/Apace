@@ -1,0 +1,232 @@
+package provider
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/xigemax/apace/internal/domain"
+	"golang.org/x/crypto/ssh"
+)
+
+var sshURL = regexp.MustCompile(`https://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s]*)?`)
+
+type SSHRunner struct {
+	ProviderID domain.ProviderID
+	Name       string
+}
+
+func (s SSHRunner) ID() domain.ProviderID {
+	return s.ProviderID
+}
+
+func (s SSHRunner) Check(ctx context.Context, config domain.Provider) (domain.CoreStatus, error) {
+	status := domain.CoreStatus{
+		ProviderID: s.ProviderID,
+		Mode:       domain.CoreModeBuiltin,
+		Version:    "builtin",
+		CheckedAt:  time.Now().UTC(),
+	}
+	host := config.SSHHost
+	port := config.SSHPort
+	if host == "" {
+		status.Message = "SSH 主机未配置"
+		return status, nil
+	}
+	if port == 0 {
+		port = 22
+	}
+	dialer := net.Dialer{Timeout: 5 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		status.Message = err.Error()
+		return status, nil
+	}
+	_ = conn.Close()
+	status.Available = true
+	status.Message = "SSH 端点可达"
+	return status, nil
+}
+
+func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, error) {
+	host := strings.TrimSpace(request.Provider.SSHHost)
+	port := request.Provider.SSHPort
+	if host == "" {
+		return nil, fmt.Errorf("%s SSH host is empty", s.Name)
+	}
+	if port == 0 {
+		port = 22
+	}
+	local, err := targetAddress(request.Profile.LocalURL)
+	if err != nil {
+		return nil, err
+	}
+	session := newSession(ctx)
+	session.log("INFO", fmt.Sprintf("正在连接 %s:%d", host, port))
+	config := &ssh.ClientConfig{
+		User:            request.Provider.SSHUser,
+		HostKeyCallback: hostKeyCallback(host, port, request.VerifyHostKey),
+		Timeout:         15 * time.Second,
+	}
+	if config.User == "" {
+		config.User = "apace"
+	}
+	dialer := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	conn, err := dialer.DialContext(session.ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		session.finish()
+		return nil, fmt.Errorf("connecting to %s: %w", host, err)
+	}
+	clientConn, channels, requests, err := ssh.NewClientConn(conn, net.JoinHostPort(host, strconv.Itoa(port)), config)
+	if err != nil {
+		_ = conn.Close()
+		session.finish()
+		return nil, fmt.Errorf("SSH handshake: %w", err)
+	}
+	client := ssh.NewClient(clientConn, channels, requests)
+	session.log("INFO", "SSH 已连接")
+
+	listener, err := client.Listen("tcp", "0.0.0.0:80")
+	if err != nil {
+		_ = client.Close()
+		session.finish()
+		return nil, fmt.Errorf("requesting remote forward: %w", err)
+	}
+	session.setStopFunc(func() {
+		_ = listener.Close()
+		_ = client.Close()
+	})
+	session.log("INFO", "SSH 远端转发已创建")
+
+	if !session.addWorker() {
+		_ = client.Close()
+		session.finish()
+		return nil, fmt.Errorf("SSH session could not start")
+	}
+	go func() {
+		defer session.wg.Done()
+		s.readBanner(session, client)
+	}()
+	if !session.addWorker() {
+		_ = client.Close()
+		session.finish()
+		return nil, fmt.Errorf("SSH session could not start")
+	}
+	go func() {
+		s.acceptForwarded(session, listener, local)
+		_ = listener.Close()
+		_ = client.Close()
+		session.wg.Done()
+		session.finish()
+	}()
+	return session, nil
+}
+
+func (s SSHRunner) readBanner(session *session, client *ssh.Client) {
+	sshSession, err := client.NewSession()
+	if err != nil {
+		session.log("WARN", "无法读取服务端链接输出: "+err.Error())
+		return
+	}
+	defer sshSession.Close()
+	stdout, _ := sshSession.StdoutPipe()
+	stderr, _ := sshSession.StderrPipe()
+	_ = sshSession.RequestPty("xterm-256color", 40, 120, ssh.TerminalModes{})
+	if err := sshSession.Shell(); err != nil {
+		session.log("WARN", "无法启动 SSH 会话: "+err.Error())
+		return
+	}
+	lines := make(chan string, 16)
+	go scanSSHLines(session.ctx, stdout, lines)
+	go scanSSHLines(session.ctx, stderr, lines)
+	timeout := time.NewTimer(30 * time.Second)
+	defer timeout.Stop()
+	var found bool
+	for !found {
+		select {
+		case <-session.ctx.Done():
+			return
+		case <-timeout.C:
+			session.emit(Event{Type: EventError, Error: "SSH 服务端在 30 秒内未返回公网链接"})
+			return
+		case line := <-lines:
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			session.log("INFO", line)
+			if match := sshURL.FindString(line); match != "" {
+				found = true
+				session.emit(Event{Type: EventURL, URL: strings.TrimRight(match, ".,)")})
+			}
+		}
+	}
+	_ = sshSession.Wait()
+}
+
+func (s SSHRunner) acceptForwarded(session *session, listener net.Listener, local target) {
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if session.ctx.Err() == nil {
+				session.emit(Event{Type: EventError, Error: "SSH 转发连接结束: " + err.Error()})
+			}
+			return
+		}
+		if !session.addWorker() {
+			_ = conn.Close()
+			return
+		}
+		go func() {
+			defer session.wg.Done()
+			defer conn.Close()
+			localConn, err := local.dial(session.ctx)
+			if err != nil {
+				session.log("WARN", "本地地址不可达: "+err.Error())
+				return
+			}
+			defer localConn.Close()
+			done := make(chan struct{}, 2)
+			go func() {
+				_, _ = io.Copy(localConn, conn)
+				done <- struct{}{}
+			}()
+			go func() {
+				_, _ = io.Copy(conn, localConn)
+				done <- struct{}{}
+			}()
+			<-done
+		}()
+	}
+}
+
+func hostKeyCallback(host string, port int, verify HostKeyVerifier) ssh.HostKeyCallback {
+	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		fingerprint := ssh.FingerprintSHA256(key)
+		if verify == nil {
+			return nil
+		}
+		if err := verify(host, port, fingerprint); err != nil {
+			return err
+		}
+		return nil
+	}
+}
+
+func scanSSHLines(ctx context.Context, reader io.Reader, lines chan<- string) {
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
+	for scanner.Scan() {
+		select {
+		case lines <- scanner.Text():
+		case <-ctx.Done():
+			return
+		}
+	}
+}

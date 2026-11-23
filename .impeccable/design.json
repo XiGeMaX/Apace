@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-23T12:55:37Z",
+  "title": "Design System: Apace快速隧道",
+  "extensions": {
+    "colorMeta": {
+      "ground": { "role": "neutral", "displayName": "Mineral Ground", "canonical": "#e9ebe6", "tonalRamp": ["#272923", "#41463a", "#5b6350", "#757f66", "#8f9980", "#b4bbaa", "#d2d6cc", "#f0f1ee"] },
+      "ground-deep": { "role": "neutral", "displayName": "Deep Mineral", "canonical": "#dfe3de", "tonalRamp": ["#252924", "#3d443b", "#556052", "#6d7c69", "#879683", "#afb9ac", "#cfd5cd", "#eff1ee"] },
+      "surface": { "role": "neutral", "displayName": "Quiet Instrument Surface", "canonical": "#f7f8f4", "tonalRamp": ["#292c20", "#464c34", "#636c47", "#7f8c59", "#99a673", "#bbc3a2", "#d6dbc7", "#f1f3ec"] },
+      "surface-solid": { "role": "neutral", "displayName": "Instrument White", "canonical": "#fbfcf8", "tonalRamp": ["#2c311b", "#4a552a", "#6a7b38", "#8aa145", "#a3ba5e", "#c2d194", "#dae3bf", "#f3f6ea"] },
+      "surface-press": { "role": "neutral", "displayName": "Pressed Mineral", "canonical": "#eef1ec", "tonalRamp": ["#252a22", "#3e4838", "#57664d", "#6f8461", "#899e7b", "#b0bea7", "#d0d8ca", "#eff2ed"] },
+      "ink": { "role": "primary", "displayName": "Ink Structure", "canonical": "#17343f", "tonalRamp": ["#192c33", "#274b59", "#326b80", "#3d8ba8", "#57a4c2", "#8fc3d6", "#bcdbe6", "#e9f3f7"] },
+      "ink-soft": { "role": "neutral", "displayName": "Soft Ink", "canonical": "#52676c", "tonalRamp": ["#22292a", "#384447", "#4e6065", "#637c82", "#7d969c", "#a8b9bd", "#cbd5d7", "#eef1f2"] },
+      "ink-faint": { "role": "neutral", "displayName": "Faint Ink", "canonical": "#66797b", "tonalRamp": ["#242829", "#3b4445", "#516061", "#687b7d", "#829597", "#abb8ba", "#cdd5d5", "#eef1f1"] },
+      "line": { "role": "neutral", "displayName": "Hairline", "canonical": "#c9d1cb", "tonalRamp": ["#242825", "#3b443e", "#536056", "#6a7c6e", "#839588", "#acb9af", "#cdd5cf", "#eef1ef"] },
+      "line-strong": { "role": "neutral", "displayName": "Strong Hairline", "canonical": "#aab7b1", "tonalRamp": ["#242926", "#3b4440", "#52605a", "#697c73", "#83968d", "#acb9b3", "#cdd5d1", "#eef1f0"] },
+      "teal": { "role": "secondary", "displayName": "Live Teal", "canonical": "#087f75", "tonalRamp": ["#0e3f3a", "#116f67", "#0fa397", "#0ed8c7", "#27f1e0", "#6ff6eb", "#a9faf3", "#e2fdfb"] },
+      "teal-dark": { "role": "secondary", "displayName": "Deep Signal Teal", "canonical": "#00675f", "tonalRamp": ["#0b423e", "#0a756d", "#05ada0", "#00e6d4", "#1affed", "#66fff3", "#a3fff8", "#e0fffd"] },
+      "teal-soft": { "role": "secondary", "displayName": "Teal Wash", "canonical": "#d9eeea", "tonalRamp": ["#1c312d", "#2b544c", "#39796d", "#479f8e", "#60b8a7", "#95d0c5", "#c0e3dc", "#eaf6f3"] },
+      "amber": { "role": "tertiary", "displayName": "Attention Amber", "canonical": "#955500", "tonalRamp": ["#422a0b", "#75470a", "#ad6505", "#e68300", "#ff9c1a", "#ffbd66", "#ffd8a3", "#fff2e0"] },
+      "amber-soft": { "role": "tertiary", "displayName": "Amber Wash", "canonical": "#f4e6cb", "tonalRamp": ["#382c14", "#634b1d", "#906b23", "#bd8a28", "#d7a442", "#e4c281", "#efdbb3", "#faf3e6"] },
+      "red": { "role": "tertiary", "displayName": "Fault Red", "canonical": "#ad3732", "tonalRamp": ["#351817", "#5d2522", "#882f2b", "#b23933", "#cc524d", "#dd8c88", "#eabab8", "#f8e8e7"] },
+      "red-soft": { "role": "tertiary", "displayName": "Fault Wash", "canonical": "#f3dcda", "tonalRamp": ["#341a18", "#5b2924", "#84352e", "#ad4238", "#c75b52", "#da928b", "#e9bdba", "#f8e9e8"] },
+      "focus": { "role": "primary", "displayName": "Focus Blue", "canonical": "#2e6d9f", "tonalRamp": ["#172835", "#22435d", "#2b5f87", "#337ab2", "#4d94cc", "#88b7dd", "#b8d4ea", "#e7f1f8"] }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "View Headline", "purpose": "View titles only; never marketing-scale display copy." },
+      "title": { "displayName": "Ledger Title", "purpose": "Tunnel, provider, and compact section titles." },
+      "body": { "displayName": "Interface Body", "purpose": "Instructions, descriptions, and dense product copy." },
+      "label": { "displayName": "Control Label", "purpose": "Buttons, status marks, field labels, and navigation." },
+      "machine": { "displayName": "Machine Value", "purpose": "URLs, versions, latency, timestamps, and aligned data." }
+    },
+    "shadows": [
+      { "name": "drawer-edge", "value": "-16px 0 48px rgba(17, 43, 51, 0.18)", "purpose": "Lifts the edit sheet from the dimmed ledger." },
+      { "name": "floating-surface", "value": "0 20px 56px rgba(17, 43, 51, 0.2)", "purpose": "Lifts the QR dialog above its scrim." },
+      { "name": "transient-toast", "value": "0 10px 28px rgba(17, 43, 51, 0.22)", "purpose": "Keeps temporary feedback legible over the working plane." }
+    ],
+    "motion": [
+      { "name": "press-feedback", "value": "scale(0.975), 90ms ease-out", "purpose": "Immediate pointer-down response for controls." },
+      { "name": "surface-enter", "value": "opacity 180ms ease-out; panel spring bounce 0 duration 360ms", "purpose": "Spatially anchors drawers and dialogs without overshoot." },
+      { "name": "surface-exit", "value": "opacity 160ms ease-in; panel x 22px scale 0.99", "purpose": "Returns the surface along its entry path." },
+      { "name": "reduced-motion", "value": "100–120ms opacity cross-fade", "purpose": "Preserves state feedback without vestibular travel." }
+    ],
+    "breakpoints": [
+      { "name": "wide-dense", "value": "1180px" },
+      { "name": "compact-rail", "value": "900px" },
+      { "name": "top-navigation", "value": "720px" },
+      { "name": "icon-navigation", "value": "460px" },
+      { "name": "minimum-window", "value": "900x620 desktop; 320px minimum web width" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ink action for creating, saving, or confirming.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M12 5v14M5 12h14\"/></svg>新建隧道</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 13px;color:#fbfcf8;background:#17343f;border:1px solid #17343f;border-radius:7px;font:620 12.5px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;white-space:nowrap;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,transform 90ms ease-out}.ds-btn-primary:hover{background:#234853;border-color:#234853}.ds-btn-primary:active{transform:scale(.975)}.ds-btn-primary:focus-visible{outline:2px solid #2e6d9f;outline-offset:2px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Quiet outlined action for inspection and reversible operations.",
+      "html": "<button class=\"ds-btn-secondary\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M20 6 9 17l-5-5\"/></svg>检查</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 13px;color:#17343f;background:rgba(251,252,248,.5);border:1px solid #c9d1cb;border-radius:7px;font:620 12.5px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;white-space:nowrap;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,transform 90ms ease-out}.ds-btn-secondary:hover{background:#fbfcf8;border-color:#aab7b1}.ds-btn-secondary:active{transform:scale(.975)}.ds-btn-secondary:focus-visible{outline:2px solid #2e6d9f;outline-offset:2px}"
+    },
+    {
+      "name": "Icon Action",
+      "kind": "button",
+      "description": "Compact labeled action used in dense tunnel and API rows.",
+      "html": "<button class=\"ds-icon-button\" aria-label=\"复制公网链接\" title=\"复制公网链接\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/></svg></button>",
+      "css": ".ds-icon-button{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;color:#52676c;background:transparent;border:1px solid transparent;border-radius:7px;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out,transform 90ms ease-out}.ds-icon-button:hover{color:#17343f;background:#eef1ec;border-color:#c9d1cb}.ds-icon-button:active{transform:scale(.975)}.ds-icon-button:focus-visible{outline:2px solid #2e6d9f;outline-offset:2px}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Instrument-white field for durable tunnel and API configuration.",
+      "html": "<label class=\"ds-field\"><span>本地穿透地址</span><input value=\"http://127.0.0.1:8080\"></label>",
+      "css": ".ds-field{display:grid;gap:6px;min-width:0;color:#52676c;font:560 11.5px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif}.ds-field input{width:100%;min-width:0;min-height:40px;padding:8px 10px;color:#17343f;background:#fbfcf8;border:1px solid #c9d1cb;border-radius:6px;font:400 14px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;caret-color:#00675f}.ds-field input:hover{border-color:#aab7b1}.ds-field input:focus{border-color:#2e6d9f;outline:0;box-shadow:0 0 0 2px rgba(46,109,159,.16)}"
+    },
+    {
+      "name": "Live Status",
+      "kind": "chip",
+      "refersTo": "status-live",
+      "description": "Explicit online or healthy state with a small signal dot.",
+      "html": "<span class=\"ds-status-live\"><i></i>在线</span>",
+      "css": ".ds-status-live{display:inline-flex;align-items:center;gap:7px;min-height:26px;padding:0 9px;color:#00675f;background:#d9eeea;border:1px solid #b7dcd6;border-radius:999px;font:600 11.5px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;white-space:nowrap}.ds-status-live i{width:6px;height:6px;background:#087f75;border-radius:50%;box-shadow:0 0 0 3px rgba(8,127,117,.12)}"
+    },
+    {
+      "name": "Warning Status",
+      "kind": "chip",
+      "refersTo": "status-warn",
+      "description": "Amber state for usable providers or links requiring attention.",
+      "html": "<span class=\"ds-status-warn\"><i></i>链路降级</span>",
+      "css": ".ds-status-warn{display:inline-flex;align-items:center;gap:7px;min-height:26px;padding:0 9px;color:#955500;background:#f4e6cb;border:1px solid #e3ceab;border-radius:999px;font:600 11.5px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;white-space:nowrap}.ds-status-warn i{width:6px;height:6px;background:#955500;border-radius:50%}"
+    },
+    {
+      "name": "Primary Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Schematic rail item; the active state becomes a quiet instrument surface.",
+      "html": "<button class=\"ds-nav-item\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><circle cx=\"6\" cy=\"19\" r=\"3\"/><path d=\"M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15\"/><circle cx=\"18\" cy=\"5\" r=\"3\"/></svg><span>隧道</span></button>",
+      "css": ".ds-nav-item{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;gap:10px;min-height:42px;padding:0 11px;color:#17343f;text-align:start;background:#f7f8f4;border:1px solid #c9d1cb;border-radius:7px;font:650 11.5px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;cursor:pointer}.ds-nav-item svg{color:#00675f}.ds-nav-item:hover{background:#fbfcf8}.ds-nav-item:focus-visible{outline:2px solid #2e6d9f;outline-offset:2px}"
+    },
+    {
+      "name": "Tunnel Ledger Row",
+      "kind": "custom",
+      "description": "Signature route view connecting local origin, provider, public URL, and health.",
+      "html": "<article class=\"ds-ledger\"><header><strong>设计预览</strong><span>在线</span></header><div class=\"ds-route\"><section><small>LOCAL</small><code>http://127.0.0.1:5173</code></section><div class=\"ds-provider\"><i></i><b>CF</b><i></i></div><section><small>PUBLIC · Cloudflare</small><code>https://quiet-forest-17.trycloudflare.com</code></section></div><footer><span>健康度 <strong>96</strong></span><span>健康 · 214ms</span></footer></article>",
+      "css": ".ds-ledger{position:relative;padding:22px 8px 23px;background:rgba(251,252,248,.4);border-top:1px solid #087f75;border-bottom:1px solid #c9d1cb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif}.ds-ledger header{display:flex;align-items:center;gap:9px;margin-bottom:14px;color:#17343f}.ds-ledger header strong{font-size:16px}.ds-ledger header span{padding:3px 8px;color:#00675f;background:#d9eeea;border:1px solid #b7dcd6;border-radius:999px;font-size:10.5px}.ds-route{display:grid;grid-template-columns:1fr 76px 1.35fr;align-items:center;gap:8px}.ds-route section{min-width:0}.ds-route small{display:block;margin-bottom:5px;color:#66797b;font:700 9.5px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:.08em}.ds-route code{display:block;overflow:hidden;color:#17343f;font:540 11.5px/1.4 'SFMono-Regular','Cascadia Code',monospace;text-overflow:ellipsis;white-space:nowrap}.ds-route section:last-child code{color:#00675f}.ds-provider{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:7px}.ds-provider i{height:1px;background:#aab7b1}.ds-provider b{display:grid;place-items:center;min-width:30px;height:24px;color:#52676c;background:#fbfcf8;border:1px solid #c9d1cb;border-radius:5px;font:600 9.5px/1 'SFMono-Regular',monospace}.ds-ledger footer{display:flex;justify-content:space-between;margin-top:13px;padding-top:10px;color:#66797b;border-top:1px dotted #aab7b1;font-size:10.5px}.ds-ledger footer strong{color:#00675f;font:16px/1 'SFMono-Regular',monospace}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Signal Ledger",
+    "overview": "Signal Ledger treats the application as an instrument for reading and steering a live network. Its structure is schematic rather than promotional: a stable navigation rail frames a broad working plane, and each tunnel reads as a chain from local origin through a provider to a public endpoint. The system is deliberately quiet at rest. Mineral neutrals establish the field, ink blue carries structure, and teal appears only when a live signal deserves attention. Amber and red are reserved for risk and failure. Motion is short, physical, and state-driven. Controls answer on press; the edit sheet follows one spatial path; live signals settle without celebratory bounce.",
+    "keyCharacteristics": [
+      "Schematic navigation rail and broad ledger rows.",
+      "Mineral ground, ink structure, teal live state, amber/red faults.",
+      "Compact system typography with mono reserved for URLs and machine values.",
+      "Hairline separators and tonal layering instead of card grids.",
+      "Fast press feedback, spring panel motion, and no marketing composition."
+    ],
+    "rules": [
+      { "name": "The Semantic Rarity Rule", "body": "Teal, amber, and red communicate state; they are never decorative fills or generic accents.", "section": "colors" },
+      { "name": "The Machine-Value Rule", "body": "Monospace is evidence of a literal value, never a costume for technical atmosphere.", "section": "typography" },
+      { "name": "The Ledger-Not-Cards Rule", "body": "Information belongs in aligned rows and bands; cards are reserved for genuinely floating or isolated tools.", "section": "layout" },
+      { "name": "The Flat-at-Rest Rule", "body": "Wide surfaces do not carry ambient shadows. Elevation is a temporary response to a floating layer or transient state.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do preserve the 220px rail, ledger rows, and full-width hairline bands.",
+      "Do reserve teal for live/healthy, amber for attention, and red for faults.",
+      "Do use tabular mono for URLs, versions, latency, and timestamps.",
+      "Do provide hover, focus, active, disabled, loading, error, and empty states.",
+      "Do keep overlays interruptible in placement and reduced-motion safe."
+    ],
+    "donts": [
+      "Don't build the application from repeated interchangeable cards.",
+      "Don't use gradients, decorative orbs, marketing heroes, or ornamental glow.",
+      "Don't use color as the only status signal.",
+      "Don't use system-sans display treatments at landing-page scale.",
+      "Don't add wide shadows to resting ledger rows or nested surfaces."
+    ]
+  }
+}

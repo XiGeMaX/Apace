@@ -1,0 +1,1131 @@
+openapi: 3.1.0
+info:
+  title: Apace REST API
+  version: 0.1.0
+  description: |
+    Local-first temporary tunnel management API. All resource endpoints use a
+    bearer token. Mutating requests accept an `Idempotency-Key` header; replaying
+    the same JSON request returns the original response. Static site multipart
+    uploads are not replay-safe and must not be retried blindly with a new site.
+servers:
+  - url: http://127.0.0.1:17890/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Check API liveness
+      security: []
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataEnvelope"
+  /openapi.json:
+    get:
+      summary: Download the OpenAPI document
+      security: []
+      operationId: getOpenAPI
+      responses:
+        "200":
+          description: OpenAPI contract.
+          content:
+            application/json:
+              schema:
+                type: object
+  /providers:
+    get:
+      summary: List tunnel providers
+      operationId: listProviders
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Providers in priority order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /providers/{providerId}:
+    parameters:
+      - $ref: "#/components/parameters/ProviderId"
+    get:
+      summary: Get provider configuration
+      operationId: getProvider
+      responses:
+        "200":
+          description: Provider configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Update provider configuration
+      operationId: updateProvider
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderUpdate"
+      responses:
+        "200":
+          description: Updated provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /providers/{providerId}/core-checks:
+    parameters:
+      - $ref: "#/components/parameters/ProviderId"
+    post:
+      summary: Check provider core installation
+      operationId: checkProviderCore
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Core check result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /providers/{providerId}/core-installations:
+    parameters:
+      - $ref: "#/components/parameters/ProviderId"
+    post:
+      summary: Install or update provider core
+      operationId: installProviderCore
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: Core installation queued.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /providers/{providerId}/core-rollbacks:
+    parameters:
+      - $ref: "#/components/parameters/ProviderId"
+    post:
+      summary: Roll back provider core
+      operationId: rollbackProviderCore
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: Core rollback queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /providers/{providerId}/host-key:
+    parameters:
+      - $ref: "#/components/parameters/ProviderId"
+    get:
+      summary: Get trusted provider SSH host key
+      operationId: getProviderHostKey
+      responses:
+        "200":
+          description: Trusted SSH host key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      summary: Reset provider SSH host key
+      operationId: resetProviderHostKey
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Host key removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /static-sites:
+    post:
+      summary: Publish an uploaded static site
+      description: |
+        Upload one HTML-based site as multipart form data. A site is limited to
+        500 files, 20 MiB per file, 100 MiB total, and 1024 bytes per relative
+        path. Hidden files, absolute paths, backslashes, and `..` segments are
+        rejected. Paths must match the multipart files one-to-one when supplied.
+        This endpoint is not replay-safe; do not retry an ambiguous upload with
+        the same intent without first checking whether a site was created.
+      operationId: createStaticSite
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: binary
+                paths:
+                  type: array
+                  description: Relative destination paths matching `files` by index.
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    maxLength: 1024
+            encoding:
+              files:
+                contentType: application/octet-stream
+      responses:
+        "201":
+          description: Static site published.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaticSiteEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /static-sites/{siteId}:
+    parameters:
+      - $ref: "#/components/parameters/StaticSiteId"
+    get:
+      summary: Get static site metadata
+      operationId: getStaticSite
+      responses:
+        "200":
+          description: Static site metadata and file inventory.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaticSiteEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: Delete an unused static site
+      operationId: deleteStaticSite
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Static site deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /tunnels:
+    get:
+      summary: List tunnel profiles
+      operationId: listTunnels
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Tunnel profiles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TunnelList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      summary: Create a tunnel profile
+      operationId: createTunnel
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TunnelCreate"
+            example:
+              name: 本地预览
+              sourceType: LOCAL
+              localUrl: http://127.0.0.1:5173
+              providerId: cloudflare
+              providerIds: [cloudflare, localtunnel, serveo, localhost.run]
+              autoStart: false
+              healthPath: /
+              healthIntervalSeconds: 30
+      responses:
+        "201":
+          description: Tunnel created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TunnelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /tunnels/{tunnelId}:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+    get:
+      summary: Get a tunnel profile
+      operationId: getTunnel
+      responses:
+        "200":
+          description: Tunnel profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TunnelEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Update a tunnel profile
+      operationId: updateTunnel
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TunnelUpdate"
+      responses:
+        "200":
+          description: Tunnel updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TunnelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+    delete:
+      summary: Delete a tunnel profile
+      operationId: deleteTunnel
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Tunnel deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /tunnels/{tunnelId}/runs:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+    get:
+      summary: List tunnel run history
+      operationId: listTunnelRuns
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Tunnel run history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      summary: Start a tunnel
+      operationId: startTunnel
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                replaceActive:
+                  type: boolean
+                  default: false
+      responses:
+        "202":
+          description: Tunnel run accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+  /tunnels/{tunnelId}/health-checks:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+    post:
+      summary: Check tunnel health
+      operationId: checkTunnelHealth
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: runId
+          in: query
+          required: false
+          description: Check one provider run instead of every active provider.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Health snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /tunnels/{tunnelId}/logs:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+    get:
+      summary: List tunnel logs
+      operationId: listTunnelLogs
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Structured log events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /runs/{runId}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      summary: Get tunnel run
+      operationId: getRun
+      responses:
+        "200":
+          description: Current run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: Stop tunnel run
+      operationId: stopRun
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Run stopped.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /operations/{operationId}:
+    parameters:
+      - $ref: "#/components/parameters/OperationId"
+    get:
+      summary: Get asynchronous operation
+      operationId: getOperation
+      responses:
+        "200":
+          description: Asynchronous operation status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    ProviderId:
+      name: providerId
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [cloudflare, localtunnel, serveo, localhost.run]
+    TunnelId:
+      name: tunnelId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    StaticSiteId:
+      name: siteId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    OperationId:
+      name: operationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Stable client-generated key for replay-safe mutating requests.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[A-Za-z0-9._:-]+$"
+    PageLimit:
+      name: limit
+      in: query
+      required: false
+      description: Number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque next-page cursor returned by the previous response.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Request input is malformed or contains an invalid idempotency key or cursor.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Bearer token is missing or invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: The requested resource does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: The request conflicts with the current resource or idempotency state.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnsupportedMediaType:
+      description: The request body is not application/json.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnprocessableEntity:
+      description: The request is well-formed but violates validation or idempotency rules.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    DataEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: {}
+    PageMetadata:
+      type: object
+      required: [hasMore]
+      properties:
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page.
+        hasMore:
+          type: boolean
+    ProviderEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Provider"
+    ProviderList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Provider"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
+    TunnelEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Tunnel"
+    TunnelList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tunnel"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
+    StaticSiteEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/StaticSite"
+    StaticSite:
+      type: object
+      required:
+        [id, entryPath, fileCount, totalSize, files, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        entryPath:
+          type: string
+          description: HTML entry selected by the static web server.
+        fileCount:
+          type: integer
+          minimum: 1
+          maximum: 500
+        totalSize:
+          type: integer
+          minimum: 1
+          maximum: 104857600
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaticSiteFile"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    StaticSiteFile:
+      type: object
+      required: [path, size]
+      properties:
+        path:
+          type: string
+          maxLength: 1024
+        size:
+          type: integer
+          minimum: 0
+          maximum: 20971520
+    RunEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Run"
+    RunList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Run"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
+    LogList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Log"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
+    OperationEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Operation"
+    Provider:
+      type: object
+      required: [id, name, coreMode, priority, status, updatedAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        coreMode:
+          type: string
+          enum: [BUILTIN, MANAGED, EXTERNAL]
+        corePath:
+          type: string
+        coreVersion:
+          type: string
+        endpoint:
+          type: string
+          format: uri
+        sshHost:
+          type: string
+        sshPort:
+          type: integer
+        priority:
+          type: integer
+        status:
+          type: string
+          enum: [UNKNOWN, HEALTHY, USABLE, DEGRADED, STOPPED]
+        lastCheckedAt:
+          type: string
+          format: date-time
+        lastError:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    ProviderUpdate:
+      type: object
+      properties:
+        coreMode:
+          type: string
+          enum: [BUILTIN, MANAGED, EXTERNAL]
+        corePath:
+          type: string
+        endpoint:
+          type: string
+          format: uri
+        sshHost:
+          type: string
+        sshPort:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        sshUser:
+          type: string
+        priority:
+          type: integer
+    Tunnel:
+      type: object
+      required:
+        [id, name, sourceType, localUrl, providerId, isEnabled, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sourceType:
+          type: string
+          enum: [LOCAL, STATIC]
+          description: LOCAL forwards a user-managed URL; STATIC uses Apace's built-in web server.
+        localUrl:
+          type: string
+          format: uri
+          description: Public tunnel target. For STATIC profiles this is a private loopback origin.
+        staticSiteId:
+          type: string
+          format: uuid
+          description: Required when sourceType is STATIC.
+        staticSite:
+          $ref: "#/components/schemas/StaticSite"
+        providerId:
+          type: string
+          description: Primary provider. Kept for clients that only understand one route.
+        providerIds:
+          type: array
+          description: All configured providers in Cloudflare-first canonical order.
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum: [cloudflare, localtunnel, serveo, localhost.run]
+        isEnabled:
+          type: boolean
+        autoStart:
+          type: boolean
+        healthPath:
+          type: string
+        healthIntervalSeconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+        expectedStatusMin:
+          type: integer
+        expectedStatusMax:
+          type: integer
+        version:
+          type: integer
+        currentRun:
+          $ref: "#/components/schemas/Run"
+        providerRuns:
+          type: array
+          description: Latest run for each configured provider, in providerIds order.
+          items:
+            $ref: "#/components/schemas/Run"
+    TunnelCreate:
+      type: object
+      required: [name, providerId]
+      additionalProperties: false
+      oneOf:
+        - required: [localUrl]
+          properties:
+            sourceType:
+              enum: [LOCAL]
+        - required: [sourceType, staticSiteId]
+          properties:
+            sourceType:
+              const: STATIC
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        sourceType:
+          type: string
+          enum: [LOCAL, STATIC]
+          default: LOCAL
+          description: Omit for backward-compatible local URL tunnels.
+        localUrl:
+          type: string
+          format: uri
+          pattern: "^https?://"
+          description: Required when sourceType is LOCAL.
+        staticSiteId:
+          type: string
+          format: uuid
+          description: Required when sourceType is STATIC. The server computes localUrl.
+        providerId:
+          type: string
+          enum: [cloudflare, localtunnel, serveo, localhost.run]
+        providerIds:
+          type: array
+          description: Configure all routes for one local URL. Omit to preserve single-provider behavior.
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum: [cloudflare, localtunnel, serveo, localhost.run]
+        autoStart:
+          type: boolean
+        healthPath:
+          type: string
+          pattern: "^/"
+        healthIntervalSeconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+          default: 30
+        expectedStatusMin:
+          type: integer
+          minimum: 100
+          maximum: 599
+          default: 200
+        expectedStatusMax:
+          type: integer
+          minimum: 100
+          maximum: 599
+          default: 399
+    TunnelUpdate:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        sourceType:
+          type: string
+          enum: [LOCAL, STATIC]
+          description: Switching source type requires all provider runs to be stopped.
+        localUrl:
+          type: string
+          format: uri
+          pattern: "^https?://"
+          description: Ignored when sourceType is STATIC.
+        staticSiteId:
+          type: string
+          format: uuid
+          description: Required when sourceType is STATIC.
+        providerId:
+          type: string
+          enum: [cloudflare, localtunnel, serveo, localhost.run]
+        providerIds:
+          type: array
+          description: Replace the configured provider set. The first canonical entry becomes providerId.
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum: [cloudflare, localtunnel, serveo, localhost.run]
+        isEnabled:
+          type: boolean
+        autoStart:
+          type: boolean
+        healthPath:
+          type: string
+          pattern: "^/"
+        healthIntervalSeconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+        expectedStatusMin:
+          type: integer
+          minimum: 100
+          maximum: 599
+        expectedStatusMax:
+          type: integer
+          minimum: 100
+          maximum: 599
+        version:
+          type: integer
+          minimum: 1
+    Run:
+      type: object
+      required: [id, profileId, providerId, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        profileId:
+          type: string
+          format: uuid
+        providerId:
+          type: string
+        publicUrl:
+          type: string
+          format: uri
+        state:
+          type: string
+          enum: [STOPPED, STARTING, ONLINE, DEGRADED, STOPPING, ERROR, INTERRUPTED]
+        healthScore:
+          type: integer
+        healthState:
+          type: string
+          enum: [UNKNOWN, HEALTHY, USABLE, DEGRADED, STOPPED]
+        latencyMs:
+          type: integer
+        localReachable:
+          type: boolean
+        publicReachable:
+          type: boolean
+        lastError:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        lastHealthAt:
+          type: string
+          format: date-time
+    Log:
+      type: object
+      properties:
+        id:
+          type: integer
+        runId:
+          type: string
+        providerId:
+          type: string
+        level:
+          type: string
+        message:
+          type: string
+        fields:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+    Operation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        targetResourceId:
+          type: string
+        state:
+          type: string
+          enum: [QUEUED, RUNNING, SUCCEEDED, FAILED]
+        progress:
+          type: integer
+        result: {}
+        error:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Problem:
+      type: object
+      required: [type, title, status, code, requestId]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        requestId:
+          type: string
+

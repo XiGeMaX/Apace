@@ -1,0 +1,285 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useAppStore } from "./stores/app";
+import { providerNames } from "./lib/format";
+import type { PendingStaticFile } from "./lib/static-files";
+import type {
+  CreateTunnelInput,
+  StaticSite,
+  TunnelProfile,
+  TunnelRun,
+  ViewID,
+} from "./types";
+import AppSidebar from "./components/AppSidebar.vue";
+import ApiView from "./components/ApiView.vue";
+import LogsView from "./components/LogsView.vue";
+import ProvidersView from "./components/ProvidersView.vue";
+import QrDialog from "./components/QrDialog.vue";
+import SettingsView from "./components/SettingsView.vue";
+import ToastStack from "./components/ToastStack.vue";
+import TunnelDrawer from "./components/TunnelDrawer.vue";
+import TunnelList from "./components/TunnelList.vue";
+
+const store = useAppStore();
+const drawerOpen = ref(false);
+const editingTunnel = ref<TunnelProfile>();
+const qrTunnel = ref<TunnelProfile>();
+const qrRun = ref<TunnelRun>();
+const pendingStaticSiteId = ref("");
+let drawerSession = 0;
+
+const drawerSaving = computed(() =>
+  editingTunnel.value ? Boolean(store.busy[editingTunnel.value.id]) : Boolean(store.busy.create),
+);
+const qrURL = computed(() => qrRun.value?.publicUrl ?? "");
+const qrTitle = computed(() =>
+  qrTunnel.value && qrRun.value
+    ? `${qrTunnel.value.name} · ${providerNames[qrRun.value.providerId]}`
+    : "隧道",
+);
+const overlayOpen = computed(() => drawerOpen.value || Boolean(qrTunnel.value));
+let previousBodyOverflow = "";
+
+onMounted(() => {
+  void store.init();
+});
+
+watch(
+  () => store.activeView,
+  (view) => {
+    if (view === "logs" && store.selectedTunnelId) {
+      void store.loadLogs(store.selectedTunnelId);
+    }
+  },
+);
+
+watch(overlayOpen, (open) => {
+  if (open) {
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return;
+  }
+  document.body.style.overflow = previousBodyOverflow;
+});
+
+onBeforeUnmount(() => {
+  document.body.style.overflow = previousBodyOverflow;
+});
+
+function navigate(view: ViewID) {
+  store.activeView = view;
+}
+
+function openCreate() {
+  discardPendingStaticSite();
+  drawerSession += 1;
+  editingTunnel.value = undefined;
+  drawerOpen.value = true;
+}
+
+function openEdit(tunnel: TunnelProfile) {
+  discardPendingStaticSite();
+  drawerSession += 1;
+  editingTunnel.value = tunnel;
+  drawerOpen.value = true;
+}
+
+async function saveTunnel(input: CreateTunnelInput) {
+  try {
+    if (editingTunnel.value) {
+      await store.updateTunnel(editingTunnel.value.id, input);
+    } else {
+      await store.createTunnel(input);
+    }
+    if (pendingStaticSiteId.value === input.staticSiteId && input.sourceType === "STATIC") {
+      pendingStaticSiteId.value = "";
+    } else {
+      discardPendingStaticSite();
+    }
+    drawerOpen.value = false;
+    editingTunnel.value = undefined;
+  } catch {
+    // The store keeps the drawer context and reports the actionable backend error.
+  }
+}
+
+async function deleteTunnel(id: string) {
+  const tunnel = store.tunnels.find((item) => item.id === id);
+  if (!tunnel || !window.confirm(`删除“${tunnel.name}”？该操作不可撤销。`)) return;
+  await store.deleteTunnel(id);
+  discardPendingStaticSite();
+  drawerOpen.value = false;
+  editingTunnel.value = undefined;
+}
+
+async function uploadStaticFiles(files: PendingStaticFile[]): Promise<StaticSite> {
+  const session = drawerSession;
+  const previousPendingID = pendingStaticSiteId.value;
+  const site = await store.uploadStaticSite(files);
+  if (session !== drawerSession || !drawerOpen.value) {
+    discardStaticSite(site.id);
+    throw new Error("上传已取消");
+  }
+  pendingStaticSiteId.value = site.id;
+  if (previousPendingID && previousPendingID !== site.id) {
+    discardStaticSite(previousPendingID);
+  }
+  return site;
+}
+
+function closeDrawer() {
+  drawerSession += 1;
+  discardPendingStaticSite();
+  drawerOpen.value = false;
+  editingTunnel.value = undefined;
+}
+
+function discardPendingStaticSite() {
+  const siteID = pendingStaticSiteId.value;
+  pendingStaticSiteId.value = "";
+  if (siteID) discardStaticSite(siteID);
+}
+
+function discardStaticSite(siteID: string) {
+  void store.deleteStaticSite(siteID).catch((error) => {
+    store.notify(
+      "error",
+      "未保存的静态站点清理失败",
+      error instanceof Error ? error.message : String(error),
+    );
+  });
+}
+
+function showQR(tunnel: TunnelProfile, run: TunnelRun) {
+  if (!run.publicUrl) return;
+  qrTunnel.value = tunnel;
+  qrRun.value = run;
+}
+
+function showLogs(tunnel: TunnelProfile) {
+  void store.loadLogs(tunnel.id);
+  store.activeView = "logs";
+}
+
+async function copyAPIToken() {
+  try {
+    const value = await store.revealToken();
+    await store.copyText(value, "API Token 已复制");
+  } catch (error) {
+    store.notify("error", "无法读取 Token", error instanceof Error ? error.message : String(error));
+  }
+}
+</script>
+
+<template>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <div class="app-shell" :inert="drawerOpen || Boolean(qrTunnel)">
+    <AppSidebar
+      :active="store.activeView"
+      :version="store.version"
+      :demo-mode="store.demoMode"
+      @navigate="navigate"
+    />
+
+    <main id="main-content" class="app-main" tabindex="-1">
+      <div v-if="store.loading" class="loading-ledger" aria-live="polite" aria-label="正在载入隧道">
+        <div class="loading-ledger__header"></div>
+        <div v-for="index in 3" :key="index" class="loading-ledger__row">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+      </div>
+
+      <template v-else>
+        <Transition name="view-swap" mode="out-in">
+          <div :key="store.activeView" class="view-stage">
+            <TunnelList
+              v-if="store.activeView === 'tunnels'"
+              :tunnels="store.tunnels"
+              :providers="store.providers"
+              :busy="store.busy"
+              :active-count="store.activeCount"
+              :route-online-count="store.routeOnlineCount"
+              :attention-count="store.attentionCount"
+              @create="openCreate"
+              @edit="openEdit"
+              @qr="showQR"
+              @logs="showLogs"
+              @copy="(url) => store.copyText(url, '公网链接已复制')"
+              @start="(id) => store.startTunnel(id)"
+              @stop="(id) => store.stopTunnel(id)"
+              @toggle-enabled="(id, enabled) => store.setTunnelEnabled(id, enabled)"
+              @refresh="(id) => store.refreshTunnel(id)"
+              @health="(id, runId) => store.checkHealth(id, runId)"
+            />
+
+            <ProvidersView
+              v-else-if="store.activeView === 'providers'"
+              :providers="store.providers"
+              :busy="store.busy"
+              @check="(id) => store.checkProvider(id)"
+              @install="(id) => store.installProviderCore(id)"
+              @rollback="(id) => store.rollbackProviderCore(id)"
+              @save="(id, input) => store.updateProvider(id, input)"
+            />
+
+            <LogsView
+              v-else-if="store.activeView === 'logs'"
+              :tunnels="store.tunnels"
+              :selected-id="store.selectedTunnelId"
+              :logs="store.logs[store.selectedTunnelId] ?? []"
+              @select="(id) => store.loadLogs(id)"
+              @refresh="(id) => store.loadLogs(id)"
+            />
+
+            <ApiView
+              v-else-if="store.activeView === 'api'"
+              :api="store.api"
+              :busy="Boolean(store.busy.api || store.busy.token)"
+              :token="store.apiToken"
+              @update="(enabled, listen) => store.updateAPI(enabled, listen)"
+              @rotate="store.rotateToken"
+              @reveal="store.revealToken"
+              @copy-token="copyAPIToken"
+              @copy="(value, label) => store.copyText(value, label)"
+              @open="(url) => store.openExternal(url)"
+            />
+
+            <SettingsView
+              v-else
+              :version="store.version"
+              :lastLocalURL="store.lastLocalURL"
+              :api="store.api"
+              :demo-mode="store.demoMode"
+            />
+          </div>
+        </Transition>
+      </template>
+    </main>
+  </div>
+
+  <TunnelDrawer
+    :open="drawerOpen"
+    :tunnel="editingTunnel"
+    :providers="store.providers"
+    :default-local-url="store.lastLocalURL"
+    :saving="drawerSaving"
+    :uploading="Boolean(store.busy['static-upload'])"
+    :upload-progress="store.staticUploadProgress"
+    :upload-files="uploadStaticFiles"
+    @close="closeDrawer"
+    @save="saveTunnel"
+    @delete="deleteTunnel"
+  />
+
+  <QrDialog
+    :open="Boolean(qrTunnel)"
+    :title="qrTitle"
+    :url="qrURL"
+    @close="qrTunnel = undefined; qrRun = undefined"
+    @copy="(url) => store.copyText(url, '公网链接已复制')"
+  />
+
+  <ToastStack :messages="store.toasts" @dismiss="store.dismissToast" />
+</template>
