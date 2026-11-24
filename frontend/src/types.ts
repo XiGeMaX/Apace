@@ -3,7 +3,10 @@ export type RunState = "STOPPED" | "STARTING" | "ONLINE" | "DEGRADED" | "STOPPIN
 export type HealthState = "UNKNOWN" | "HEALTHY" | "USABLE" | "DEGRADED" | "STOPPED";
 export type CoreMode = "BUILTIN" | "MANAGED" | "EXTERNAL";
 export type TunnelSourceType = "LOCAL" | "STATIC";
-export type ViewID = "tunnels" | "providers" | "logs" | "api" | "settings";
+export type MCPPermission = "BASIC" | "ADVANCED" | "FULL";
+export type WebhookState = "ACTIVE" | "PAUSED" | "DISABLED";
+export type WebhookDeliveryState = "PENDING" | "SUCCEEDED" | "RETRYING" | "FAILED";
+export type ViewID = "tunnels" | "providers" | "logs" | "settings";
 
 export interface Provider {
   id: ProviderId;
@@ -61,6 +64,7 @@ export interface TunnelProfile {
   updatedAt: string;
   currentRun?: TunnelRun;
   providerRuns?: TunnelRun[];
+  webhooks?: Webhook[];
 }
 
 export interface StaticSiteFile {
@@ -94,11 +98,164 @@ export interface APISettings {
   lastRotatedAt?: string;
 }
 
+export interface MCPSettings {
+  enabled: boolean;
+  permission: MCPPermission;
+  state: string;
+  lastError?: string;
+  riskAcknowledgedAt?: string;
+}
+
+export interface VariableCatalogEntry {
+  key: string;
+  token: string;
+  type: string;
+  unit?: string;
+  description: string;
+  category: string;
+  namespace: string;
+  cachePolicy: string;
+  sensitivity: string;
+}
+
+export interface VariablePreviewInput {
+  tunnelId?: string;
+  template: string;
+  destination: string;
+}
+
+export interface VariableTrace {
+  key: string;
+  token: string;
+  start: number;
+  end: number;
+  type: string;
+  unit?: string;
+  source: string;
+  cacheState: string;
+  resolvedAt: string;
+  sensitive: boolean;
+  valueMasked: boolean;
+}
+
+export interface VariablePreviewResult {
+  output: string;
+  destination: string;
+  traces: VariableTrace[];
+}
+
+export interface WebhookEventTypeEntry {
+  type: string;
+  description: string;
+}
+
+export interface WebhookSettings {
+  enabled: boolean;
+  timeoutSeconds: number;
+  maxAttempts: number;
+  retryBaseSeconds: number;
+  failureThreshold: number;
+  maxConcurrency: number;
+  userAgent: string;
+}
+
+export interface UpdateWebhookSettingsInput {
+  enabled?: boolean;
+  timeoutSeconds?: number;
+  maxAttempts?: number;
+  retryBaseSeconds?: number;
+  failureThreshold?: number;
+  maxConcurrency?: number;
+  userAgent?: string;
+}
+
+export interface Webhook {
+  id: string;
+  tunnelId: string;
+  name: string;
+  state: WebhookState;
+  urlTemplate: string;
+  bodyTemplate?: string;
+  headers?: Record<string, string>;
+  eventTypes: string[];
+  allowPrivateTargets: boolean;
+  signingSecretMasked: string;
+  signingSecret?: string;
+  version: number;
+  consecutiveFailures: number;
+  lastDeliveryAt?: string;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateWebhookInput {
+  name: string;
+  urlTemplate: string;
+  bodyTemplate?: string;
+  headers?: Record<string, string>;
+  eventTypes: string[];
+  allowPrivateTargets: boolean;
+}
+
+export interface UpdateWebhookInput {
+  name?: string;
+  state?: WebhookState;
+  urlTemplate?: string;
+  bodyTemplate?: string;
+  headers?: Record<string, string>;
+  eventTypes?: string[];
+  allowPrivateTargets?: boolean;
+  signingSecret?: string;
+  version: number;
+}
+
+export interface WebhookEvent {
+  id: string;
+  type: string;
+  schemaVersion: string;
+  occurredAt: string;
+  tunnelId: string;
+  providerId?: ProviderId;
+  runId?: string;
+  data: unknown;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  webhookId: string;
+  tunnelId: string;
+  eventId: string;
+  eventType: string;
+  event: WebhookEvent;
+  requestUrl: string;
+  requestHeaders: Record<string, string>;
+  requestBody: string;
+  state: WebhookDeliveryState;
+  attemptCount: number;
+  nextAttemptAt: string;
+  lastAttemptAt?: string;
+  responseStatus?: number;
+  responseBody?: string;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupInfo {
+  path: string;
+  createdAt: string;
+  size: number;
+}
+
 export interface AppSnapshot {
   version: string;
   providers: Provider[];
   tunnels: TunnelProfile[];
   api: APISettings;
+  mcp: MCPSettings;
+  webhooks: WebhookSettings;
+  webhookEvents: WebhookEventTypeEntry[];
 }
 
 export interface CreateTunnelInput {

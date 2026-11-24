@@ -148,11 +148,102 @@ func (u *ApaceUI) UpdateAPISettings(enabled bool, listen string) (domain.APISett
 	}
 	applyCtx, cancel := context.WithTimeout(u.ctx, 10*time.Second)
 	defer cancel()
-	if err := u.api.Apply(applyCtx, enabled, listen); err != nil {
-		u.service.SetAPIState("ERROR", err.Error())
+	if err := u.applyLocalInterfaces(applyCtx); err != nil {
 		return u.service.GetAPISettings(u.ctx)
 	}
 	return u.service.GetAPISettings(u.ctx)
+}
+
+func (u *ApaceUI) GetMCPSettings() (domain.MCPSettings, error) {
+	return u.service.GetMCPSettings(u.ctx)
+}
+
+func (u *ApaceUI) UpdateMCPSettings(
+	enabled bool,
+	permission domain.MCPPermission,
+	acknowledgeRisk bool,
+) (domain.MCPSettings, error) {
+	_, err := u.service.UpdateMCPSettings(u.ctx, enabled, permission, acknowledgeRisk)
+	if err != nil {
+		return domain.MCPSettings{}, err
+	}
+	applyCtx, cancel := context.WithTimeout(u.ctx, 10*time.Second)
+	defer cancel()
+	if err := u.applyLocalInterfaces(applyCtx); err != nil {
+		return u.service.GetMCPSettings(u.ctx)
+	}
+	return u.service.GetMCPSettings(u.ctx)
+}
+
+func (u *ApaceUI) ListVariables() []domain.VariableCatalogEntry {
+	return u.service.ListVariableCatalog(u.ctx)
+}
+
+func (u *ApaceUI) PreviewVariable(
+	input domain.VariablePreviewInput,
+) (domain.VariablePreviewResult, error) {
+	return u.service.PreviewVariableTemplate(u.ctx, input)
+}
+
+func (u *ApaceUI) GetWebhookSettings() (domain.WebhookSettings, error) {
+	return u.service.GetWebhookSettings(u.ctx)
+}
+
+func (u *ApaceUI) UpdateWebhookSettings(
+	input domain.UpdateWebhookSettingsInput,
+) (domain.WebhookSettings, error) {
+	return u.service.PatchWebhookSettings(u.ctx, input)
+}
+
+func (u *ApaceUI) ListWebhooks(tunnelID string) ([]domain.Webhook, error) {
+	return u.service.ListWebhooks(u.ctx, tunnelID)
+}
+
+func (u *ApaceUI) CreateWebhook(
+	tunnelID string,
+	input domain.CreateWebhookInput,
+) (domain.Webhook, error) {
+	return u.service.CreateWebhook(u.ctx, tunnelID, input)
+}
+
+func (u *ApaceUI) UpdateWebhook(
+	tunnelID,
+	webhookID string,
+	input domain.UpdateWebhookInput,
+) (domain.Webhook, error) {
+	return u.service.UpdateWebhook(u.ctx, tunnelID, webhookID, input)
+}
+
+func (u *ApaceUI) DeleteWebhook(tunnelID, webhookID string) error {
+	return u.service.DeleteWebhook(u.ctx, tunnelID, webhookID)
+}
+
+func (u *ApaceUI) SendWebhookTest(
+	tunnelID,
+	webhookID,
+	eventType string,
+) (domain.WebhookDelivery, error) {
+	return u.service.SendWebhookTest(u.ctx, tunnelID, webhookID, eventType)
+}
+
+func (u *ApaceUI) ListWebhookDeliveries(
+	tunnelID,
+	webhookID string,
+	limit int,
+) ([]domain.WebhookDelivery, error) {
+	return u.service.ListWebhookDeliveries(u.ctx, tunnelID, webhookID, limit)
+}
+
+func (u *ApaceUI) ReplayWebhookDelivery(
+	tunnelID,
+	webhookID,
+	deliveryID string,
+) (domain.WebhookDelivery, error) {
+	return u.service.ReplayWebhookDelivery(u.ctx, tunnelID, webhookID, deliveryID)
+}
+
+func (u *ApaceUI) BackupData() (domain.BackupInfo, error) {
+	return u.service.BackupData(u.ctx)
 }
 
 func (u *ApaceUI) RotateAPIToken() (domain.APISettings, error) {
@@ -161,4 +252,16 @@ func (u *ApaceUI) RotateAPIToken() (domain.APISettings, error) {
 
 func (u *ApaceUI) RevealAPIToken() string {
 	return u.service.RevealAPIToken()
+}
+
+func (u *ApaceUI) applyLocalInterfaces(ctx context.Context) error {
+	apiSettings, err := u.service.GetAPISettings(ctx)
+	if err != nil {
+		return err
+	}
+	mcpSettings, err := u.service.GetMCPSettings(ctx)
+	if err != nil {
+		return err
+	}
+	return u.api.Apply(ctx, apiSettings.Enabled, mcpSettings.Enabled, apiSettings.Listen)
 }

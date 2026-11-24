@@ -65,7 +65,7 @@ func TestOpenAPIPublicContract(t *testing.T) {
 	}
 
 	tunnel := document.Components.Schemas["Tunnel"]
-	for _, field := range []string{"providerIds", "providerRuns"} {
+	for _, field := range []string{"providerIds", "providerRuns", "webhooks"} {
 		if _, ok := tunnel.Properties[field]; !ok {
 			t.Fatalf("Tunnel is missing multi-provider field %q", field)
 		}
@@ -75,10 +75,55 @@ func TestOpenAPIPublicContract(t *testing.T) {
 		t.Fatal("TunnelCreate is missing providerIds")
 	}
 
-	for _, list := range []string{"ProviderList", "TunnelList", "RunList", "LogList"} {
+	for _, list := range []string{
+		"ProviderList",
+		"TunnelList",
+		"RunList",
+		"LogList",
+		"VariableList",
+		"WebhookList",
+		"WebhookDeliveryList",
+		"WebhookEventTypeList",
+	} {
 		schema := document.Components.Schemas[list]
 		if _, ok := schema.Properties["pagination"]; !ok {
 			t.Fatalf("%s does not document pagination", list)
+		}
+	}
+
+	webhookUpdate := document.Components.Schemas["WebhookUpdate"]
+	if len(webhookUpdate.Required) != 1 || webhookUpdate.Required[0] != "version" {
+		t.Fatalf("WebhookUpdate required fields = %v, want [version]", webhookUpdate.Required)
+	}
+	for _, field := range []string{
+		"name",
+		"state",
+		"urlTemplate",
+		"bodyTemplate",
+		"headers",
+		"eventTypes",
+		"allowPrivateTargets",
+		"signingSecret",
+		"version",
+	} {
+		if _, ok := webhookUpdate.Properties[field]; !ok {
+			t.Fatalf("WebhookUpdate is missing partial field %q", field)
+		}
+	}
+
+	for _, path := range []string{
+		"/variables",
+		"/variables/previews",
+		"/webhook-events",
+		"/webhook-settings",
+		"/tunnels/{tunnelId}/webhooks",
+		"/tunnels/{tunnelId}/webhooks/{webhookId}",
+		"/tunnels/{tunnelId}/webhooks/{webhookId}/test-events",
+		"/tunnels/{tunnelId}/webhooks/{webhookId}/deliveries",
+		"/tunnels/{tunnelId}/webhooks/{webhookId}/deliveries/{deliveryId}/replays",
+	} {
+		if _, ok := document.Paths[path]; !ok {
+			t.Fatalf("OpenAPI document is missing %s", path)
 		}
 	}
 }

@@ -75,9 +75,13 @@ func run() error {
 	if _, err := service.UpdateAPISettings(ctx, true, listen); err != nil {
 		return err
 	}
+	mcpSettings, err := service.GetMCPSettings(ctx)
+	if err != nil {
+		return err
+	}
 
 	manager := httpapi.NewManager(service, slog.Default())
-	if err := manager.Apply(ctx, true, listen); err != nil {
+	if err := manager.Apply(ctx, true, mcpSettings.Enabled, listen); err != nil {
 		return err
 	}
 	slog.Info("Apace headless API ready", "address", listen, "tokenFile", paths.TokenPath)

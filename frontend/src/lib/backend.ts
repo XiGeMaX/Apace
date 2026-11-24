@@ -3,16 +3,28 @@ import type {
   APISettings,
   AppSnapshot,
   AsyncOperation,
+  BackupInfo,
   CoreStatus,
+  CreateWebhookInput,
   CreateTunnelInput,
   HealthSnapshot,
   LogEntry,
+  MCPSettings,
+  MCPPermission,
   Provider,
   StaticSite,
   StaticSiteDraft,
   TunnelProfile,
   TunnelRun,
+  UpdateWebhookInput,
+  UpdateWebhookSettingsInput,
   UpdateTunnelInput,
+  VariableCatalogEntry,
+  VariablePreviewInput,
+  VariablePreviewResult,
+  Webhook,
+  WebhookDelivery,
+  WebhookSettings,
 } from "../types";
 
 function hasDesktopBridge(): boolean {
@@ -63,4 +75,30 @@ export const backend = {
     call<APISettings>("UpdateAPISettings", enabled, listen),
   rotateAPIToken: () => call<APISettings>("RotateAPIToken"),
   revealAPIToken: () => call<string>("RevealAPIToken"),
+  getMCPSettings: () => call<MCPSettings>("GetMCPSettings"),
+  updateMCPSettings: (
+    enabled: boolean,
+    permission: MCPPermission,
+    acknowledgeRisk: boolean,
+  ) => call<MCPSettings>("UpdateMCPSettings", enabled, permission, acknowledgeRisk),
+  listVariables: () => call<VariableCatalogEntry[]>("ListVariables"),
+  previewVariable: (input: VariablePreviewInput) =>
+    call<VariablePreviewResult>("PreviewVariable", input),
+  getWebhookSettings: () => call<WebhookSettings>("GetWebhookSettings"),
+  updateWebhookSettings: (input: UpdateWebhookSettingsInput) =>
+    call<WebhookSettings>("UpdateWebhookSettings", input),
+  listWebhooks: (tunnelId: string) => call<Webhook[]>("ListWebhooks", tunnelId),
+  createWebhook: (tunnelId: string, input: CreateWebhookInput) =>
+    call<Webhook>("CreateWebhook", tunnelId, input),
+  updateWebhook: (tunnelId: string, webhookId: string, input: UpdateWebhookInput) =>
+    call<Webhook>("UpdateWebhook", tunnelId, webhookId, input),
+  deleteWebhook: (tunnelId: string, webhookId: string) =>
+    call<void>("DeleteWebhook", tunnelId, webhookId),
+  sendWebhookTest: (tunnelId: string, webhookId: string, eventType = "") =>
+    call<WebhookDelivery>("SendWebhookTest", tunnelId, webhookId, eventType),
+  listWebhookDeliveries: (tunnelId: string, webhookId: string, limit = 20) =>
+    call<WebhookDelivery[]>("ListWebhookDeliveries", tunnelId, webhookId, limit),
+  replayWebhookDelivery: (tunnelId: string, webhookId: string, deliveryId: string) =>
+    call<WebhookDelivery>("ReplayWebhookDelivery", tunnelId, webhookId, deliveryId),
+  backupData: () => call<BackupInfo>("BackupData"),
 };

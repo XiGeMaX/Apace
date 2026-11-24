@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +21,8 @@ import (
 	"github.com/xigemax/apace/internal/staticweb"
 	sqlitestore "github.com/xigemax/apace/internal/store/sqlite"
 	"github.com/xigemax/apace/internal/token"
+	"github.com/xigemax/apace/internal/variables"
+	"github.com/xigemax/apace/internal/webhook"
 )
 
 type IdempotencyRecord = sqlitestore.IdempotencyRecord
@@ -30,14 +35,18 @@ type Options struct {
 }
 
 type Service struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	paths   config.Paths
-	store   *sqlitestore.Store
-	static  *staticweb.Manager
-	health  *health.Checker
-	core    cloudflarecore.CloudflareManager
-	version string
+	ctx           context.Context
+	cancel        context.CancelFunc
+	paths         config.Paths
+	store         *sqlitestore.Store
+	static        *staticweb.Manager
+	health        *health.Checker
+	core          cloudflarecore.CloudflareManager
+	version       string
+	started       time.Time
+	vars          *variables.Registry
+	webhooks      *webhook.Service
+	webhookEvents chan domain.WebhookEvent
 
 	mu             sync.RWMutex
 	bg             sync.WaitGroup
@@ -50,6 +59,8 @@ type Service struct {
 	closing        bool
 	apiState       string
 	apiError       string
+	mcpState       string
+	mcpError       string
 	apiToken       string
 	apiTokenSource string
 	apiRotatedAt   *time.Time
@@ -86,17 +97,38 @@ func New(ctx context.Context, options Options) (*Service, error) {
 		health:         health.New(),
 		core:           cloudflarecore.CloudflareManager{CoreDir: options.Paths.CoreDir},
 		version:        options.Version,
+		started:        time.Now().UTC(),
+		webhookEvents:  make(chan domain.WebhookEvent, 512),
 		runners:        make(map[domain.ProviderID]provider.Runner),
 		sessions:       make(map[string]*activeSession),
 		tunnelLocks:    make(map[string]*sync.Mutex),
 		healthCancels:  make(map[string]context.CancelFunc),
 		healthFailures: make(map[string]int),
 		apiState:       "DISABLED",
+		mcpState:       "DISABLED",
 	}
 	service.runners[domain.ProviderCloudflare] = provider.Cloudflare{}
 	service.runners[domain.ProviderLocaltunnel] = provider.Localtunnel{}
 	service.runners[domain.ProviderServeo] = provider.SSHRunner{ProviderID: domain.ProviderServeo, Name: "Serveo"}
 	service.runners[domain.ProviderLocalhostRun] = provider.SSHRunner{ProviderID: domain.ProviderLocalhostRun, Name: "localhost.run"}
+	service.vars = service.newVariableRegistry()
+	webhookKeyPath := options.Paths.WebhookKeyPath
+	if webhookKeyPath == "" {
+		webhookKeyPath = filepath.Join(options.Paths.DataDir, "webhook.key")
+	}
+	webhookService, err := webhook.New(webhook.Options{
+		Store:     store,
+		KeyPath:   webhookKeyPath,
+		Renderer:  service.renderVariableTemplate,
+		EventSink: service.emit,
+	})
+	if err != nil {
+		_ = staticManager.Close(context.Background())
+		_ = store.Close()
+		cancel()
+		return nil, err
+	}
+	service.webhooks = webhookService
 	if err := store.MarkInterruptedRuns(appCtx); err != nil {
 		_ = staticManager.Close(context.Background())
 		_ = store.Close()
@@ -124,6 +156,9 @@ func New(ctx context.Context, options Options) (*Service, error) {
 	}
 	service.apiToken = apiToken
 	service.apiTokenSource = source
+	service.webhooks.Start(appCtx)
+	service.bg.Add(1)
+	go service.webhookEventLoop()
 	go service.autoStartTunnels()
 	return service, nil
 }
@@ -177,6 +212,7 @@ func (s *Service) Close() error {
 	case <-waitDone:
 	case <-stopCtx.Done():
 	}
+	s.webhooks.Close()
 	staticCtx, staticCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer staticCancel()
 	staticErr := s.static.Close(staticCtx)
@@ -196,7 +232,22 @@ func (s *Service) Snapshot(ctx context.Context) (domain.AppSnapshot, error) {
 	if err != nil {
 		return domain.AppSnapshot{}, err
 	}
-	return domain.AppSnapshot{Version: s.version, Providers: providers, Tunnels: tunnels, API: apiSettings}, nil
+	mcpSettings, err := s.GetMCPSettings(ctx)
+	if err != nil {
+		return domain.AppSnapshot{}, err
+	}
+	webhookSettings, err := s.GetWebhookSettings(ctx)
+	if err != nil {
+		return domain.AppSnapshot{}, err
+	}
+	return domain.AppSnapshot{
+		Version: s.version, Providers: providers, Tunnels: tunnels, API: apiSettings, MCP: mcpSettings,
+		Webhooks: webhookSettings, WebhookEvents: domain.WebhookEventCatalog(),
+	}, nil
+}
+
+func (s *Service) Version() string {
+	return s.version
 }
 
 func (s *Service) ListProviders(ctx context.Context) ([]domain.Provider, error) {
@@ -343,6 +394,14 @@ func (s *Service) DiscardStaticSiteDraft(ctx context.Context, draftID string) er
 
 func (s *Service) GetStaticSite(ctx context.Context, id string) (domain.StaticSite, error) {
 	return s.store.StaticSite(ctx, id)
+}
+
+func (s *Service) ListStaticSites(
+	ctx context.Context,
+	limit int,
+	offset int,
+) ([]domain.StaticSite, bool, error) {
+	return s.store.StaticSites(ctx, limit, offset)
 }
 
 func (s *Service) DeleteStaticSite(ctx context.Context, id string) error {
@@ -642,7 +701,7 @@ func (s *Service) prepareProviderStart(ctx context.Context, profile domain.Tunne
 	if err != nil {
 		return preparedProviderStart{}, err
 	}
-	s.emit("tunnel:state", run)
+	s.emitTunnelState(run, "")
 	return preparedProviderStart{provider: providerConfig, runner: runner, run: run}, nil
 }
 
@@ -656,11 +715,15 @@ func (s *Service) launchProvider(ctx context.Context, profile domain.TunnelProfi
 		},
 	})
 	if err != nil {
+		previousState := run.State
 		run.State = domain.RunError
 		run.LastError = err.Error()
+		now := time.Now().UTC()
+		run.EndedAt = &now
 		_ = s.store.UpdateRun(ctx, run)
-		s.emit("tunnel:state", run)
-		_, _ = s.store.AddLog(ctx, domain.LogEntry{
+		s.emitTunnelState(run, previousState)
+		s.emitTunnelRunEnded(run)
+		_, _ = s.addTunnelLog(ctx, domain.LogEntry{
 			RunID: run.ID, ProviderID: run.ProviderID, Level: "ERROR", Message: err.Error(),
 		})
 		return run, err
@@ -671,10 +734,13 @@ func (s *Service) launchProvider(ctx context.Context, profile domain.TunnelProfi
 		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = session.Stop(stopCtx)
 		cancel()
+		previousState := run.State
 		run.State = domain.RunStopped
 		now := time.Now().UTC()
 		run.EndedAt = &now
 		_ = s.store.UpdateRun(ctx, run)
+		s.emitTunnelState(run, previousState)
+		s.emitTunnelRunEnded(run)
 		return run, fmt.Errorf("%w: application is shutting down", domain.ErrConflict)
 	}
 	active := &activeSession{session: session, profileID: profile.ID, done: make(chan struct{})}
@@ -729,6 +795,8 @@ func (s *Service) stopRunsLocked(ctx context.Context, runs []domain.TunnelRun) e
 }
 
 func (s *Service) stopRunLocked(ctx context.Context, run domain.TunnelRun) error {
+	previousState := run.State
+	alreadyEnded := run.EndedAt != nil
 	s.mu.Lock()
 	active := s.sessions[run.ID]
 	if active != nil {
@@ -743,7 +811,7 @@ func (s *Service) stopRunLocked(ctx context.Context, run domain.TunnelRun) error
 	if err := s.store.UpdateRun(ctx, run); err != nil {
 		return err
 	}
-	s.emit("tunnel:state", run)
+	s.emitTunnelState(run, previousState)
 	if active != nil {
 		stopCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		_ = active.session.Stop(stopCtx)
@@ -764,7 +832,10 @@ func (s *Service) stopRunLocked(ctx context.Context, run domain.TunnelRun) error
 	if err := s.store.UpdateRun(ctx, run); err != nil {
 		return err
 	}
-	s.emit("tunnel:state", run)
+	s.emitTunnelState(run, domain.RunStopping)
+	if !alreadyEnded {
+		s.emitTunnelRunEnded(run)
+	}
 	return nil
 }
 
@@ -796,21 +867,50 @@ func (s *Service) ListRuns(ctx context.Context, profileID string, limit int) ([]
 	return s.store.Runs(ctx, profileID, limit)
 }
 
+func (s *Service) ListTunnelsSince(
+	ctx context.Context,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.TunnelProfile, bool, error) {
+	return s.store.TunnelsSince(ctx, since, limit, offset)
+}
+
+func (s *Service) GetTunnelSince(ctx context.Context, id string, since time.Time) (domain.TunnelProfile, error) {
+	return s.store.TunnelSince(ctx, id, since)
+}
+
 func (s *Service) GetRun(ctx context.Context, id string) (domain.TunnelRun, error) {
 	return s.store.Run(ctx, id)
+}
+
+func (s *Service) ListRunsSince(
+	ctx context.Context,
+	profileID string,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.TunnelRun, bool, error) {
+	return s.store.RunsSince(ctx, profileID, since, limit, offset)
 }
 
 func (s *Service) ListLogs(ctx context.Context, profileID string, limit int) ([]domain.LogEntry, error) {
 	return s.store.Logs(ctx, profileID, limit)
 }
 
+func (s *Service) ListLogsSince(
+	ctx context.Context,
+	profileID string,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.LogEntry, bool, error) {
+	return s.store.LogsSince(ctx, profileID, since, limit, offset)
+}
+
 func (s *Service) TunnelLog(ctx context.Context, entry domain.LogEntry) error {
-	saved, err := s.store.AddLog(ctx, entry)
-	if err != nil {
-		return err
-	}
-	s.emit("tunnel:log", saved)
-	return nil
+	_, err := s.addTunnelLog(ctx, entry)
+	return err
 }
 
 func (s *Service) normalizeCreate(ctx context.Context, input domain.CreateTunnelInput) (domain.CreateTunnelInput, error) {
@@ -1116,22 +1216,24 @@ func (s *Service) consumeEvents(profileID, runID string, session provider.Sessio
 			continue
 		}
 		if event.Message != "" {
-			_, _ = s.store.AddLog(s.ctx, domain.LogEntry{
-				RunID: runID, ProviderID: run.ProviderID, Level: event.Level, Message: event.Message,
-			})
-			s.emit("tunnel:log", domain.LogEntry{
-				RunID: runID, ProviderID: run.ProviderID, Level: event.Level, Message: event.Message, CreatedAt: event.At,
+			_, _ = s.addTunnelLog(s.ctx, domain.LogEntry{
+				RunID: runID, ProviderID: run.ProviderID, Level: event.Level,
+				Message: event.Message, CreatedAt: event.At,
 			})
 		}
 		switch event.Type {
 		case provider.EventURL:
+			previousURL := run.PublicURL
+			previousState := run.State
 			run.PublicURL = event.URL
 			run.State = domain.RunOnline
 			run.LastError = ""
 			_ = s.store.UpdateRun(s.ctx, run)
-			s.emit("tunnel:url", run)
+			s.emitTunnelURL(run, previousURL)
+			s.emitTunnelState(run, previousState)
 			s.startHealthLoop(profileID, runID)
 		case provider.EventError:
+			previousState := run.State
 			run.LastError = event.Error
 			if run.State == domain.RunOnline {
 				run.State = domain.RunDegraded
@@ -1139,7 +1241,7 @@ func (s *Service) consumeEvents(profileID, runID string, session provider.Sessio
 				run.State = domain.RunError
 			}
 			_ = s.store.UpdateRun(s.ctx, run)
-			s.emit("tunnel:state", run)
+			s.emitTunnelState(run, previousState)
 		case provider.EventExited:
 			s.mu.RLock()
 			current := s.sessions[runID]
@@ -1149,23 +1251,27 @@ func (s *Service) consumeEvents(profileID, runID string, session provider.Sessio
 			if cancel != nil {
 				cancel()
 			}
-			if !stopping {
-				run.State = domain.RunError
-				if event.Error != "" {
-					run.LastError = event.Error
-				}
+			if stopping {
+				continue
+			}
+			previousState := run.State
+			alreadyEnded := run.EndedAt != nil
+			run.State = domain.RunError
+			if event.Error != "" {
+				run.LastError = event.Error
 			}
 			now := time.Now().UTC()
 			run.EndedAt = &now
 			_ = s.store.UpdateRun(s.ctx, run)
-			if !stopping {
-				s.mu.Lock()
-				delete(s.sessions, runID)
-				delete(s.healthCancels, runID)
-				delete(s.healthFailures, runID)
-				s.mu.Unlock()
+			s.mu.Lock()
+			delete(s.sessions, runID)
+			delete(s.healthCancels, runID)
+			delete(s.healthFailures, runID)
+			s.mu.Unlock()
+			s.emitTunnelState(run, previousState)
+			if !alreadyEnded {
+				s.emitTunnelRunEnded(run)
 			}
-			s.emit("tunnel:state", run)
 		}
 	}
 }
@@ -1261,6 +1367,7 @@ func (s *Service) runHealthCheck(ctx context.Context, profile domain.TunnelProfi
 	run.PublicReachable = snapshot.PublicReachable
 	run.LastHealthAt = &snapshot.CheckedAt
 	run.LastError = firstNonEmpty(snapshot.PublicError, snapshot.LocalError)
+	previousState := run.State
 	s.mu.Lock()
 	if snapshot.PublicReachable {
 		s.healthFailures[run.ID] = 0
@@ -1277,7 +1384,7 @@ func (s *Service) runHealthCheck(ctx context.Context, profile domain.TunnelProfi
 	if err := s.store.UpdateRun(ctx, run); err != nil {
 		return snapshot, err
 	}
-	s.emit("tunnel:health", map[string]any{"run": run, "health": snapshot})
+	s.emitTunnelHealth(run, previousState, snapshot)
 	return snapshot, nil
 }
 
@@ -1383,7 +1490,7 @@ func (s *Service) UpdateAPISettings(ctx context.Context, enabled bool, listen st
 	if listen == "" {
 		listen = "127.0.0.1:17890"
 	}
-	if _, _, err := splitHostPort(listen); err != nil {
+	if err := validateLoopbackListen(listen); err != nil {
 		return domain.APISettings{}, fmt.Errorf("%w: invalid API listen address", domain.ErrInvalidInput)
 	}
 	if err := s.store.SetSetting(ctx, "apiEnabled", enabled); err != nil {
@@ -1399,11 +1506,116 @@ func (s *Service) UpdateAPISettings(ctx context.Context, enabled bool, listen st
 	return s.GetAPISettings(ctx)
 }
 
+func (s *Service) GetMCPSettings(ctx context.Context) (domain.MCPSettings, error) {
+	var enabled bool
+	var permission domain.MCPPermission
+	var riskAcknowledgedAt *time.Time
+	if err := s.store.Setting(ctx, "mcpEnabled", &enabled); err != nil {
+		return domain.MCPSettings{}, err
+	}
+	if err := s.store.Setting(ctx, "mcpPermission", &permission); err != nil {
+		return domain.MCPSettings{}, err
+	}
+	if err := s.store.Setting(ctx, "mcpRiskAcknowledgedAt", &riskAcknowledgedAt); err != nil {
+		return domain.MCPSettings{}, err
+	}
+	s.mu.RLock()
+	settings := domain.MCPSettings{
+		Enabled: enabled, Permission: permission, State: s.mcpState, LastError: s.mcpError,
+		RiskAcknowledgedAt: riskAcknowledgedAt,
+	}
+	s.mu.RUnlock()
+	return settings, nil
+}
+
+func (s *Service) UpdateMCPSettings(
+	ctx context.Context,
+	enabled bool,
+	permission domain.MCPPermission,
+	acknowledgeRisk bool,
+) (domain.MCPSettings, error) {
+	if !permission.Valid() {
+		return domain.MCPSettings{}, fmt.Errorf("%w: invalid MCP permission", domain.ErrInvalidInput)
+	}
+	current, err := s.GetMCPSettings(ctx)
+	if err != nil {
+		return domain.MCPSettings{}, err
+	}
+	var riskAcknowledgedAt *time.Time
+	if permission == domain.MCPPermissionFull {
+		if current.Permission != domain.MCPPermissionFull && !acknowledgeRisk {
+			return domain.MCPSettings{}, fmt.Errorf(
+				"%w: full MCP access requires explicit risk acknowledgement",
+				domain.ErrInvalidInput,
+			)
+		}
+		if current.Permission == domain.MCPPermissionFull {
+			riskAcknowledgedAt = current.RiskAcknowledgedAt
+		}
+		if acknowledgeRisk {
+			now := time.Now().UTC()
+			riskAcknowledgedAt = &now
+		}
+		if riskAcknowledgedAt == nil {
+			return domain.MCPSettings{}, fmt.Errorf(
+				"%w: full MCP access requires a recorded risk acknowledgement",
+				domain.ErrInvalidInput,
+			)
+		}
+	}
+	if err := s.store.SetSetting(ctx, "mcpEnabled", enabled); err != nil {
+		return domain.MCPSettings{}, err
+	}
+	if err := s.store.SetSetting(ctx, "mcpPermission", permission); err != nil {
+		return domain.MCPSettings{}, err
+	}
+	if err := s.store.SetSetting(ctx, "mcpRiskAcknowledgedAt", riskAcknowledgedAt); err != nil {
+		return domain.MCPSettings{}, err
+	}
+	s.mu.Lock()
+	s.mcpState = "RESTART_REQUIRED"
+	s.mcpError = ""
+	s.mu.Unlock()
+	return s.GetMCPSettings(ctx)
+}
+
 func (s *Service) SetAPIState(state, lastError string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.apiState = state
 	s.apiError = lastError
+}
+
+func (s *Service) SetMCPState(state, lastError string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mcpState = state
+	s.mcpError = lastError
+}
+
+func (s *Service) BackupData(ctx context.Context) (domain.BackupInfo, error) {
+	backupDir := filepath.Join(s.paths.DataDir, "backups")
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		return domain.BackupInfo{}, fmt.Errorf("creating backup directory: %w", err)
+	}
+	if err := os.Chmod(backupDir, 0o700); err != nil {
+		return domain.BackupInfo{}, fmt.Errorf("securing backup directory: %w", err)
+	}
+	now := time.Now().UTC()
+	backupPath := filepath.Join(backupDir, "apace-"+now.Format("20060102-150405.000000000")+".db")
+	if err := s.store.BackupTo(ctx, backupPath); err != nil {
+		return domain.BackupInfo{}, err
+	}
+	if err := os.Chmod(backupPath, 0o600); err != nil {
+		_ = os.Remove(backupPath)
+		return domain.BackupInfo{}, fmt.Errorf("securing database backup: %w", err)
+	}
+	info, err := os.Stat(backupPath)
+	if err != nil {
+		_ = os.Remove(backupPath)
+		return domain.BackupInfo{}, fmt.Errorf("reading database backup: %w", err)
+	}
+	return domain.BackupInfo{Path: backupPath, CreatedAt: now, Size: info.Size()}, nil
 }
 
 func (s *Service) RotateAPIToken(ctx context.Context) (domain.APISettings, error) {
@@ -1426,12 +1638,22 @@ func (s *Service) RotateAPIToken(ctx context.Context) (domain.APISettings, error
 	return s.GetAPISettings(ctx)
 }
 
-func splitHostPort(value string) (string, string, error) {
-	index := strings.LastIndex(value, ":")
-	if index <= 0 || index == len(value)-1 {
-		return "", "", fmt.Errorf("missing port")
+func validateLoopbackListen(value string) error {
+	host, port, err := net.SplitHostPort(value)
+	if err != nil {
+		return err
 	}
-	return value[:index], value[index+1:], nil
+	if host != "localhost" {
+		ip := net.ParseIP(host)
+		if ip == nil || !ip.IsLoopback() {
+			return fmt.Errorf("host must be loopback")
+		}
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return fmt.Errorf("port must be between 1 and 65535")
+	}
+	return nil
 }
 
 func (s *Service) LastLocalURL(ctx context.Context) string {
@@ -1467,7 +1689,7 @@ func (s *Service) autoStartTunnels() {
 			continue
 		}
 		if _, err := s.StartTunnel(s.ctx, tunnel.ID, domain.StartTunnelInput{}); err != nil {
-			_, _ = s.store.AddLog(s.ctx, domain.LogEntry{
+			_, _ = s.addTunnelLog(s.ctx, domain.LogEntry{
 				ProviderID: tunnel.ProviderID,
 				Level:      "ERROR",
 				Message:    "自动启动失败: " + err.Error(),

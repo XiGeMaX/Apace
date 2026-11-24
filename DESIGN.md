@@ -331,14 +331,15 @@ top rule, not a colored side stripe.
 - **Queue:** The store and view layer both cap the visible deck at the newest five
   messages.
 - **Material:** A deep translucent layer with a 44px blur, saturation and
-  contrast lift, a fine top-light edge, tone-specific mist, and a contact plus
-  diffusion shadow. Reduced-transparency and high-contrast modes use solid
-  surfaces and borders.
+  contrast lift, a short inner top-light line, tone-specific icon badges and
+  mist, and a contact plus diffusion shadow. Reduced-transparency and
+  high-contrast modes use solid surfaces and borders.
 - **Layout:** Fixed 380px width, 74px minimum height, icon/copy/close columns,
   one-line title, and a three-line detail clamp. Older notices sit behind newer
   ones with only their title area exposed; the newest notice is fully visible in
-  front. Opacity steps down through the deck from 1 to 0.90, 0.79, 0.68, and
-  0.58 as depth increases.
+  front. Opacity steps down through the deck from 1 to 0.93, 0.84, 0.74, and
+  0.64 as depth increases; hover or keyboard focus restores a card to full
+  opacity.
 - **Motion:** New entries materialize from the lower right, overlap the previous
   notice by a controlled 26px on desktop and 20px on mobile, and move the deck
   without changing reading order.

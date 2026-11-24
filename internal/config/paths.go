@@ -8,12 +8,13 @@ import (
 )
 
 type Paths struct {
-	DataDir   string
-	DBPath    string
-	LogDir    string
-	TokenPath string
-	CoreDir   string
-	StaticDir string
+	DataDir        string
+	DBPath         string
+	LogDir         string
+	TokenPath      string
+	CoreDir        string
+	StaticDir      string
+	WebhookKeyPath string
 }
 
 func DefaultPaths() (Paths, error) {
@@ -30,12 +31,13 @@ func PathsFromDataDir(dataDir string) (Paths, error) {
 		return Paths{}, fmt.Errorf("resolving data directory: %w", err)
 	}
 	paths := Paths{
-		DataDir:   dataDir,
-		DBPath:    filepath.Join(dataDir, "apace.db"),
-		LogDir:    filepath.Join(dataDir, "logs"),
-		TokenPath: filepath.Join(dataDir, "api-token"),
-		CoreDir:   filepath.Join(dataDir, "cores"),
-		StaticDir: filepath.Join(dataDir, "static"),
+		DataDir:        dataDir,
+		DBPath:         filepath.Join(dataDir, "apace.db"),
+		LogDir:         filepath.Join(dataDir, "logs"),
+		TokenPath:      filepath.Join(dataDir, "api-token"),
+		CoreDir:        filepath.Join(dataDir, "cores"),
+		StaticDir:      filepath.Join(dataDir, "static"),
+		WebhookKeyPath: filepath.Join(dataDir, "webhook.key"),
 	}
 	for _, dir := range []string{paths.DataDir, paths.LogDir, paths.CoreDir, paths.StaticDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {

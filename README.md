@@ -16,7 +16,8 @@ Cloudflare Quick Tunnel is the default and first-priority provider.
 - Vue 3 + TypeScript desktop interface embedded in a Go/Wails v3 application.
 - Shared Go application service for desktop and headless REST operation.
 - SQLite persistence for tunnel profiles, provider configuration, runs, logs,
-  API settings, operations, and idempotency records.
+  API/MCP/Webhook settings, webhook subscriptions and deliveries, operations,
+  and idempotency records.
 - Cloudflare Quick Tunnel with managed `cloudflared` install, update, external
   file selection, and rollback.
 - Built-in Go clients for localtunnel, Serveo, and localhost.run.
@@ -31,6 +32,15 @@ Cloudflare Quick Tunnel is the default and first-priority provider.
   and a `DEGRADED` state after three consecutive public failures.
 - Versioned `/api/v1` REST API with Bearer-token authentication, OpenAPI 3.1,
   cursor pagination, optimistic versions, and idempotent writes.
+- Streamable HTTP MCP endpoint at `/mcp` with server-side Basic, Advanced, and
+  Full permission enforcement, shared Bearer authentication, and auditable
+  recent-data limits.
+- Runtime variable registry with `{variable}` templates for system, service,
+  tunnel, health, and event values, including context-aware JSON, URL, Header,
+  and script-argument encoding.
+- Per-tunnel webhooks for log, state, URL, health, and run-ended events, with
+  event filters, frozen retry snapshots, HMAC signatures, delivery history,
+  manual replay, and SSRF protection.
 - Explicit support for unsigned Windows builds and unsigned, non-notarized
   macOS builds.
 
@@ -88,10 +98,16 @@ Frontend material, radius, shared component, and motion conventions are document
 in [docs/UI_SYSTEM.md](docs/UI_SYSTEM.md). The visual source of truth remains
 [DESIGN.md](DESIGN.md).
 
-## Headless REST API
+Runtime template behavior and the full variable catalog are documented in
+[docs/RUNTIME_VARIABLES.md](docs/RUNTIME_VARIABLES.md). Webhook events,
+signatures, retries, SSRF policy, testing, and replay are documented in
+[docs/WEBHOOKS.md](docs/WEBHOOKS.md).
+
+## Headless REST API and MCP
 
 The headless process enables the REST API, listens on a loopback address by
 default, and shares the same SQLite application service as the desktop build.
+REST and MCP use the same HTTP listener and Bearer token.
 
 ```bash
 make build-headless
@@ -113,8 +129,9 @@ The API token is resolved in this order:
 3. `api-token` in the Apace data directory.
 
 When Apace creates the token file, it uses mode `0600` on POSIX systems. The
-process logs the token file path, not the token. Rotate the token from the API
-screen or by replacing the token file while the process is stopped.
+process logs the token file path, not the token. Rotate the token from the
+Settings screen or by replacing the token file while the process is stopped.
+Only loopback listen addresses are accepted.
 
 Public endpoints:
 
@@ -167,6 +184,45 @@ curl -sS \
 The API returns `providerIds` in Cloudflare-first canonical order and
 `providerRuns` as the latest independent run for each configured provider.
 Existing clients can continue sending only `providerId`.
+
+### MCP access
+
+Enable MCP in Settings and select a permission level. The endpoint uses
+Streamable HTTP with JSON responses:
+
+```text
+http://127.0.0.1:17890/mcp
+```
+
+Use the same `Authorization: Bearer <token>` header as the REST API:
+
+```json
+{
+  "mcpServers": {
+    "apace": {
+      "url": "http://127.0.0.1:17890/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>"
+      }
+    }
+  }
+}
+```
+
+| Permission | Data access | Allowed operations |
+| --- | --- | --- |
+| Basic | Tunnels, runs, and logs from the last 30 days | Read-only |
+| Advanced | Tunnels, runs, and logs from the last 30 days | Read, create tunnels, start tunnels, and run tunnel health checks |
+| Full | All history and configuration data | All management operations, including updates, deletion, provider core management, and backups |
+
+Basic and Advanced access are enforced in SQLite queries and in every MCP tool
+handler. Lowering the permission immediately blocks previously issued tool
+calls from continuing with the old level. Selecting Full requires an explicit
+risk acknowledgement in the desktop Settings screen.
+
+Before enabling Full access, create a data backup from the confirmation
+dialog. MCP clients with Full access can manage all Apace resources, so review
+the connected client and its task permissions before use.
 
 ### Static HTML tunnels
 
@@ -225,6 +281,7 @@ logs/          tunnel logs
 cores/         managed cloudflared versions
 static/        published static sites and internal manifests
 api-token      generated REST API token
+backups/       consistent SQLite snapshots created from Settings or MCP
 ```
 
 Use `--data-dir` with the headless binary to override the default location,
@@ -273,7 +330,7 @@ protection globally.
 cmd/apace-desktop/       Wails v3 desktop entry point
 cmd/apace-headless/      headless REST process
 internal/app/            shared application service and lifecycle
-internal/api/http/       REST server, middleware, and handlers
+internal/api/http/       REST and MCP server, middleware, and handlers
 internal/provider/       Cloudflare, localtunnel, and SSH providers
 internal/store/sqlite/   schema, repository, and migrations
 api/openapi.yaml         normative REST contract

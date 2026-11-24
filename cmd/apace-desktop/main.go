@@ -65,13 +65,11 @@ func run() error {
 		URL:       "/",
 	})
 
-	if settings, settingsErr := service.GetAPISettings(ctx); settingsErr == nil && settings.Enabled {
-		go func() {
-			if applyErr := ui.api.Apply(ctx, true, settings.Listen); applyErr != nil {
-				slog.Error("starting desktop REST API failed", "error", applyErr)
-			}
-		}()
-	}
+	go func() {
+		if applyErr := ui.applyLocalInterfaces(ctx); applyErr != nil {
+			slog.Error("starting desktop local interfaces failed", "error", applyErr)
+		}
+	}()
 
 	var closeOnce sync.Once
 	wailsApp.OnShutdown(func() {

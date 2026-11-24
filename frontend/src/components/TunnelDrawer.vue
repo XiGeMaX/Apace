@@ -28,11 +28,21 @@ import {
 import { defaultTunnelInput, tunnelInputFromProfile } from "../lib/tunnel-form";
 import type {
   CreateTunnelInput,
+  CreateWebhookInput,
   Provider,
   ProviderId,
   StaticSite,
   TunnelProfile,
+  UpdateWebhookInput,
+  VariableCatalogEntry,
+  VariablePreviewInput,
+  VariablePreviewResult,
+  Webhook,
+  WebhookDelivery,
+  WebhookEventTypeEntry,
+  WebhookSettings,
 } from "../types";
+import TunnelWebhookSettings from "./TunnelWebhookSettings.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiField from "../ui/UiField.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -50,12 +60,40 @@ const props = defineProps<{
   uploading: boolean;
   uploadProgress: number;
   uploadFiles: (files: PendingStaticFile[]) => Promise<StaticSite>;
+  webhookSettings: WebhookSettings;
+  webhookEvents: WebhookEventTypeEntry[];
+  webhookRevision: number;
+  variables: VariableCatalogEntry[];
+  loadWebhooks: (tunnelId: string) => Promise<Webhook[]>;
+  createWebhook: (tunnelId: string, input: CreateWebhookInput) => Promise<Webhook>;
+  updateWebhook: (
+    tunnelId: string,
+    webhookId: string,
+    input: UpdateWebhookInput,
+  ) => Promise<Webhook>;
+  deleteWebhook: (tunnelId: string, webhookId: string) => Promise<void>;
+  testWebhook: (
+    tunnelId: string,
+    webhookId: string,
+    eventType: string,
+  ) => Promise<WebhookDelivery>;
+  loadWebhookDeliveries: (
+    tunnelId: string,
+    webhookId: string,
+  ) => Promise<WebhookDelivery[]>;
+  replayWebhookDelivery: (
+    tunnelId: string,
+    webhookId: string,
+    deliveryId: string,
+  ) => Promise<WebhookDelivery>;
+  previewVariable: (input: VariablePreviewInput) => Promise<VariablePreviewResult>;
 }>();
 
 const emit = defineEmits<{
   close: [];
   save: [input: CreateTunnelInput];
   delete: [id: string];
+  copy: [value: string, label?: string];
 }>();
 
 const form = reactive<CreateTunnelInput>(defaultTunnelInput(props.defaultLocalUrl, props.providers));
@@ -640,6 +678,24 @@ function hasDraggedFiles(event: DragEvent) {
                 <p>连续三次公网失败时会标记为降级，不会自动更换链接。</p>
               </div>
             </Transition>
+
+            <TunnelWebhookSettings
+              v-if="tunnel"
+              :tunnel-id="tunnel.id"
+              :settings="webhookSettings"
+              :events="webhookEvents"
+              :variables="variables"
+              :revision="webhookRevision"
+              :load="loadWebhooks"
+              :create="createWebhook"
+              :update="updateWebhook"
+              :remove="deleteWebhook"
+              :test="testWebhook"
+              :load-deliveries="loadWebhookDeliveries"
+              :replay="replayWebhookDelivery"
+              :preview="previewVariable"
+              @copy="(value, label) => emit('copy', value, label)"
+            />
           </form>
 
           <footer class="drawer__footer">

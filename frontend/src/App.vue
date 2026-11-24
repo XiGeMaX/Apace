@@ -11,7 +11,6 @@ import type {
   ViewID,
 } from "./types";
 import AppSidebar from "./components/AppSidebar.vue";
-import ApiView from "./components/ApiView.vue";
 import LogsView from "./components/LogsView.vue";
 import ProvidersView from "./components/ProvidersView.vue";
 import QrDialog from "./components/QrDialog.vue";
@@ -164,7 +163,7 @@ function showLogs(tunnel: TunnelProfile) {
 async function copyAPIToken() {
   try {
     const value = await store.revealToken();
-    await store.copyText(value, "API Token 已复制");
+    await store.copyText(value, "接口 Token 已复制");
   } catch (error) {
     store.notify("error", "无法读取 Token", error instanceof Error ? error.message : String(error));
   }
@@ -233,25 +232,32 @@ async function copyAPIToken() {
               @refresh="(id) => store.loadLogs(id)"
             />
 
-            <ApiView
-              v-else-if="store.activeView === 'api'"
-              :api="store.api"
-              :busy="Boolean(store.busy.api || store.busy.token)"
-              :token="store.apiToken"
-              @update="(enabled, listen) => store.updateAPI(enabled, listen)"
-              @rotate="store.rotateToken"
-              @reveal="store.revealToken"
-              @copy-token="copyAPIToken"
-              @copy="(value, label) => store.copyText(value, label)"
-              @open="(url) => store.openExternal(url)"
-            />
-
             <SettingsView
               v-else
               :version="store.version"
               :lastLocalURL="store.lastLocalURL"
               :api="store.api"
+              :mcp="store.mcp"
+              :webhooks="store.webhookSettings"
+              :webhook-events="store.webhookEvents"
+              :variables="store.variables"
+              :token="store.apiToken"
               :demo-mode="store.demoMode"
+              :api-busy="Boolean(store.busy.api)"
+              :token-busy="Boolean(store.busy.token)"
+              :mcp-busy="Boolean(store.busy.mcp)"
+              :webhook-busy="Boolean(store.busy.webhooks)"
+              :backup-busy="Boolean(store.busy.backup)"
+              :preview-variable="store.previewVariable"
+              @update-api="(enabled, listen) => store.updateAPI(enabled, listen)"
+              @update-mcp="(enabled, permission, acknowledgeRisk) => store.updateMCP(enabled, permission, acknowledgeRisk)"
+              @update-webhooks="store.updateWebhookSettings"
+              @rotate="store.rotateToken"
+              @reveal="store.revealToken"
+              @copy-token="copyAPIToken"
+              @copy="(value, label) => store.copyText(value, label)"
+              @open="(url) => store.openExternal(url)"
+              @backup="store.backupData"
             />
           </div>
         </Transition>
@@ -268,9 +274,22 @@ async function copyAPIToken() {
     :uploading="Boolean(store.busy['static-upload'])"
     :upload-progress="store.staticUploadProgress"
     :upload-files="uploadStaticFiles"
+    :webhook-settings="store.webhookSettings"
+    :webhook-events="store.webhookEvents"
+    :webhook-revision="store.webhookRevision"
+    :variables="store.variables"
+    :load-webhooks="store.loadWebhooks"
+    :create-webhook="store.createWebhook"
+    :update-webhook="store.updateWebhook"
+    :delete-webhook="store.deleteWebhook"
+    :test-webhook="store.testWebhook"
+    :load-webhook-deliveries="store.listWebhookDeliveries"
+    :replay-webhook-delivery="store.replayWebhookDelivery"
+    :preview-variable="store.previewVariable"
     @close="closeDrawer"
     @save="saveTunnel"
     @delete="deleteTunnel"
+    @copy="(value, label) => store.copyText(value, label)"
   />
 
   <QrDialog

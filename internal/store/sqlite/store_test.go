@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/xigemax/apace/internal/domain"
 )
@@ -188,5 +189,125 @@ func TestIdempotencyClaim(t *testing.T) {
 	}
 	if claimed || record.Status != 201 || string(record.Body) != `{"ok":true}` {
 		t.Fatalf("completed record = %+v claimed=%v", record, claimed)
+	}
+}
+
+func TestRecentDataQueriesApplyWindowInDatabase(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "apace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	recentTunnel, err := store.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "最近隧道",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTunnel, err := store.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "历史隧道",
+		LocalURL:              "http://127.0.0.1:8081",
+		ProviderID:            domain.ProviderServeo,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	oldTime := now.Add(-40 * 24 * time.Hour)
+	cutoff := now.Add(-30 * 24 * time.Hour)
+	if _, err := store.db.ExecContext(
+		ctx,
+		`UPDATE tunnel_profiles SET updated_at = ? WHERE id = ?`,
+		timeText(oldTime),
+		oldTunnel.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	recentRun, err := store.CreateRun(ctx, recentTunnel, domain.ProviderCloudflare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddLog(ctx, domain.LogEntry{
+		RunID:      recentRun.ID,
+		ProviderID: domain.ProviderCloudflare,
+		Level:      "INFO",
+		Message:    "最近日志",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recentRun.State = domain.RunStopped
+	if err := store.UpdateRun(ctx, recentRun); err != nil {
+		t.Fatal(err)
+	}
+	oldRun, err := store.CreateRun(ctx, recentTunnel, domain.ProviderCloudflare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddLog(ctx, domain.LogEntry{
+		RunID:      oldRun.ID,
+		ProviderID: domain.ProviderCloudflare,
+		Level:      "INFO",
+		Message:    "历史日志",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(
+		ctx,
+		`UPDATE tunnel_runs SET started_at = ? WHERE id = ?`,
+		timeText(oldTime),
+		oldRun.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(
+		ctx,
+		`UPDATE logs SET created_at = ? WHERE run_id = ?`,
+		timeText(oldTime),
+		oldRun.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	tunnels, hasMore, err := store.TunnelsSince(ctx, cutoff, 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasMore || len(tunnels) != 1 || tunnels[0].ID != recentTunnel.ID {
+		t.Fatalf("recent tunnels = %+v hasMore=%v, want only %s", tunnels, hasMore, recentTunnel.ID)
+	}
+	if _, err := store.TunnelSince(ctx, oldTunnel.ID, cutoff); !errors.Is(
+		err,
+		domain.ErrNotFound,
+	) {
+		t.Fatalf("old tunnel lookup error = %v, want not found", err)
+	}
+
+	runs, hasMore, err := store.RunsSince(ctx, recentTunnel.ID, cutoff, 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasMore || len(runs) != 1 || runs[0].ID != recentRun.ID {
+		t.Fatalf("recent runs = %+v hasMore=%v, want only %s", runs, hasMore, recentRun.ID)
+	}
+	logs, hasMore, err := store.LogsSince(ctx, recentTunnel.ID, cutoff, 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasMore || len(logs) != 1 || logs[0].Message != "最近日志" {
+		t.Fatalf("recent logs = %+v hasMore=%v, want only recent log", logs, hasMore)
 	}
 }

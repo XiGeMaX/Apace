@@ -1,6 +1,6 @@
 import { Events } from "@wailsio/runtime";
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, toRaw } from "vue";
 import { backend } from "../lib/backend";
 import {
   activeTunnelRuns,
@@ -16,16 +16,29 @@ import { latestToasts } from "../lib/toast";
 import type {
   APISettings,
   AppSnapshot,
+  BackupInfo,
+  CreateWebhookInput,
   CreateTunnelInput,
   HealthSnapshot,
   LogEntry,
+  MCPSettings,
+  MCPPermission,
   Provider,
   StaticSite,
   ToastMessage,
   TunnelProfile,
   TunnelRun,
+  UpdateWebhookInput,
+  UpdateWebhookSettingsInput,
   UpdateTunnelInput,
+  VariableCatalogEntry,
+  VariablePreviewInput,
+  VariablePreviewResult,
   ViewID,
+  Webhook,
+  WebhookDelivery,
+  WebhookEventTypeEntry,
+  WebhookSettings,
 } from "../types";
 
 const now = Date.now();
@@ -236,6 +249,101 @@ const demoApi: APISettings = {
   lastRotatedAt: new Date(now - 86_400_000).toISOString(),
 };
 
+const demoMCP: MCPSettings = {
+  enabled: false,
+  permission: "BASIC",
+  state: "DISABLED",
+};
+
+const demoWebhookSettings: WebhookSettings = {
+  enabled: true,
+  timeoutSeconds: 10,
+  maxAttempts: 8,
+  retryBaseSeconds: 300,
+  failureThreshold: 8,
+  maxConcurrency: 4,
+  userAgent: "Apace-Webhooks/1",
+};
+
+const demoWebhookEvents: WebhookEventTypeEntry[] = [
+  { type: "tunnel.log.created", description: "隧道产生一条运行日志。" },
+  { type: "tunnel.state.changed", description: "隧道运行状态发生变化。" },
+  { type: "tunnel.health.changed", description: "隧道健康检查产生新结果。" },
+  { type: "tunnel.url.changed", description: "隧道获得或更换公网地址。" },
+  { type: "tunnel.run.ended", description: "一次隧道运行结束。" },
+  { type: "webhook.test.requested", description: "用户在设置中发送的测试事件。" },
+];
+
+const demoVariables: VariableCatalogEntry[] = [
+  ["system.app.name", "string", "应用名称。", "系统", "none", "public"],
+  ["system.app.version", "string", "当前应用版本。", "系统", "none", "public"],
+  ["system.time.utc", "string", "当前 UTC 时间，RFC 3339 格式。", "系统", "none", "public"],
+  ["service.api.state", "string", "REST API 运行状态。", "服务", "none", "public"],
+  ["service.mcp.state", "string", "MCP 运行状态。", "服务", "none", "public"],
+  ["tunnel.id", "string", "当前隧道 ID。", "隧道", "none", "internal"],
+  ["tunnel.name", "string", "当前隧道名称。", "隧道", "none", "internal"],
+  ["tunnel.url", "string", "当前隧道的公网 HTTP(S) 地址。", "隧道", "none", "public"],
+  ["tunnel.result.status", "string", "适合通知使用的隧道结果状态。", "隧道", "none", "public"],
+  ["health.score", "number", "当前隧道健康分数。", "健康", "none", "public"],
+  ["health.state", "string", "当前隧道健康状态。", "健康", "none", "public"],
+  ["event.id", "string", "当前 Webhook 事件 ID。", "事件", "none", "internal"],
+  ["event.type", "string", "当前 Webhook 事件类型。", "事件", "none", "public"],
+].map(([key, type, description, category, cachePolicy, sensitivity]) => ({
+  key,
+  token: `{${key}}`,
+  type,
+  description,
+  category,
+  namespace: key.split(".")[0],
+  cachePolicy,
+  sensitivity,
+}));
+
+const demoWebhooks: Record<string, Webhook[]> = {
+  "tunnel-portal": [
+    {
+      id: "webhook-portal-ops",
+      tunnelId: "tunnel-portal",
+      name: "发布通知",
+      state: "ACTIVE",
+      urlTemplate: "https://hooks.example.com/apace?name={tunnel.name}",
+      bodyTemplate:
+        '{"text":"{tunnel.result.summary}","url":"{tunnel.url}","event":"{event.type}"}',
+      headers: { Authorization: "••••••••" },
+      eventTypes: [
+        "tunnel.state.changed",
+        "tunnel.url.changed",
+        "tunnel.health.changed",
+      ],
+      allowPrivateTargets: false,
+      signingSecretMasked: "whsec_demo••••••••4f2a",
+      version: 2,
+      consecutiveFailures: 0,
+      lastDeliveryAt: new Date(now - 8_000).toISOString(),
+      createdAt: new Date(now - 172_800_000).toISOString(),
+      updatedAt: new Date(now - 8_000).toISOString(),
+    },
+  ],
+  "tunnel-api": [
+    {
+      id: "webhook-api-audit",
+      tunnelId: "tunnel-api",
+      name: "审计归档",
+      state: "PAUSED",
+      urlTemplate: "https://audit.example.com/apace/{event.type}",
+      eventTypes: ["tunnel.log.created", "tunnel.run.ended"],
+      allowPrivateTargets: false,
+      signingSecretMasked: "whsec_demo••••••••7b11",
+      version: 1,
+      consecutiveFailures: 2,
+      lastDeliveryAt: new Date(now - 3_600_000).toISOString(),
+      lastError: "端点返回 HTTP 503",
+      createdAt: new Date(now - 259_200_000).toISOString(),
+      updatedAt: new Date(now - 3_600_000).toISOString(),
+    },
+  ],
+};
+
 const demoLogs: LogEntry[] = [
   {
     id: 5,
@@ -285,6 +393,11 @@ export const useAppStore = defineStore("app", () => {
   const providers = ref<Provider[]>([]);
   const tunnels = ref<TunnelProfile[]>([]);
   const api = ref<APISettings>(demoApi);
+  const mcp = ref<MCPSettings>(demoMCP);
+  const webhookSettings = ref<WebhookSettings>(demoWebhookSettings);
+  const webhookEvents = ref<WebhookEventTypeEntry[]>(demoWebhookEvents);
+  const variables = ref<VariableCatalogEntry[]>(demoVariables);
+  const webhookRevision = ref(0);
   const lastLocalURL = ref("http://127.0.0.1:8080");
   const logs = ref<Record<string, LogEntry[]>>({});
   const loading = ref(true);
@@ -294,6 +407,8 @@ export const useAppStore = defineStore("app", () => {
   const apiToken = ref("");
   const staticUploadProgress = ref(0);
   const demoStaticSites = new Map<string, StaticSite>();
+  const demoWebhookStore = ref<Record<string, Webhook[]>>({});
+  const demoDeliveries = ref<WebhookDelivery[]>([]);
   const selectedTunnelId = ref("");
   let toastID = 0;
   let eventRefreshTimer: number | undefined;
@@ -332,6 +447,9 @@ export const useAppStore = defineStore("app", () => {
     providers.value = snapshot.providers;
     tunnels.value = snapshot.tunnels;
     api.value = snapshot.api;
+    mcp.value = snapshot.mcp;
+    webhookSettings.value = snapshot.webhooks;
+    webhookEvents.value = snapshot.webhookEvents;
     if (!selectedTunnelId.value && snapshot.tunnels[0]) {
       selectedTunnelId.value = snapshot.tunnels[0].id;
     }
@@ -344,7 +462,11 @@ export const useAppStore = defineStore("app", () => {
       providers: structuredClone(demoProviders),
       tunnels: structuredClone(demoTunnels),
       api: structuredClone(demoApi),
+      mcp: structuredClone(demoMCP),
+      webhooks: structuredClone(demoWebhookSettings),
+      webhookEvents: structuredClone(demoWebhookEvents),
     });
+    demoWebhookStore.value = structuredClone(demoWebhooks);
     logs.value = { ...logs.value, "tunnel-portal": structuredClone(demoLogs.slice(0, 3)), "tunnel-api": structuredClone(demoLogs.slice(3)) };
   }
 
@@ -353,6 +475,7 @@ export const useAppStore = defineStore("app", () => {
     try {
       if (backend.available) {
         applySnapshot(await backend.snapshot());
+        variables.value = await backend.listVariables();
         lastLocalURL.value = await backend.lastLocalURL();
         subscribeToBackend();
       } else {
@@ -371,8 +494,20 @@ export const useAppStore = defineStore("app", () => {
       window.clearTimeout(eventRefreshTimer);
       eventRefreshTimer = window.setTimeout(() => void refresh(false), 120);
     };
-    for (const name of ["tunnel:state", "tunnel:url", "tunnel:health", "provider:core-state"]) {
+    for (const name of [
+      "tunnel:state",
+      "tunnel:url",
+      "tunnel:health",
+      "provider:core-state",
+      "webhook:settings",
+      "webhook:changed",
+    ]) {
       Events.On(name, refreshSoon);
+    }
+    for (const name of ["webhook:queued", "webhook:delivery"]) {
+      Events.On(name, () => {
+        webhookRevision.value += 1;
+      });
     }
     Events.On("tunnel:log", () => {
       const tunnel = selectedTunnel.value;
@@ -810,6 +945,315 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
+  async function updateMCP(
+    enabled: boolean,
+    permission: MCPPermission,
+    acknowledgeRisk: boolean,
+  ) {
+    markBusy("mcp", true);
+    try {
+      if (demoMode.value) {
+        if (
+          permission === "FULL" &&
+          mcp.value.permission !== "FULL" &&
+          !acknowledgeRisk
+        ) {
+          throw new Error("完全权限需要确认风险");
+        }
+        mcp.value = {
+          ...mcp.value,
+          enabled,
+          permission,
+          state: enabled ? "RUNNING" : "DISABLED",
+          lastError: "",
+          riskAcknowledgedAt:
+            permission === "FULL"
+              ? acknowledgeRisk || mcp.value.permission === "FULL"
+                ? new Date().toISOString()
+                : undefined
+              : undefined,
+        };
+      } else {
+        mcp.value = await backend.updateMCPSettings(
+          enabled,
+          permission,
+          acknowledgeRisk,
+        );
+      }
+      notify(
+        "success",
+        enabled ? "MCP 已启用" : "MCP 设置已保存",
+        `权限：${permission === "BASIC" ? "基础" : permission === "ADVANCED" ? "进阶" : "完全"}`,
+      );
+    } catch (error) {
+      notify("error", "更新 MCP 设置失败", errorMessage(error));
+      throw error;
+    } finally {
+      markBusy("mcp", false);
+    }
+  }
+
+  async function updateWebhookSettings(input: UpdateWebhookSettingsInput) {
+    markBusy("webhooks", true);
+    try {
+      webhookSettings.value = demoMode.value
+        ? { ...webhookSettings.value, ...input }
+        : await backend.updateWebhookSettings(input);
+      notify(
+        "success",
+        webhookSettings.value.enabled ? "Webhook 投递已启用" : "Webhook 投递已暂停",
+        `超时 ${webhookSettings.value.timeoutSeconds}s · 最多 ${webhookSettings.value.maxAttempts} 次`,
+      );
+      return webhookSettings.value;
+    } catch (error) {
+      notify("error", "保存 Webhook 设置失败", errorMessage(error));
+      throw error;
+    } finally {
+      markBusy("webhooks", false);
+    }
+  }
+
+  async function loadWebhooks(tunnelId: string): Promise<Webhook[]> {
+    if (demoMode.value) {
+      const webhooks = toRaw(demoWebhookStore.value[tunnelId] ?? []).map((webhook) =>
+        toRaw(webhook),
+      );
+      return structuredClone(webhooks);
+    }
+    return backend.listWebhooks(tunnelId);
+  }
+
+  async function createWebhook(
+    tunnelId: string,
+    input: CreateWebhookInput,
+  ): Promise<Webhook> {
+    markBusy(`webhooks:${tunnelId}`, true);
+    try {
+      let created: Webhook;
+      if (demoMode.value) {
+        const timestamp = new Date().toISOString();
+        created = {
+          ...input,
+          id: crypto.randomUUID(),
+          tunnelId,
+          state: "ACTIVE",
+          headers: input.headers ? { ...input.headers } : undefined,
+          eventTypes: [...input.eventTypes],
+          signingSecretMasked: "whsec_demo••••••••new1",
+          signingSecret: `whsec_${base64URL(crypto.getRandomValues(new Uint8Array(32)))}`,
+          version: 1,
+          consecutiveFailures: 0,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+        demoWebhookStore.value = {
+          ...demoWebhookStore.value,
+          [tunnelId]: [
+            ...(demoWebhookStore.value[tunnelId] ?? []).map((webhook) => toRaw(webhook)),
+            created,
+          ],
+        };
+        const tunnel = tunnels.value.find((item) => item.id === tunnelId);
+        if (tunnel) tunnel.webhooks = [...(tunnel.webhooks ?? []), created];
+      } else {
+        created = await backend.createWebhook(tunnelId, input);
+      }
+      notify("success", "Webhook 已创建", "签名密钥只显示一次");
+      return created;
+    } catch (error) {
+      notify("error", "创建 Webhook 失败", errorMessage(error));
+      throw error;
+    } finally {
+      markBusy(`webhooks:${tunnelId}`, false);
+    }
+  }
+
+  async function updateWebhook(
+    tunnelId: string,
+    webhookId: string,
+    input: UpdateWebhookInput,
+  ): Promise<Webhook> {
+    markBusy(`webhooks:${tunnelId}`, true);
+    try {
+      let updated: Webhook;
+      if (demoMode.value) {
+        const current = demoWebhookStore.value[tunnelId]?.find(
+          (webhook) => webhook.id === webhookId,
+        );
+        if (!current) throw new Error("Webhook 不存在");
+        if (current.version !== input.version) throw new Error("Webhook 已被其他操作更新");
+        updated = {
+          ...current,
+          ...input,
+          eventTypes: input.eventTypes ? [...input.eventTypes] : [...current.eventTypes],
+          headers: input.headers ? { ...input.headers } : { ...current.headers },
+          version: current.version + 1,
+          updatedAt: new Date().toISOString(),
+        };
+        demoWebhookStore.value = {
+          ...demoWebhookStore.value,
+          [tunnelId]: (demoWebhookStore.value[tunnelId] ?? []).map((webhook) =>
+            webhook.id === webhookId ? updated : toRaw(webhook),
+          ),
+        };
+      } else {
+        updated = await backend.updateWebhook(tunnelId, webhookId, input);
+      }
+      notify("success", "Webhook 已保存", input.signingSecret ? "签名密钥已轮换" : undefined);
+      return updated;
+    } catch (error) {
+      notify("error", "保存 Webhook 失败", errorMessage(error));
+      throw error;
+    } finally {
+      markBusy(`webhooks:${tunnelId}`, false);
+    }
+  }
+
+  async function deleteWebhook(tunnelId: string, webhookId: string) {
+    markBusy(`webhooks:${tunnelId}`, true);
+    try {
+      if (demoMode.value) {
+        demoWebhookStore.value = {
+          ...demoWebhookStore.value,
+          [tunnelId]: (demoWebhookStore.value[tunnelId] ?? [])
+            .filter((webhook) => webhook.id !== webhookId)
+            .map((webhook) => toRaw(webhook)),
+        };
+      } else {
+        await backend.deleteWebhook(tunnelId, webhookId);
+      }
+      notify("info", "Webhook 已删除");
+    } catch (error) {
+      notify("error", "删除 Webhook 失败", errorMessage(error));
+      throw error;
+    } finally {
+      markBusy(`webhooks:${tunnelId}`, false);
+    }
+  }
+
+  async function testWebhook(
+    tunnelId: string,
+    webhookId: string,
+    eventType = "",
+  ): Promise<WebhookDelivery> {
+    try {
+      const delivery = demoMode.value
+        ? demoDelivery(tunnelId, webhookId, eventType || "webhook.test.requested")
+        : await backend.sendWebhookTest(tunnelId, webhookId, eventType);
+      if (demoMode.value) demoDeliveries.value = [delivery, ...demoDeliveries.value];
+      notify("success", "测试事件已排队", "可稍后在投递记录中查看结果");
+      webhookRevision.value += 1;
+      return delivery;
+    } catch (error) {
+      notify("error", "发送测试事件失败", errorMessage(error));
+      throw error;
+    }
+  }
+
+  async function listWebhookDeliveries(
+    tunnelId: string,
+    webhookId: string,
+  ): Promise<WebhookDelivery[]> {
+    if (demoMode.value) {
+      return structuredClone(
+        demoDeliveries.value
+          .filter(
+            (delivery) =>
+              delivery.tunnelId === tunnelId && delivery.webhookId === webhookId,
+          )
+          .map((delivery) => toRaw(delivery)),
+      );
+    }
+    return backend.listWebhookDeliveries(tunnelId, webhookId, 20);
+  }
+
+  async function replayWebhookDelivery(
+    tunnelId: string,
+    webhookId: string,
+    deliveryId: string,
+  ): Promise<WebhookDelivery> {
+    try {
+      const delivery = demoMode.value
+        ? demoDelivery(tunnelId, webhookId, "webhook.test.requested")
+        : await backend.replayWebhookDelivery(tunnelId, webhookId, deliveryId);
+      if (demoMode.value) demoDeliveries.value = [delivery, ...demoDeliveries.value];
+      notify("success", "投递已重新排队");
+      webhookRevision.value += 1;
+      return delivery;
+    } catch (error) {
+      notify("error", "重放投递失败", errorMessage(error));
+      throw error;
+    }
+  }
+
+  async function previewVariable(
+    input: VariablePreviewInput,
+  ): Promise<VariablePreviewResult> {
+    if (!demoMode.value) return backend.previewVariable(input);
+    const tunnel = tunnels.value.find((item) => item.id === input.tunnelId);
+    const values = new Map<string, string>([
+      ["system.app.name", "Apace"],
+      ["system.app.version", version.value],
+      ["system.time.utc", new Date().toISOString()],
+      ["service.api.state", api.value.state],
+      ["service.mcp.state", mcp.value.state],
+      ["tunnel.id", tunnel?.id ?? ""],
+      ["tunnel.name", tunnel?.name ?? ""],
+      ["tunnel.url", tunnel?.currentRun?.publicUrl ?? ""],
+      ["tunnel.result.status", tunnel?.currentRun?.state ?? "STOPPED"],
+      ["health.score", String(tunnel?.currentRun?.healthScore ?? 0)],
+      ["health.state", tunnel?.currentRun?.healthState ?? "UNKNOWN"],
+      ["event.type", "tunnel.state.changed"],
+      ["event.id", "demo-event"],
+    ]);
+    const traces: VariablePreviewResult["traces"] = [];
+    const output = input.template.replace(/\{([A-Za-z][A-Za-z0-9_.-]*)\}/g, (token, key, offset) => {
+      const value = values.get(key);
+      if (value === undefined) return token;
+      traces.push({
+        key,
+        token,
+        start: offset,
+        end: offset + token.length,
+        type: "string",
+        source: key,
+        cacheState: "bypass",
+        resolvedAt: new Date().toISOString(),
+        sensitive: key.includes("id"),
+        valueMasked: key.includes("id"),
+      });
+      return value;
+    });
+    return { output, destination: input.destination, traces };
+  }
+
+  async function backupData(): Promise<BackupInfo | undefined> {
+    markBusy("backup", true);
+    try {
+      let backup: BackupInfo;
+      if (demoMode.value) {
+        await new Promise((resolve) => window.setTimeout(resolve, 520));
+        const timestamp = new Date();
+        backup = {
+          path: `/demo/Apace/backups/apace-${timestamp
+            .toISOString()
+            .replace(/[:.]/g, "-")}.db`,
+          createdAt: timestamp.toISOString(),
+          size: 842_752,
+        };
+      } else {
+        backup = await backend.backupData();
+      }
+      notify("success", "数据备份完成", backup.path);
+      return backup;
+    } catch (error) {
+      notify("error", "数据备份失败", errorMessage(error));
+      throw error;
+    } finally {
+      markBusy("backup", false);
+    }
+  }
+
   async function rotateToken() {
     markBusy("token", true);
     try {
@@ -905,6 +1349,7 @@ export const useAppStore = defineStore("app", () => {
     providers,
     tunnels,
     api,
+    mcp,
     lastLocalURL,
     logs,
     loading,
@@ -915,6 +1360,10 @@ export const useAppStore = defineStore("app", () => {
     staticUploadProgress,
     selectedTunnelId,
     selectedTunnel,
+    webhookSettings,
+    webhookEvents,
+    webhookRevision,
+    variables,
     activeCount,
     routeOnlineCount,
     attentionCount,
@@ -938,6 +1387,17 @@ export const useAppStore = defineStore("app", () => {
     rollbackProviderCore,
     updateProvider,
     updateAPI,
+    updateMCP,
+    updateWebhookSettings,
+    loadWebhooks,
+    createWebhook,
+    updateWebhook,
+    deleteWebhook,
+    testWebhook,
+    listWebhookDeliveries,
+    replayWebhookDelivery,
+    previewVariable,
+    backupData,
     rotateToken,
     revealToken,
     openExternal,
@@ -950,4 +1410,42 @@ export const useAppStore = defineStore("app", () => {
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function base64URL(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function demoDelivery(
+  tunnelId: string,
+  webhookId: string,
+  eventType: string,
+): WebhookDelivery {
+  const timestamp = new Date().toISOString();
+  const id = crypto.randomUUID();
+  return {
+    id,
+    webhookId,
+    tunnelId,
+    eventId: crypto.randomUUID(),
+    eventType,
+    event: {
+      id: crypto.randomUUID(),
+      type: eventType,
+      schemaVersion: "1",
+      occurredAt: timestamp,
+      tunnelId,
+      data: { test: true },
+    },
+    requestUrl: "https://hooks.example.com/apace",
+    requestHeaders: { Authorization: "••••••••", "Content-Type": "application/json" },
+    requestBody: '{"test":true}',
+    state: "PENDING",
+    attemptCount: 0,
+    nextAttemptAt: timestamp,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
 }

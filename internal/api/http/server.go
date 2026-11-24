@@ -28,10 +28,12 @@ import (
 const serverShutdownTimeout = 8 * time.Second
 
 type Server struct {
-	service *app.Service
-	logger  *slog.Logger
-	server  *http.Server
-	listen  string
+	service    *app.Service
+	logger     *slog.Logger
+	server     *http.Server
+	listen     string
+	onError    func(error)
+	mcpHandler http.Handler
 }
 
 func New(service *app.Service, listen string, logger *slog.Logger) *Server {
@@ -39,6 +41,7 @@ func New(service *app.Service, listen string, logger *slog.Logger) *Server {
 		logger = slog.Default()
 	}
 	server := &Server{service: service, listen: listen, logger: logger}
+	server.mcpHandler = newMCPHandler(service, service.Version(), logger)
 	server.server = &http.Server{
 		Addr:              listen,
 		Handler:           server.routes(),
@@ -54,31 +57,35 @@ func New(service *app.Service, listen string, logger *slog.Logger) *Server {
 func (s *Server) Start() error {
 	listener, err := net.Listen("tcp", s.listen)
 	if err != nil {
-		s.service.SetAPIState("ERROR", err.Error())
 		return err
 	}
-	s.service.SetAPIState("RUNNING", "")
-	s.logger.Info("API listening", "address", listener.Addr().String())
+	s.logger.Info("local interfaces listening", "address", listener.Addr().String())
 	go func() {
 		if err := s.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			s.service.SetAPIState("ERROR", err.Error())
 			s.logger.Error("API server stopped unexpectedly", "error", err)
+			if s.onError != nil {
+				s.onError(err)
+			}
 		}
 	}()
 	return nil
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.service.SetAPIState("STOPPED", "")
 	return s.server.Shutdown(ctx)
+}
+
+func (s *Server) SetErrorHandler(handler func(error)) {
+	s.onError = handler
 }
 
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
+	api := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
-	mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
-	mux.HandleFunc("GET /api/v1/docs", s.handleDocs)
+	api.HandleFunc("GET /api/v1/health", s.handleHealth)
+	api.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
+	api.HandleFunc("GET /api/v1/docs", s.handleDocs)
 
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /api/v1/providers", s.handleProviders)
@@ -89,6 +96,12 @@ func (s *Server) routes() http.Handler {
 	protected.HandleFunc("POST /api/v1/providers/{providerId}/core-rollbacks", s.handleRollbackCore)
 	protected.HandleFunc("GET /api/v1/providers/{providerId}/host-key", s.handleGetHostKey)
 	protected.HandleFunc("DELETE /api/v1/providers/{providerId}/host-key", s.handleResetHostKey)
+
+	protected.HandleFunc("GET /api/v1/variables", s.handleVariables)
+	protected.HandleFunc("POST /api/v1/variables/previews", s.handleVariablePreview)
+	protected.HandleFunc("GET /api/v1/webhook-events", s.handleWebhookEvents)
+	protected.HandleFunc("GET /api/v1/webhook-settings", s.handleWebhookSettings)
+	protected.HandleFunc("PATCH /api/v1/webhook-settings", s.handleUpdateWebhookSettings)
 
 	protected.HandleFunc("POST /api/v1/static-sites", s.handleCreateStaticSite)
 	protected.HandleFunc("GET /api/v1/static-sites/{siteId}", s.handleStaticSite)
@@ -103,12 +116,73 @@ func (s *Server) routes() http.Handler {
 	protected.HandleFunc("POST /api/v1/tunnels/{tunnelId}/runs", s.handleStartRun)
 	protected.HandleFunc("POST /api/v1/tunnels/{tunnelId}/health-checks", s.handleHealthCheck)
 	protected.HandleFunc("GET /api/v1/tunnels/{tunnelId}/logs", s.handleLogs)
+	protected.HandleFunc("GET /api/v1/tunnels/{tunnelId}/webhooks", s.handleWebhooks)
+	protected.HandleFunc("POST /api/v1/tunnels/{tunnelId}/webhooks", s.handleCreateWebhook)
+	protected.HandleFunc("GET /api/v1/tunnels/{tunnelId}/webhooks/{webhookId}", s.handleWebhook)
+	protected.HandleFunc("PATCH /api/v1/tunnels/{tunnelId}/webhooks/{webhookId}", s.handleUpdateWebhook)
+	protected.HandleFunc("DELETE /api/v1/tunnels/{tunnelId}/webhooks/{webhookId}", s.handleDeleteWebhook)
+	protected.HandleFunc("POST /api/v1/tunnels/{tunnelId}/webhooks/{webhookId}/test-events", s.handleWebhookTest)
+	protected.HandleFunc("GET /api/v1/tunnels/{tunnelId}/webhooks/{webhookId}/deliveries", s.handleWebhookDeliveries)
+	protected.HandleFunc("GET /api/v1/tunnels/{tunnelId}/webhooks/{webhookId}/deliveries/{deliveryId}", s.handleWebhookDelivery)
+	protected.HandleFunc("POST /api/v1/tunnels/{tunnelId}/webhooks/{webhookId}/deliveries/{deliveryId}/replays", s.handleReplayWebhookDelivery)
 	protected.HandleFunc("GET /api/v1/runs/{runId}", s.handleRun)
 	protected.HandleFunc("DELETE /api/v1/runs/{runId}", s.handleStopRun)
 	protected.HandleFunc("GET /api/v1/operations/{operationId}", s.handleOperation)
 
-	mux.Handle("/api/v1/", s.authenticate(s.idempotency(protected)))
+	api.Handle("/api/v1/", s.authenticate(s.idempotency(protected)))
+	mux.Handle("/api/v1/", s.requireAPIEnabled(api))
+	if s.mcpHandler != nil {
+		protection := http.NewCrossOriginProtection()
+		mux.Handle(
+			"/mcp",
+			s.authenticate(s.requireMCPEnabled(protection.Handler(s.mcpHandler))),
+		)
+	}
 	return s.withCommon(mux)
+}
+
+func (s *Server) requireAPIEnabled(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		settings, err := s.service.GetAPISettings(request.Context())
+		if err != nil {
+			s.problem(
+				writer,
+				request,
+				http.StatusServiceUnavailable,
+				"API_UNAVAILABLE",
+				"API settings are unavailable",
+				"",
+			)
+			return
+		}
+		if !settings.Enabled {
+			s.problem(writer, request, http.StatusNotFound, "API_DISABLED", "API is disabled", "")
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
+
+func (s *Server) requireMCPEnabled(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		settings, err := s.service.GetMCPSettings(request.Context())
+		if err != nil {
+			s.problem(
+				writer,
+				request,
+				http.StatusServiceUnavailable,
+				"MCP_UNAVAILABLE",
+				"MCP settings are unavailable",
+				"",
+			)
+			return
+		}
+		if !settings.Enabled || !settings.Permission.Valid() {
+			s.problem(writer, request, http.StatusNotFound, "MCP_DISABLED", "MCP is disabled", "")
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
 }
 
 func (s *Server) withCommon(next http.Handler) http.Handler {
@@ -233,7 +307,7 @@ func (s *Server) handleOpenAPI(writer http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleDocs(writer http.ResponseWriter, _ *http.Request) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
-	_, _ = writer.Write([]byte(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Apace API</title><style>body{font:16px/1.6 system-ui;max-width:760px;margin:48px auto;padding:0 24px;color:#17313c}a{color:#087f75}code{background:#eef4f3;padding:2px 6px;border-radius:4px}</style></head><body><h1>Apace REST API</h1><p>OpenAPI 3.1 contract: <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a></p><p>All resource endpoints require <code>Authorization: Bearer &lt;token&gt;</code>.</p><p>Base path: <code>/api/v1</code></p></body></html>`))
+	_, _ = writer.Write([]byte(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Apace API</title><style>body{font:16px/1.6 system-ui;max-width:760px;margin:48px auto;padding:0 24px;color:#17313c}a{color:#087f75}code{background:#eef4f3;padding:2px 6px;border-radius:4px}</style></head><body><h1>Apace REST API</h1><p>OpenAPI 3.1 contract: <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a></p><p>All resource endpoints require <code>Authorization: Bearer &lt;token&gt;</code>.</p><p>Base path: <code>/api/v1</code></p><p>MCP Streamable HTTP endpoint: <code>/mcp</code>. It uses the same Bearer token and permission level configured in Settings.</p></body></html>`))
 }
 
 func (s *Server) handleProviders(writer http.ResponseWriter, request *http.Request) {
@@ -316,6 +390,209 @@ func (s *Server) handleResetHostKey(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	writer.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleVariables(writer http.ResponseWriter, request *http.Request) {
+	catalog := s.service.ListVariableCatalog(request.Context())
+	s.paginatedData(writer, request, catalog)
+}
+
+func (s *Server) handleVariablePreview(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireJSON(writer, request) {
+		return
+	}
+	var input domain.VariablePreviewInput
+	if !s.decode(writer, request, &input) {
+		return
+	}
+	result, err := s.service.PreviewVariableTemplate(request.Context(), input)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, result)
+}
+
+func (s *Server) handleWebhookEvents(writer http.ResponseWriter, request *http.Request) {
+	s.paginatedData(writer, request, domain.WebhookEventCatalog())
+}
+
+func (s *Server) handleWebhookSettings(writer http.ResponseWriter, request *http.Request) {
+	settings, err := s.service.GetWebhookSettings(request.Context())
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, settings)
+}
+
+func (s *Server) handleUpdateWebhookSettings(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireJSON(writer, request) {
+		return
+	}
+	var input domain.UpdateWebhookSettingsInput
+	if !s.decode(writer, request, &input) {
+		return
+	}
+	settings, err := s.service.PatchWebhookSettings(request.Context(), input)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, settings)
+}
+
+func (s *Server) handleWebhooks(writer http.ResponseWriter, request *http.Request) {
+	webhooks, err := s.service.ListWebhooks(request.Context(), request.PathValue("tunnelId"))
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.paginatedData(writer, request, webhooks)
+}
+
+func (s *Server) handleWebhook(writer http.ResponseWriter, request *http.Request) {
+	webhook, err := s.service.GetWebhook(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		request.PathValue("webhookId"),
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, webhook)
+}
+
+func (s *Server) handleCreateWebhook(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireJSON(writer, request) {
+		return
+	}
+	var input domain.CreateWebhookInput
+	if !s.decode(writer, request, &input) {
+		return
+	}
+	tunnelID := request.PathValue("tunnelId")
+	webhook, err := s.service.CreateWebhook(request.Context(), tunnelID, input)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	writer.Header().Set(
+		"Location",
+		"/api/v1/tunnels/"+tunnelID+"/webhooks/"+webhook.ID,
+	)
+	s.data(writer, http.StatusCreated, webhook)
+}
+
+func (s *Server) handleUpdateWebhook(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireJSON(writer, request) {
+		return
+	}
+	var input domain.UpdateWebhookInput
+	if !s.decode(writer, request, &input) {
+		return
+	}
+	webhook, err := s.service.UpdateWebhook(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		request.PathValue("webhookId"),
+		input,
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, webhook)
+}
+
+func (s *Server) handleDeleteWebhook(writer http.ResponseWriter, request *http.Request) {
+	if err := s.service.DeleteWebhook(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		request.PathValue("webhookId"),
+	); err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	writer.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleWebhookTest(writer http.ResponseWriter, request *http.Request) {
+	var input struct {
+		EventType string `json:"eventType,omitempty"`
+	}
+	if request.ContentLength != 0 {
+		if !s.requireJSON(writer, request) {
+			return
+		}
+		if !s.decode(writer, request, &input) {
+			return
+		}
+	}
+	delivery, err := s.service.SendWebhookTest(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		request.PathValue("webhookId"),
+		input.EventType,
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	writer.Header().Set(
+		"Location",
+		"/api/v1/tunnels/"+request.PathValue("tunnelId")+"/webhooks/"+
+			request.PathValue("webhookId")+"/deliveries/"+delivery.ID,
+	)
+	s.data(writer, http.StatusAccepted, delivery)
+}
+
+func (s *Server) handleWebhookDeliveries(writer http.ResponseWriter, request *http.Request) {
+	deliveries, err := s.service.ListWebhookDeliveries(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		request.PathValue("webhookId"),
+		100,
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.paginatedData(writer, request, deliveries)
+}
+
+func (s *Server) handleWebhookDelivery(writer http.ResponseWriter, request *http.Request) {
+	delivery, err := s.service.GetWebhookDelivery(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		request.PathValue("webhookId"),
+		request.PathValue("deliveryId"),
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, delivery)
+}
+
+func (s *Server) handleReplayWebhookDelivery(writer http.ResponseWriter, request *http.Request) {
+	delivery, err := s.service.ReplayWebhookDelivery(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		request.PathValue("webhookId"),
+		request.PathValue("deliveryId"),
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	writer.Header().Set(
+		"Location",
+		"/api/v1/tunnels/"+request.PathValue("tunnelId")+"/webhooks/"+
+			request.PathValue("webhookId")+"/deliveries/"+delivery.ID,
+	)
+	s.data(writer, http.StatusAccepted, delivery)
 }
 
 func (s *Server) handleCreateStaticSite(writer http.ResponseWriter, request *http.Request) {

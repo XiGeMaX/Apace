@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xigemax/apace/internal/app"
 	"github.com/xigemax/apace/internal/config"
@@ -281,6 +282,314 @@ func TestStaticSiteMultipartAndTunnelCreation(t *testing.T) {
 	}
 }
 
+func TestVariablesAndWebhookAPI(t *testing.T) {
+	t.Parallel()
+	service, tokenValue := newTestService(t)
+	defer service.Close()
+	server := New(service, "127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	httpServer := httptest.NewServer(server.routes())
+	defer httpServer.Close()
+
+	settingsBody := []byte(`{
+		"enabled":true,
+		"timeoutSeconds":2,
+		"maxAttempts":2,
+		"retryBaseSeconds":1
+	}`)
+	settings := requestJSON(
+		t,
+		http.MethodPatch,
+		httpServer.URL+"/api/v1/webhook-settings",
+		tokenValue,
+		settingsBody,
+	)
+	if settings.StatusCode != http.StatusOK {
+		t.Fatalf("webhook settings status = %d body=%s", settings.StatusCode, settings.Body)
+	}
+	var settingsPayload struct {
+		Data domain.WebhookSettings `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(settings.Body), &settingsPayload)
+	if !settingsPayload.Data.Enabled || settingsPayload.Data.MaxAttempts != 2 {
+		t.Fatalf("unexpected webhook settings: %+v", settingsPayload.Data)
+	}
+
+	catalog := requestJSON(
+		t,
+		http.MethodGet,
+		httpServer.URL+"/api/v1/variables?limit=100",
+		tokenValue,
+		nil,
+	)
+	if catalog.StatusCode != http.StatusOK {
+		t.Fatalf("variable catalog status = %d body=%s", catalog.StatusCode, catalog.Body)
+	}
+	var catalogPayload struct {
+		Data []domain.VariableCatalogEntry `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(catalog.Body), &catalogPayload)
+	if !hasVariable(catalogPayload.Data, "tunnel.url") {
+		t.Fatalf("variable catalog is missing tunnel.url: %+v", catalogPayload.Data)
+	}
+	preview := requestJSON(
+		t,
+		http.MethodPost,
+		httpServer.URL+"/api/v1/variables/previews",
+		tokenValue,
+		[]byte(`{"template":"{system.app.name}:{service.api.state}","destination":"text"}`),
+	)
+	if preview.StatusCode != http.StatusOK {
+		t.Fatalf("variable preview status = %d body=%s", preview.StatusCode, preview.Body)
+	}
+	var previewPayload struct {
+		Data domain.VariablePreviewResult `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(preview.Body), &previewPayload)
+	if !strings.HasPrefix(previewPayload.Data.Output, "Apace:") {
+		t.Fatalf("variable preview = %q, want Apace:<api state>", previewPayload.Data.Output)
+	}
+	if len(previewPayload.Data.Traces) != 2 {
+		t.Fatalf("variable traces = %+v, want 2 entries", previewPayload.Data.Traces)
+	}
+
+	tunnelResponse := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels",
+		tokenValue,
+		"webhook-tunnel",
+		[]byte(`{"name":"WebhookTarget","localUrl":"http://127.0.0.1:8080","providerId":"cloudflare"}`),
+	)
+	if tunnelResponse.StatusCode != http.StatusCreated {
+		t.Fatalf("create tunnel status = %d body=%s", tunnelResponse.StatusCode, tunnelResponse.Body)
+	}
+	var tunnelPayload struct {
+		Data domain.TunnelProfile `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(tunnelResponse.Body), &tunnelPayload)
+
+	received := make(chan *http.Request, 2)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		received <- request.Clone(request.Context())
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+	defer endpoint.Close()
+
+	createBody := []byte(`{
+		"name":"Local test",
+		"urlTemplate":"` + endpoint.URL + `/hooks?name={tunnel.name}",
+		"bodyTemplate":"{{\"status\":\"{tunnel.result.status}\",\"event\":\"{event.type}\"}}",
+		"headers":{"Authorization":"Bearer top-secret","X-Event":"{event.type}"},
+		"eventTypes":["tunnel.state.changed","tunnel.url.changed"],
+		"allowPrivateTargets":true
+	}`)
+	createdWebhook := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+"/webhooks",
+		tokenValue,
+		"webhook-create",
+		createBody,
+	)
+	if createdWebhook.StatusCode != http.StatusCreated {
+		t.Fatalf(
+			"create webhook status = %d body=%s",
+			createdWebhook.StatusCode,
+			createdWebhook.Body,
+		)
+	}
+	var createdPayload struct {
+		Data domain.Webhook `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(createdWebhook.Body), &createdPayload)
+	if createdPayload.Data.ID == "" || createdPayload.Data.RevealedSecret == "" {
+		t.Fatalf("webhook create response did not expose a one-time signing secret: %+v", createdPayload.Data)
+	}
+	if createdPayload.Data.HeadersMasked["Authorization"] != "••••••••" {
+		t.Fatalf(
+			"authorization header was not masked: %+v",
+			createdPayload.Data.HeadersMasked,
+		)
+	}
+	if strings.Contains(string(createdWebhook.Body), "Bearer top-secret") {
+		t.Fatal("webhook create response exposed a sensitive request header")
+	}
+
+	testResponse := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+
+			"/webhooks/"+createdPayload.Data.ID+"/test-events",
+		tokenValue,
+		"webhook-test",
+		[]byte(`{"eventType":"webhook.test.requested"}`),
+	)
+	if testResponse.StatusCode != http.StatusAccepted {
+		t.Fatalf("webhook test status = %d body=%s", testResponse.StatusCode, testResponse.Body)
+	}
+	var testPayload struct {
+		Data domain.WebhookDelivery `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(testResponse.Body), &testPayload)
+	if testPayload.Data.State != domain.WebhookDeliveryPending {
+		t.Fatalf("test delivery state = %s, want PENDING", testPayload.Data.State)
+	}
+
+	select {
+	case request := <-received:
+		if request.Header.Get("webhook-id") == "" ||
+			request.Header.Get("webhook-timestamp") == "" ||
+			request.Header.Get("webhook-signature") == "" {
+			t.Fatalf("signed webhook headers are incomplete: %+v", request.Header)
+		}
+		if request.Header.Get("X-Event") != domain.WebhookEventWebhookTestRequested {
+			t.Fatalf("rendered X-Event header = %q", request.Header.Get("X-Event"))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("webhook test delivery did not reach the local endpoint")
+	}
+
+	deliveriesResponse := requestJSON(
+		t,
+		http.MethodGet,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+
+			"/webhooks/"+createdPayload.Data.ID+"/deliveries",
+		tokenValue,
+		nil,
+	)
+	if deliveriesResponse.StatusCode != http.StatusOK {
+		t.Fatalf("delivery list status = %d body=%s", deliveriesResponse.StatusCode, deliveriesResponse.Body)
+	}
+	var deliveriesPayload struct {
+		Data []domain.WebhookDelivery `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(deliveriesResponse.Body), &deliveriesPayload)
+	if len(deliveriesPayload.Data) == 0 {
+		t.Fatal("delivery list is empty after test delivery")
+	}
+	deliveryResponse := requestJSON(
+		t,
+		http.MethodGet,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+
+			"/webhooks/"+createdPayload.Data.ID+"/deliveries/"+
+			deliveriesPayload.Data[0].ID,
+		tokenValue,
+		nil,
+	)
+	if deliveryResponse.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"single delivery status = %d body=%s",
+			deliveryResponse.StatusCode,
+			deliveryResponse.Body,
+		)
+	}
+	var deliveryPayload struct {
+		Data domain.WebhookDelivery `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(deliveryResponse.Body), &deliveryPayload)
+	if deliveryPayload.Data.ID != deliveriesPayload.Data[0].ID {
+		t.Fatalf(
+			"single delivery ID = %q, want %q",
+			deliveryPayload.Data.ID,
+			deliveriesPayload.Data[0].ID,
+		)
+	}
+
+	secondWebhook := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+"/webhooks",
+		tokenValue,
+		"webhook-create-second",
+		[]byte(`{
+			"name":"Second endpoint",
+			"urlTemplate":"`+endpoint.URL+`/second",
+			"eventTypes":["webhook.test.requested"],
+			"allowPrivateTargets":true
+		}`),
+	)
+	if secondWebhook.StatusCode != http.StatusCreated {
+		t.Fatalf(
+			"create second webhook status = %d body=%s",
+			secondWebhook.StatusCode,
+			secondWebhook.Body,
+		)
+	}
+	var secondWebhookPayload struct {
+		Data domain.Webhook `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(secondWebhook.Body), &secondWebhookPayload)
+
+	mismatchedDelivery := requestJSON(
+		t,
+		http.MethodGet,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+
+			"/webhooks/"+secondWebhookPayload.Data.ID+"/deliveries/"+
+			deliveriesPayload.Data[0].ID,
+		tokenValue,
+		nil,
+	)
+	if mismatchedDelivery.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"mismatched delivery status = %d body=%s, want 404",
+			mismatchedDelivery.StatusCode,
+			mismatchedDelivery.Body,
+		)
+	}
+
+	mismatchedReplay := requestJSON(
+		t,
+		http.MethodPost,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+
+			"/webhooks/"+secondWebhookPayload.Data.ID+"/deliveries/"+
+			deliveriesPayload.Data[0].ID+"/replays",
+		tokenValue,
+		nil,
+	)
+	if mismatchedReplay.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"mismatched replay status = %d body=%s, want 404",
+			mismatchedReplay.StatusCode,
+			mismatchedReplay.Body,
+		)
+	}
+	afterMismatch := requestJSON(
+		t,
+		http.MethodGet,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+
+			"/webhooks/"+createdPayload.Data.ID+"/deliveries",
+		tokenValue,
+		nil,
+	)
+	if afterMismatch.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"delivery list after mismatch status = %d body=%s",
+			afterMismatch.StatusCode,
+			afterMismatch.Body,
+		)
+	}
+	var afterMismatchPayload struct {
+		Data []domain.WebhookDelivery `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(afterMismatch.Body), &afterMismatchPayload)
+	if len(afterMismatchPayload.Data) != len(deliveriesPayload.Data) {
+		t.Fatalf(
+			"mismatched replay enqueued a delivery: before=%d after=%d",
+			len(deliveriesPayload.Data),
+			len(afterMismatchPayload.Data),
+		)
+	}
+
+	replayResponse := requestJSON(
+		t,
+		http.MethodPost,
+		httpServer.URL+"/api/v1/tunnels/"+tunnelPayload.Data.ID+
+			"/webhooks/"+createdPayload.Data.ID+"/deliveries/"+
+			deliveriesPayload.Data[0].ID+"/replays",
+		tokenValue,
+		nil,
+	)
+	if replayResponse.StatusCode != http.StatusAccepted {
+		t.Fatalf("delivery replay status = %d body=%s", replayResponse.StatusCode, replayResponse.Body)
+	}
+}
+
 func newTestService(t *testing.T) (*app.Service, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -298,6 +607,10 @@ func newTestService(t *testing.T) (*app.Service, string) {
 	}
 	service, err := app.New(context.Background(), app.Options{Paths: paths, Version: "test"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.UpdateAPISettings(context.Background(), true, "127.0.0.1:17890"); err != nil {
+		service.Close()
 		t.Fatal(err)
 	}
 	return service, service.APIToken()
@@ -328,6 +641,43 @@ func writeRequest(t *testing.T, url, tokenValue, idempotencyKey string, body []b
 		t.Fatal(err)
 	}
 	return responseData{Response: response, StatusCode: response.StatusCode, Body: data}
+}
+
+func requestJSON(
+	t *testing.T,
+	method,
+	url,
+	tokenValue string,
+	body []byte,
+) responseData {
+	t.Helper()
+	request, err := http.NewRequest(method, url, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+tokenValue)
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return responseData{Response: response, StatusCode: response.StatusCode, Body: data}
+}
+
+func hasVariable(entries []domain.VariableCatalogEntry, key string) bool {
+	for _, entry := range entries {
+		if entry.Key == key {
+			return true
+		}
+	}
+	return false
 }
 
 func decodeBody(t *testing.T, body io.Reader, target any) {

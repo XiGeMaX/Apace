@@ -7,6 +7,8 @@ info:
     bearer token. Mutating requests accept an `Idempotency-Key` header; replaying
     the same JSON request returns the original response. Static site multipart
     uploads are not replay-safe and must not be retried blindly with a new site.
+    A separate MCP Streamable HTTP endpoint is available at `/mcp` and shares
+    the same bearer token and loopback listener with this REST API.
 servers:
   - url: http://127.0.0.1:17890/api/v1
 security:
@@ -513,6 +515,336 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /variables:
+    get:
+      summary: List registered runtime variables
+      description: |
+        Returns non-secret runtime variables that can be referenced as
+        `{namespace.name}` in URL, JSON, Header, and script argument templates.
+        Secret providers are omitted from the catalog.
+      operationId: listRuntimeVariables
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Runtime variable catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VariableList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /variables/previews:
+    post:
+      summary: Preview a runtime variable template
+      operationId: previewRuntimeVariables
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VariablePreviewRequest"
+      responses:
+        "200":
+          description: Rendered output and resolution traces.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VariablePreviewEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /webhook-events:
+    get:
+      summary: List supported webhook event types
+      operationId: listWebhookEvents
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Webhook event catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEventTypeList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /webhook-settings:
+    get:
+      summary: Get global webhook delivery settings
+      operationId: getWebhookSettings
+      responses:
+        "200":
+          description: Global webhook settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookSettingsEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      summary: Update global webhook delivery settings
+      operationId: updateWebhookSettings
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookSettingsUpdate"
+      responses:
+        "200":
+          description: Updated global webhook settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookSettingsEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /tunnels/{tunnelId}/webhooks:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+    get:
+      summary: List tunnel webhook subscriptions
+      operationId: listTunnelWebhooks
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Webhook subscriptions with masked secrets and headers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Create a tunnel webhook subscription
+      description: The signing secret is returned once in the create response.
+      operationId: createTunnelWebhook
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookCreate"
+      responses:
+        "201":
+          description: Webhook created with a one-time signing secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /tunnels/{tunnelId}/webhooks/{webhookId}:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+      - $ref: "#/components/parameters/WebhookId"
+    get:
+      summary: Get a tunnel webhook subscription
+      operationId: getTunnelWebhook
+      responses:
+        "200":
+          description: Webhook subscription with masked secrets and headers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Update a tunnel webhook subscription
+      operationId: updateTunnelWebhook
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookUpdate"
+      responses:
+        "200":
+          description: Updated webhook subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+    delete:
+      summary: Delete a tunnel webhook subscription
+      operationId: deleteTunnelWebhook
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Webhook deleted with its delivery history.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /tunnels/{tunnelId}/webhooks/{webhookId}/test-events:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+      - $ref: "#/components/parameters/WebhookId"
+    post:
+      summary: Queue a webhook test event
+      operationId: sendWebhookTestEvent
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                eventType:
+                  type: string
+                  default: webhook.test.requested
+      responses:
+        "202":
+          description: Test delivery queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /tunnels/{tunnelId}/webhooks/{webhookId}/deliveries:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+      - $ref: "#/components/parameters/WebhookId"
+    get:
+      summary: List webhook deliveries
+      operationId: listWebhookDeliveries
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Recent webhook delivery attempts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /tunnels/{tunnelId}/webhooks/{webhookId}/deliveries/{deliveryId}:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+      - $ref: "#/components/parameters/WebhookId"
+      - $ref: "#/components/parameters/DeliveryId"
+    get:
+      summary: Get a webhook delivery
+      operationId: getWebhookDelivery
+      responses:
+        "200":
+          description: Webhook delivery attempt snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /tunnels/{tunnelId}/webhooks/{webhookId}/deliveries/{deliveryId}/replays:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+      - $ref: "#/components/parameters/WebhookId"
+      - $ref: "#/components/parameters/DeliveryId"
+    post:
+      summary: Replay a webhook delivery as a new event
+      description: |
+        Re-evaluates the active subscription templates and creates a new
+        delivery with a new event ID and webhook-id.
+      operationId: replayWebhookDelivery
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: Replayed delivery queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /runs/{runId}:
     parameters:
       - $ref: "#/components/parameters/RunId"
@@ -599,6 +931,20 @@ components:
         format: uuid
     OperationId:
       name: operationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    WebhookId:
+      name: webhookId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DeliveryId:
+      name: deliveryId
       in: path
       required: true
       schema:
@@ -784,6 +1130,428 @@ components:
             $ref: "#/components/schemas/Log"
         pagination:
           $ref: "#/components/schemas/PageMetadata"
+    VariableCatalogEntry:
+      type: object
+      required:
+        [key, token, type, description, category, namespace, cachePolicy, sensitivity]
+      properties:
+        key:
+          type: string
+          description: Case-sensitive dotted lookup path.
+        token:
+          type: string
+          description: Exact `{variable}` token accepted by templates.
+        type:
+          type: string
+          enum: [string, number, boolean, duration, bytes, json]
+        unit:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        namespace:
+          type: string
+        cachePolicy:
+          type: string
+          enum: [none, ttl, snapshot]
+        sensitivity:
+          type: string
+          enum: [public, internal]
+    VariableList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/VariableCatalogEntry"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
+    VariablePreviewRequest:
+      type: object
+      required: [template, destination]
+      properties:
+        tunnelId:
+          type: string
+          format: uuid
+          description: Enables tunnel, health, and result variables.
+        template:
+          type: string
+          maxLength: 32768
+          description: |
+            Runtime variable grammar. A token is `{namespace.name}`. Escape
+            literal template braces as `{{` and `}}`.
+        destination:
+          type: string
+          enum: [text, url, url_component, json, header, script_argument]
+    VariablePreviewEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/VariablePreviewResult"
+    VariablePreviewResult:
+      type: object
+      required: [output, destination, traces]
+      properties:
+        output:
+          type: string
+        destination:
+          type: string
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/VariableTrace"
+    VariableTrace:
+      type: object
+      required:
+        [key, token, start, end, type, source, cacheState, resolvedAt, sensitive, valueMasked]
+      properties:
+        key:
+          type: string
+        token:
+          type: string
+        start:
+          type: integer
+        end:
+          type: integer
+        type:
+          type: string
+        unit:
+          type: string
+        source:
+          type: string
+        cacheState:
+          type: string
+        resolvedAt:
+          type: string
+          format: date-time
+        sensitive:
+          type: boolean
+        valueMasked:
+          type: boolean
+    WebhookEventType:
+      type: object
+      required: [type, description]
+      properties:
+        type:
+          type: string
+          enum:
+            - tunnel.log.created
+            - tunnel.state.changed
+            - tunnel.health.changed
+            - tunnel.url.changed
+            - tunnel.run.ended
+            - webhook.test.requested
+        description:
+          type: string
+    WebhookEventTypeList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookEventType"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
+    WebhookSettings:
+      type: object
+      required:
+        [enabled, timeoutSeconds, maxAttempts, retryBaseSeconds, failureThreshold, maxConcurrency, userAgent]
+      properties:
+        enabled:
+          type: boolean
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 60
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 20
+        retryBaseSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        failureThreshold:
+          type: integer
+          minimum: 1
+          maximum: 100
+        maxConcurrency:
+          type: integer
+          minimum: 1
+          maximum: 32
+        userAgent:
+          type: string
+          minLength: 1
+          maxLength: 128
+    WebhookSettingsUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 60
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 20
+        retryBaseSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        failureThreshold:
+          type: integer
+          minimum: 1
+          maximum: 100
+        maxConcurrency:
+          type: integer
+          minimum: 1
+          maximum: 32
+        userAgent:
+          type: string
+          minLength: 1
+          maxLength: 128
+    WebhookSettingsEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/WebhookSettings"
+    Webhook:
+      type: object
+      required:
+        [id, tunnelId, name, state, urlTemplate, eventTypes, allowPrivateTargets, signingSecretMasked, version, consecutiveFailures, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tunnelId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 80
+        state:
+          type: string
+          enum: [ACTIVE, PAUSED, DISABLED]
+        urlTemplate:
+          type: string
+          maxLength: 4096
+        bodyTemplate:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Sensitive header values are returned as a mask.
+        eventTypes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+        allowPrivateTargets:
+          type: boolean
+        signingSecretMasked:
+          type: string
+        signingSecret:
+          type: string
+          description: Present only immediately after creation or secret rotation.
+        version:
+          type: integer
+          minimum: 1
+        consecutiveFailures:
+          type: integer
+          minimum: 0
+        lastDeliveryAt:
+          type: string
+          format: date-time
+        lastError:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WebhookCreate:
+      type: object
+      required: [name, urlTemplate, eventTypes, allowPrivateTargets]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        urlTemplate:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        bodyTemplate:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        eventTypes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+        allowPrivateTargets:
+          type: boolean
+    WebhookUpdate:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        state:
+          type: string
+          enum: [ACTIVE, PAUSED]
+        urlTemplate:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        bodyTemplate:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        eventTypes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+        allowPrivateTargets:
+          type: boolean
+        signingSecret:
+          type: string
+          pattern: "^whsec_"
+        version:
+          type: integer
+          minimum: 1
+    WebhookEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/Webhook"
+    WebhookList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Webhook"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
+    WebhookEvent:
+      type: object
+      required: [id, type, schemaVersion, occurredAt, tunnelId, data]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        schemaVersion:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        tunnelId:
+          type: string
+          format: uuid
+        providerId:
+          type: string
+        runId:
+          type: string
+        data: {}
+    WebhookDelivery:
+      type: object
+      required:
+        [id, webhookId, tunnelId, eventId, eventType, event, requestUrl, requestHeaders, requestBody, state, attemptCount, nextAttemptAt, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        webhookId:
+          type: string
+          format: uuid
+        tunnelId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        event:
+          $ref: "#/components/schemas/WebhookEvent"
+        requestUrl:
+          type: string
+          format: uri
+        requestHeaders:
+          type: object
+          additionalProperties:
+            type: string
+          description: Sensitive request headers are returned as a mask.
+        requestBody:
+          type: string
+        state:
+          type: string
+          enum: [PENDING, SUCCEEDED, RETRYING, FAILED]
+        attemptCount:
+          type: integer
+          minimum: 0
+        nextAttemptAt:
+          type: string
+          format: date-time
+        lastAttemptAt:
+          type: string
+          format: date-time
+        responseStatus:
+          type: integer
+        responseBody:
+          type: string
+        lastError:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WebhookDeliveryEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/WebhookDelivery"
+    WebhookDeliveryList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookDelivery"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
     OperationEnvelope:
       type: object
       properties:
@@ -906,6 +1674,11 @@ components:
           description: Latest run for each configured provider, in providerIds order.
           items:
             $ref: "#/components/schemas/Run"
+        webhooks:
+          type: array
+          description: Webhook subscriptions with masked secrets and headers.
+          items:
+            $ref: "#/components/schemas/Webhook"
     TunnelCreate:
       type: object
       required: [name, providerId]

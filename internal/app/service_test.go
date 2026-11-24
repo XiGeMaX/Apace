@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +18,140 @@ import (
 	"github.com/xigemax/apace/internal/domain"
 	"github.com/xigemax/apace/internal/provider"
 )
+
+func TestMCPSettingsDefaultsAndRiskAcknowledgement(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	settings, err := service.GetMCPSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Enabled || settings.Permission != domain.MCPPermissionBasic {
+		t.Fatalf("default MCP settings = %+v, want disabled basic", settings)
+	}
+	if _, err := service.UpdateMCPSettings(ctx, true, "ROOT", false); !errors.Is(
+		err,
+		domain.ErrInvalidInput,
+	) {
+		t.Fatalf("invalid permission error = %v, want invalid input", err)
+	}
+	if _, err := service.UpdateMCPSettings(
+		ctx,
+		true,
+		domain.MCPPermissionFull,
+		false,
+	); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("unacknowledged full permission error = %v, want invalid input", err)
+	}
+
+	settings, err = service.UpdateMCPSettings(
+		ctx,
+		true,
+		domain.MCPPermissionFull,
+		true,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settings.Enabled ||
+		settings.Permission != domain.MCPPermissionFull ||
+		settings.RiskAcknowledgedAt == nil {
+		t.Fatalf("full MCP settings = %+v, want acknowledged full access", settings)
+	}
+
+	settings, err = service.UpdateMCPSettings(
+		ctx,
+		false,
+		domain.MCPPermissionAdvanced,
+		false,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Enabled ||
+		settings.Permission != domain.MCPPermissionAdvanced ||
+		settings.RiskAcknowledgedAt != nil {
+		t.Fatalf("advanced MCP settings = %+v, want disabled without risk record", settings)
+	}
+}
+
+func TestAPIListenRequiresLoopbackAddress(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	if _, err := service.UpdateAPISettings(ctx, true, "0.0.0.0:17890"); !errors.Is(
+		err,
+		domain.ErrInvalidInput,
+	) {
+		t.Fatalf("non-loopback API listen error = %v, want invalid input", err)
+	}
+	settings, err := service.UpdateAPISettings(ctx, true, "127.0.0.1:17890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settings.Enabled || settings.Listen != "127.0.0.1:17890" {
+		t.Fatalf("API settings = %+v, want enabled loopback listener", settings)
+	}
+}
+
+func TestBackupDataCreatesReadableSnapshot(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	if _, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "备份验证",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	backup, err := service.BackupData(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup.Path == "" || backup.Size <= 0 {
+		t.Fatalf("backup info = %+v, want a non-empty file", backup)
+	}
+	info, err := os.Stat(backup.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("backup permissions = %o, want no group or other access", info.Mode().Perm())
+	}
+
+	db, err := sql.Open("sqlite", backup.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var providers int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM providers`).Scan(&providers); err != nil {
+		t.Fatal(err)
+	}
+	if providers != 4 {
+		t.Fatalf("backup provider count = %d, want 4", providers)
+	}
+	var tunnelName string
+	if err := db.QueryRow(`SELECT name FROM tunnel_profiles LIMIT 1`).Scan(&tunnelName); err != nil {
+		t.Fatal(err)
+	}
+	if tunnelName != "备份验证" {
+		t.Fatalf("backup tunnel name = %q, want 备份验证", tunnelName)
+	}
+}
 
 func TestStartTunnelStartsProvidersConcurrentlyAndToleratesPartialFailure(t *testing.T) {
 	service := newTestService(t)

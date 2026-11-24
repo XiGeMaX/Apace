@@ -131,6 +131,7 @@ type TunnelProfile struct {
 	UpdatedAt             time.Time        `json:"updatedAt"`
 	CurrentRun            *TunnelRun       `json:"currentRun,omitempty"`
 	ProviderRuns          []TunnelRun      `json:"providerRuns,omitempty"`
+	Webhooks              []Webhook        `json:"webhooks,omitempty"`
 }
 
 type StaticSiteFile struct {
@@ -170,6 +171,29 @@ type TunnelRun struct {
 	LastError       string      `json:"lastError,omitempty"`
 	StartedAt       time.Time   `json:"startedAt"`
 	EndedAt         *time.Time  `json:"endedAt,omitempty"`
+}
+
+type TunnelHealthEventData struct {
+	Run    TunnelRun      `json:"run"`
+	Health HealthSnapshot `json:"health"`
+}
+
+type TunnelStateChangedEventData struct {
+	Run           TunnelRun `json:"run"`
+	PreviousState RunState  `json:"previousState,omitempty"`
+}
+
+type TunnelURLChangedEventData struct {
+	Run         TunnelRun `json:"run"`
+	PreviousURL string    `json:"previousUrl,omitempty"`
+}
+
+type TunnelLogCreatedEventData struct {
+	Log LogEntry `json:"log"`
+}
+
+type TunnelRunEndedEventData struct {
+	Run TunnelRun `json:"run"`
 }
 
 type HealthSnapshot struct {
@@ -225,11 +249,248 @@ type APISettings struct {
 	LastRotated *time.Time `json:"lastRotatedAt,omitempty"`
 }
 
+type MCPPermission string
+
+const (
+	MCPPermissionBasic    MCPPermission = "BASIC"
+	MCPPermissionAdvanced MCPPermission = "ADVANCED"
+	MCPPermissionFull     MCPPermission = "FULL"
+)
+
+func (p MCPPermission) Valid() bool {
+	switch p {
+	case MCPPermissionBasic, MCPPermissionAdvanced, MCPPermissionFull:
+		return true
+	default:
+		return false
+	}
+}
+
+type MCPSettings struct {
+	Enabled            bool          `json:"enabled"`
+	Permission         MCPPermission `json:"permission"`
+	State              string        `json:"state"`
+	LastError          string        `json:"lastError,omitempty"`
+	RiskAcknowledgedAt *time.Time    `json:"riskAcknowledgedAt,omitempty"`
+}
+
+type BackupInfo struct {
+	Path      string    `json:"path"`
+	CreatedAt time.Time `json:"createdAt"`
+	Size      int64     `json:"size"`
+}
+
+type VariableCatalogEntry struct {
+	Key         string `json:"key"`
+	Token       string `json:"token"`
+	Type        string `json:"type"`
+	Unit        string `json:"unit,omitempty"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+	Namespace   string `json:"namespace"`
+	CachePolicy string `json:"cachePolicy"`
+	Sensitivity string `json:"sensitivity"`
+}
+
+type VariablePreviewInput struct {
+	TunnelID    string `json:"tunnelId,omitempty"`
+	Template    string `json:"template"`
+	Destination string `json:"destination"`
+}
+
+type VariableTrace struct {
+	Key         string    `json:"key"`
+	Token       string    `json:"token"`
+	Start       int       `json:"start"`
+	End         int       `json:"end"`
+	Type        string    `json:"type"`
+	Unit        string    `json:"unit,omitempty"`
+	Source      string    `json:"source"`
+	CacheState  string    `json:"cacheState"`
+	ResolvedAt  time.Time `json:"resolvedAt"`
+	Sensitive   bool      `json:"sensitive"`
+	ValueMasked bool      `json:"valueMasked"`
+}
+
+type VariablePreviewResult struct {
+	Output      string          `json:"output"`
+	Destination string          `json:"destination"`
+	Traces      []VariableTrace `json:"traces"`
+}
+
+type WebhookEventTypeEntry struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
+}
+
+const (
+	WebhookEventTunnelLogCreated     = "tunnel.log.created"
+	WebhookEventTunnelStateChanged   = "tunnel.state.changed"
+	WebhookEventTunnelHealthChanged  = "tunnel.health.changed"
+	WebhookEventTunnelURLChanged     = "tunnel.url.changed"
+	WebhookEventTunnelRunEnded       = "tunnel.run.ended"
+	WebhookEventWebhookTestRequested = "webhook.test.requested"
+)
+
+func WebhookEventCatalog() []WebhookEventTypeEntry {
+	return []WebhookEventTypeEntry{
+		{Type: WebhookEventTunnelLogCreated, Description: "隧道产生一条运行日志。"},
+		{Type: WebhookEventTunnelStateChanged, Description: "隧道运行状态发生变化。"},
+		{Type: WebhookEventTunnelHealthChanged, Description: "隧道健康检查产生新结果。"},
+		{Type: WebhookEventTunnelURLChanged, Description: "隧道获得或更换公网地址。"},
+		{Type: WebhookEventTunnelRunEnded, Description: "一次隧道运行结束。"},
+		{Type: WebhookEventWebhookTestRequested, Description: "用户在设置中发送的测试事件。"},
+	}
+}
+
+func IsValidWebhookEventType(eventType string) bool {
+	for _, entry := range WebhookEventCatalog() {
+		if entry.Type == eventType {
+			return true
+		}
+	}
+	return false
+}
+
+type WebhookState string
+
+const (
+	WebhookStateActive   WebhookState = "ACTIVE"
+	WebhookStatePaused   WebhookState = "PAUSED"
+	WebhookStateDisabled WebhookState = "DISABLED"
+)
+
+func (s WebhookState) Valid() bool {
+	switch s {
+	case WebhookStateActive, WebhookStatePaused, WebhookStateDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
+type WebhookDeliveryState string
+
+const (
+	WebhookDeliveryPending   WebhookDeliveryState = "PENDING"
+	WebhookDeliverySucceeded WebhookDeliveryState = "SUCCEEDED"
+	WebhookDeliveryRetrying  WebhookDeliveryState = "RETRYING"
+	WebhookDeliveryFailed    WebhookDeliveryState = "FAILED"
+)
+
+type WebhookSettings struct {
+	Enabled          bool   `json:"enabled"`
+	TimeoutSeconds   int    `json:"timeoutSeconds"`
+	MaxAttempts      int    `json:"maxAttempts"`
+	RetryBaseSeconds int    `json:"retryBaseSeconds"`
+	FailureThreshold int    `json:"failureThreshold"`
+	MaxConcurrency   int    `json:"maxConcurrency"`
+	UserAgent        string `json:"userAgent"`
+}
+
+type UpdateWebhookSettingsInput struct {
+	Enabled          *bool   `json:"enabled,omitempty"`
+	TimeoutSeconds   *int    `json:"timeoutSeconds,omitempty"`
+	MaxAttempts      *int    `json:"maxAttempts,omitempty"`
+	RetryBaseSeconds *int    `json:"retryBaseSeconds,omitempty"`
+	FailureThreshold *int    `json:"failureThreshold,omitempty"`
+	MaxConcurrency   *int    `json:"maxConcurrency,omitempty"`
+	UserAgent        *string `json:"userAgent,omitempty"`
+}
+
+type Webhook struct {
+	ID                  string            `json:"id"`
+	TunnelID            string            `json:"tunnelId"`
+	Name                string            `json:"name"`
+	State               WebhookState      `json:"state"`
+	URLTemplate         string            `json:"urlTemplate"`
+	BodyTemplate        string            `json:"bodyTemplate,omitempty"`
+	Headers             map[string]string `json:"-"`
+	HeadersMasked       map[string]string `json:"headers,omitempty"`
+	EventTypes          []string          `json:"eventTypes"`
+	AllowPrivateTargets bool              `json:"allowPrivateTargets"`
+	SigningSecretMasked string            `json:"signingSecretMasked"`
+	RevealedSecret      string            `json:"signingSecret,omitempty"`
+	Version             int64             `json:"version"`
+	ConsecutiveFailures int               `json:"consecutiveFailures"`
+	LastDeliveryAt      *time.Time        `json:"lastDeliveryAt,omitempty"`
+	LastError           string            `json:"lastError,omitempty"`
+	CreatedAt           time.Time         `json:"createdAt"`
+	UpdatedAt           time.Time         `json:"updatedAt"`
+	signingSecret       string
+}
+
+func (w *Webhook) SetSigningSecret(secret string) {
+	w.signingSecret = secret
+}
+
+func (w Webhook) SigningSecretValue() string {
+	return w.signingSecret
+}
+
+type CreateWebhookInput struct {
+	Name                string            `json:"name"`
+	URLTemplate         string            `json:"urlTemplate"`
+	BodyTemplate        string            `json:"bodyTemplate,omitempty"`
+	Headers             map[string]string `json:"headers,omitempty"`
+	EventTypes          []string          `json:"eventTypes,omitempty"`
+	AllowPrivateTargets bool              `json:"allowPrivateTargets"`
+}
+
+type UpdateWebhookInput struct {
+	Name                *string           `json:"name,omitempty"`
+	State               *WebhookState     `json:"state,omitempty"`
+	URLTemplate         *string           `json:"urlTemplate,omitempty"`
+	BodyTemplate        *string           `json:"bodyTemplate,omitempty"`
+	Headers             map[string]string `json:"headers,omitempty"`
+	EventTypes          []string          `json:"eventTypes,omitempty"`
+	AllowPrivateTargets *bool             `json:"allowPrivateTargets,omitempty"`
+	SigningSecret       *string           `json:"signingSecret,omitempty"`
+	Version             int64             `json:"version"`
+}
+
+type WebhookEvent struct {
+	ID            string     `json:"id"`
+	Type          string     `json:"type"`
+	SchemaVersion string     `json:"schemaVersion"`
+	OccurredAt    time.Time  `json:"occurredAt"`
+	TunnelID      string     `json:"tunnelId"`
+	ProviderID    ProviderID `json:"providerId,omitempty"`
+	RunID         string     `json:"runId,omitempty"`
+	Data          any        `json:"data"`
+	WebhookID     string     `json:"-"`
+}
+
+type WebhookDelivery struct {
+	ID                  string               `json:"id"`
+	WebhookID           string               `json:"webhookId"`
+	TunnelID            string               `json:"tunnelId"`
+	EventID             string               `json:"eventId"`
+	EventType           string               `json:"eventType"`
+	Event               WebhookEvent         `json:"event"`
+	RequestURL          string               `json:"requestUrl"`
+	RequestHeaders      map[string]string    `json:"-"`
+	RequestHeaderMasked map[string]string    `json:"requestHeaders"`
+	RequestBody         string               `json:"requestBody"`
+	State               WebhookDeliveryState `json:"state"`
+	AttemptCount        int                  `json:"attemptCount"`
+	NextAttemptAt       time.Time            `json:"nextAttemptAt"`
+	LastAttemptAt       *time.Time           `json:"lastAttemptAt,omitempty"`
+	ResponseStatus      int                  `json:"responseStatus,omitempty"`
+	ResponseBody        string               `json:"responseBody,omitempty"`
+	LastError           string               `json:"lastError,omitempty"`
+	CreatedAt           time.Time            `json:"createdAt"`
+	UpdatedAt           time.Time            `json:"updatedAt"`
+}
+
 type AppSnapshot struct {
-	Version   string          `json:"version"`
-	Providers []Provider      `json:"providers"`
-	Tunnels   []TunnelProfile `json:"tunnels"`
-	API       APISettings     `json:"api"`
+	Version       string                  `json:"version"`
+	Providers     []Provider              `json:"providers"`
+	Tunnels       []TunnelProfile         `json:"tunnels"`
+	API           APISettings             `json:"api"`
+	MCP           MCPSettings             `json:"mcp"`
+	Webhooks      WebhookSettings         `json:"webhooks"`
+	WebhookEvents []WebhookEventTypeEntry `json:"webhookEvents"`
 }
 
 type CreateTunnelInput struct {

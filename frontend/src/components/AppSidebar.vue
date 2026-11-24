@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Braces, RadioTower, Route, ScrollText, Settings2 } from "lucide-vue-next";
+import { RadioTower, Route, ScrollText, Settings2 } from "lucide-vue-next";
 import type { ViewID } from "../types";
 import UiButton from "../ui/UiButton.vue";
 
@@ -17,7 +17,6 @@ const navItems = [
   { id: "tunnels" as const, label: "隧道", icon: Route },
   { id: "providers" as const, label: "服务商", icon: RadioTower },
   { id: "logs" as const, label: "运行日志", icon: ScrollText },
-  { id: "api" as const, label: "API", icon: Braces },
   { id: "settings" as const, label: "设置", icon: Settings2 },
 ];
 </script>

@@ -122,11 +122,19 @@ ON CONFLICT(id) DO NOTHING`,
 		}
 	}
 	defaults := map[string]any{
-		"apiEnabled":        false,
-		"apiListen":         "127.0.0.1:17890",
-		"lastLocalUrl":      "http://127.0.0.1:8080",
-		"closeStopsTunnels": true,
-		"runRetentionDays":  30,
+		"apiEnabled":            false,
+		"apiListen":             "127.0.0.1:17890",
+		"mcpEnabled":            false,
+		"mcpPermission":         domain.MCPPermissionBasic,
+		"mcpRiskAcknowledgedAt": nil,
+		"lastLocalUrl":          "http://127.0.0.1:8080",
+		"closeStopsTunnels":     true,
+		"runRetentionDays":      30,
+		"webhookSettings": domain.WebhookSettings{
+			Enabled: false, TimeoutSeconds: 10, MaxAttempts: 8,
+			RetryBaseSeconds: 300, FailureThreshold: 8, MaxConcurrency: 4,
+			UserAgent: "Apace-Webhooks/1",
+		},
 	}
 	for key, value := range defaults {
 		encoded, _ := json.Marshal(value)
@@ -236,6 +244,47 @@ ORDER BY created_at DESC`)
 	return result, nil
 }
 
+func (s *Store) TunnelsSince(
+	ctx context.Context,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.TunnelProfile, bool, error) {
+	limit, offset = normalizePage(limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, name, source_type, local_url, static_site_id, provider_id, is_enabled, auto_start, health_path,
+       health_interval_seconds, expected_status_min, expected_status_max, version,
+       created_at, updated_at
+FROM tunnel_profiles
+WHERE updated_at >= ?
+ORDER BY updated_at DESC, id DESC
+LIMIT ? OFFSET ?`, timeText(since), limit+1, offset)
+	if err != nil {
+		return nil, false, fmt.Errorf("querying recent tunnels: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]domain.TunnelProfile, 0, limit)
+	for rows.Next() {
+		profile, scanErr := scanTunnel(rows)
+		if scanErr != nil {
+			return nil, false, scanErr
+		}
+		if err := s.decorateTunnelSince(ctx, &profile, since); err != nil {
+			return nil, false, err
+		}
+		result = append(result, profile)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("iterating recent tunnels: %w", err)
+	}
+	hasMore := len(result) > limit
+	if hasMore {
+		result = result[:limit]
+	}
+	return result, hasMore, nil
+}
+
 func (s *Store) Tunnel(ctx context.Context, id string) (domain.TunnelProfile, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, name, source_type, local_url, static_site_id, provider_id, is_enabled, auto_start, health_path,
@@ -250,6 +299,26 @@ FROM tunnel_profiles WHERE id = ?`, id)
 		return domain.TunnelProfile{}, err
 	}
 	if err := s.decorateTunnel(ctx, &profile); err != nil {
+		return domain.TunnelProfile{}, err
+	}
+	return profile, nil
+}
+
+func (s *Store) TunnelSince(ctx context.Context, id string, since time.Time) (domain.TunnelProfile, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, name, source_type, local_url, static_site_id, provider_id, is_enabled, auto_start, health_path,
+       health_interval_seconds, expected_status_min, expected_status_max, version,
+       created_at, updated_at
+FROM tunnel_profiles
+WHERE id = ? AND updated_at >= ?`, id, timeText(since))
+	profile, err := scanTunnel(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.TunnelProfile{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.TunnelProfile{}, err
+	}
+	if err := s.decorateTunnelSince(ctx, &profile, since); err != nil {
 		return domain.TunnelProfile{}, err
 	}
 	return profile, nil
@@ -424,6 +493,35 @@ SELECT id FROM tunnel_profiles WHERE static_site_id = ? LIMIT 1`, id).Scan(&prof
 	return profileID, true, nil
 }
 
+func (s *Store) StaticSites(ctx context.Context, limit int, offset int) ([]domain.StaticSite, bool, error) {
+	limit, offset = normalizePage(limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, entry_path, file_count, total_size, files_json, created_at, updated_at
+FROM static_sites
+ORDER BY created_at DESC, id DESC
+LIMIT ? OFFSET ?`, limit+1, offset)
+	if err != nil {
+		return nil, false, fmt.Errorf("querying static sites: %w", err)
+	}
+	defer rows.Close()
+	result := make([]domain.StaticSite, 0, limit)
+	for rows.Next() {
+		site, scanErr := scanStaticSite(rows)
+		if scanErr != nil {
+			return nil, false, scanErr
+		}
+		result = append(result, site)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("iterating static sites: %w", err)
+	}
+	hasMore := len(result) > limit
+	if hasMore {
+		result = result[:limit]
+	}
+	return result, hasMore, nil
+}
+
 func (s *Store) DeleteStaticSite(ctx context.Context, id string) error {
 	result, err := s.db.ExecContext(ctx, `DELETE FROM static_sites WHERE id = ?`, id)
 	if err != nil {
@@ -581,6 +679,44 @@ FROM tunnel_runs WHERE profile_id = ? ORDER BY started_at DESC LIMIT ?`, profile
 	return result, rows.Err()
 }
 
+func (s *Store) RunsSince(
+	ctx context.Context,
+	profileID string,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.TunnelRun, bool, error) {
+	limit, offset = normalizePage(limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, profile_id, provider_id, public_url, state, health_score, health_state,
+       latency_ms, local_reachable, public_reachable, last_health_at, last_error,
+       started_at, ended_at
+FROM tunnel_runs
+WHERE profile_id = ? AND started_at >= ?
+ORDER BY started_at DESC, id DESC
+LIMIT ? OFFSET ?`, profileID, timeText(since), limit+1, offset)
+	if err != nil {
+		return nil, false, fmt.Errorf("querying recent runs: %w", err)
+	}
+	defer rows.Close()
+	result := make([]domain.TunnelRun, 0, limit)
+	for rows.Next() {
+		run, scanErr := scanRun(rows)
+		if scanErr != nil {
+			return nil, false, scanErr
+		}
+		result = append(result, run)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("iterating recent runs: %w", err)
+	}
+	hasMore := len(result) > limit
+	if hasMore {
+		result = result[:limit]
+	}
+	return result, hasMore, nil
+}
+
 func (s *Store) HasActiveRuns(ctx context.Context, profileID string) (bool, error) {
 	var active int
 	err := s.db.QueryRowContext(ctx, `
@@ -634,6 +770,55 @@ func (s *Store) decorateTunnel(ctx context.Context, profile *domain.TunnelProfil
 	}
 	profile.ProviderRuns = runs
 	profile.CurrentRun = chooseCurrentRun(profile.ProviderID, runs)
+	webhooks, err := s.Webhooks(ctx, profile.ID)
+	if err != nil {
+		return err
+	}
+	profile.Webhooks = webhooks
+	return nil
+}
+
+func (s *Store) decorateTunnelSince(ctx context.Context, profile *domain.TunnelProfile, since time.Time) error {
+	if profile.SourceType == domain.SourceStatic && profile.StaticSiteID != "" {
+		site, err := s.StaticSite(ctx, profile.StaticSiteID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if err == nil {
+			profile.StaticSite = &site
+		}
+	}
+	providerIDs, err := s.profileProviderIDs(ctx, profile.ID)
+	if err != nil {
+		return err
+	}
+	if len(providerIDs) == 0 && profile.ProviderID.Valid() {
+		providerIDs = []domain.ProviderID{profile.ProviderID}
+	}
+	providerIDs = domain.CanonicalProviderIDs(providerIDs)
+	if len(providerIDs) > 0 {
+		profile.ProviderID = providerIDs[0]
+	}
+	profile.ProviderIDs = providerIDs
+
+	runs := make([]domain.TunnelRun, 0, len(providerIDs))
+	for _, providerID := range providerIDs {
+		run, runErr := s.latestRunForProviderSince(ctx, profile.ID, providerID, since)
+		if errors.Is(runErr, domain.ErrNotFound) {
+			continue
+		}
+		if runErr != nil {
+			return runErr
+		}
+		runs = append(runs, run)
+	}
+	profile.ProviderRuns = runs
+	profile.CurrentRun = chooseCurrentRun(profile.ProviderID, runs)
+	webhooks, err := s.Webhooks(ctx, profile.ID)
+	if err != nil {
+		return err
+	}
+	profile.Webhooks = webhooks
 	return nil
 }
 
@@ -671,6 +856,27 @@ FROM tunnel_runs
 WHERE profile_id = ? AND provider_id = ?
 ORDER BY started_at DESC
 LIMIT 1`, profileID, providerID)
+	run, err := scanRun(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.TunnelRun{}, domain.ErrNotFound
+	}
+	return run, err
+}
+
+func (s *Store) latestRunForProviderSince(
+	ctx context.Context,
+	profileID string,
+	providerID domain.ProviderID,
+	since time.Time,
+) (domain.TunnelRun, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, profile_id, provider_id, public_url, state, health_score, health_state,
+       latency_ms, local_reachable, public_reachable, last_health_at, last_error,
+       started_at, ended_at
+FROM tunnel_runs
+WHERE profile_id = ? AND provider_id = ? AND started_at >= ?
+ORDER BY started_at DESC
+LIMIT 1`, profileID, providerID, timeText(since))
 	run, err := scanRun(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.TunnelRun{}, domain.ErrNotFound
@@ -757,6 +963,45 @@ ORDER BY l.id DESC LIMIT ?`, profileID, limit)
 	return result, rows.Err()
 }
 
+func (s *Store) LogsSince(
+	ctx context.Context,
+	profileID string,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.LogEntry, bool, error) {
+	limit, offset = normalizePage(limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+SELECT l.id, l.run_id, l.provider_id, l.level, l.message, l.created_at
+FROM logs l
+JOIN tunnel_runs r ON r.id = l.run_id
+WHERE r.profile_id = ? AND l.created_at >= ?
+ORDER BY l.created_at DESC, l.id DESC
+LIMIT ? OFFSET ?`, profileID, timeText(since), limit+1, offset)
+	if err != nil {
+		return nil, false, fmt.Errorf("querying recent logs: %w", err)
+	}
+	defer rows.Close()
+	result := make([]domain.LogEntry, 0, limit)
+	for rows.Next() {
+		var entry domain.LogEntry
+		var created string
+		if err := rows.Scan(&entry.ID, &entry.RunID, &entry.ProviderID, &entry.Level, &entry.Message, &created); err != nil {
+			return nil, false, err
+		}
+		entry.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		result = append(result, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("iterating recent logs: %w", err)
+	}
+	hasMore := len(result) > limit
+	if hasMore {
+		result = result[:limit]
+	}
+	return result, hasMore, nil
+}
+
 func (s *Store) Setting(ctx context.Context, key string, target any) error {
 	var raw string
 	err := s.db.QueryRowContext(ctx, `SELECT value_json FROM app_settings WHERE key = ?`, key).Scan(&raw)
@@ -811,6 +1056,13 @@ ON CONFLICT(provider_id) DO UPDATE SET host = excluded.host, port = excluded.por
 func (s *Store) ClearHostKey(ctx context.Context, providerID domain.ProviderID) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM provider_host_keys WHERE provider_id = ?`, providerID)
 	return err
+}
+
+func (s *Store) BackupTo(ctx context.Context, path string) error {
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
+		return fmt.Errorf("creating database backup: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) CreateOperation(ctx context.Context, op domain.AsyncOperation) error {
@@ -976,6 +1228,19 @@ func nullableString(value string) any {
 		return nil
 	}
 	return value
+}
+
+func normalizePage(limit int, offset int) (int, int) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
 }
 
 func parseNullableTime(value sql.NullString) *time.Time {
