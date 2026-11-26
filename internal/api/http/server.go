@@ -129,13 +129,16 @@ func (s *Server) routes() http.Handler {
 	protected.HandleFunc("DELETE /api/v1/runs/{runId}", s.handleStopRun)
 	protected.HandleFunc("GET /api/v1/operations/{operationId}", s.handleOperation)
 
-	api.Handle("/api/v1/", s.authenticate(s.idempotency(protected)))
+	api.Handle("/api/v1/", s.authenticate(s.service.APIToken, s.idempotency(protected)))
 	mux.Handle("/api/v1/", s.requireAPIEnabled(api))
 	if s.mcpHandler != nil {
 		protection := http.NewCrossOriginProtection()
 		mux.Handle(
 			"/mcp",
-			s.authenticate(s.requireMCPEnabled(protection.Handler(s.mcpHandler))),
+			s.authenticate(
+				s.service.MCPToken,
+				s.requireMCPEnabled(protection.Handler(s.mcpHandler)),
+			),
 		)
 	}
 	return s.withCommon(mux)
@@ -207,7 +210,7 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) authenticate(next http.Handler) http.Handler {
+func (s *Server) authenticate(expectedToken func() string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		header := strings.TrimSpace(request.Header.Get("Authorization"))
 		if !strings.HasPrefix(header, "Bearer ") {
@@ -215,7 +218,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			return
 		}
 		presented := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-		if !token.Match(s.service.APIToken(), presented) {
+		if !token.Match(expectedToken(), presented) {
 			s.problem(writer, request, http.StatusUnauthorized, "UNAUTHORIZED", "Bearer token is invalid", "")
 			return
 		}
@@ -307,7 +310,7 @@ func (s *Server) handleOpenAPI(writer http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleDocs(writer http.ResponseWriter, _ *http.Request) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
-	_, _ = writer.Write([]byte(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Apace API</title><style>body{font:16px/1.6 system-ui;max-width:760px;margin:48px auto;padding:0 24px;color:#17313c}a{color:#087f75}code{background:#eef4f3;padding:2px 6px;border-radius:4px}</style></head><body><h1>Apace REST API</h1><p>OpenAPI 3.1 contract: <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a></p><p>All resource endpoints require <code>Authorization: Bearer &lt;token&gt;</code>.</p><p>Base path: <code>/api/v1</code></p><p>MCP Streamable HTTP endpoint: <code>/mcp</code>. It uses the same Bearer token and permission level configured in Settings.</p></body></html>`))
+	_, _ = writer.Write([]byte(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Apace API</title><style>body{font:16px/1.6 system-ui;max-width:760px;margin:48px auto;padding:0 24px;color:#17313c}a{color:#087f75}code{background:#eef4f3;padding:2px 6px;border-radius:4px}</style></head><body><h1>Apace REST API</h1><p>OpenAPI 3.1 contract: <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a></p><p>All resource endpoints require the REST token as <code>Authorization: Bearer &lt;token&gt;</code>.</p><p>Base path: <code>/api/v1</code></p><p>MCP Streamable HTTP endpoint: <code>/mcp</code>. It uses a separate Bearer token and the permission level configured in Settings.</p></body></html>`))
 }
 
 func (s *Server) handleProviders(writer http.ResponseWriter, request *http.Request) {
@@ -743,12 +746,22 @@ func (s *Server) handleDeleteTunnel(writer http.ResponseWriter, request *http.Re
 }
 
 func (s *Server) handleRuns(writer http.ResponseWriter, request *http.Request) {
-	runs, err := s.service.ListRuns(request.Context(), request.PathValue("tunnelId"), 50)
+	limit, offset, err := pageParameters(request)
+	if err != nil {
+		s.problem(writer, request, http.StatusBadRequest, "INVALID_CURSOR", "Pagination parameters are invalid", err.Error())
+		return
+	}
+	runs, hasMore, err := s.service.ListRunsPage(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		limit,
+		offset,
+	)
 	if err != nil {
 		s.fail(writer, request, err)
 		return
 	}
-	s.paginatedData(writer, request, runs)
+	s.paginatedPage(writer, request, runs, limit, offset, hasMore)
 }
 
 func (s *Server) handleStartRun(writer http.ResponseWriter, request *http.Request) {
@@ -805,12 +818,22 @@ func (s *Server) handleHealthCheck(writer http.ResponseWriter, request *http.Req
 }
 
 func (s *Server) handleLogs(writer http.ResponseWriter, request *http.Request) {
-	logs, err := s.service.ListLogs(request.Context(), request.PathValue("tunnelId"), 200)
+	limit, offset, err := pageParameters(request)
+	if err != nil {
+		s.problem(writer, request, http.StatusBadRequest, "INVALID_CURSOR", "Pagination parameters are invalid", err.Error())
+		return
+	}
+	logs, hasMore, err := s.service.ListLogsPage(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		limit,
+		offset,
+	)
 	if err != nil {
 		s.fail(writer, request, err)
 		return
 	}
-	s.paginatedData(writer, request, logs)
+	s.paginatedPage(writer, request, logs, limit, offset, hasMore)
 }
 
 func (s *Server) handleOperation(writer http.ResponseWriter, request *http.Request) {
@@ -883,6 +906,29 @@ func (s *Server) paginatedData(writer http.ResponseWriter, request *http.Request
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(writer).Encode(map[string]any{"data": page, "pagination": meta})
+}
+
+func (s *Server) paginatedPage(
+	writer http.ResponseWriter,
+	request *http.Request,
+	values any,
+	limit int,
+	offset int,
+	hasMore bool,
+) {
+	items, err := toAnySlice(values)
+	if err != nil {
+		s.problem(writer, request, http.StatusInternalServerError, "INTERNAL_ERROR", "Internal server error", "")
+		return
+	}
+	meta := pageMetadata{HasMore: hasMore}
+	if hasMore {
+		nextOffset := offset + len(items)
+		meta.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(nextOffset)))
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(writer).Encode(map[string]any{"data": items, "pagination": meta})
 }
 
 func toAnySlice(value any) ([]any, error) {

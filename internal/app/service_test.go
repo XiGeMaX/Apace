@@ -78,6 +78,44 @@ func TestMCPSettingsDefaultsAndRiskAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestRESTAndMCPTokensAreIndependent(t *testing.T) {
+	t.Setenv("APACE_API_TOKEN", "")
+	t.Setenv("APACE_MCP_TOKEN", "")
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	apiToken := service.APIToken()
+	mcpToken := service.MCPToken()
+	if apiToken == "" || mcpToken == "" {
+		t.Fatal("generated tokens must not be empty")
+	}
+	if apiToken == mcpToken {
+		t.Fatal("REST and MCP tokens must be independent")
+	}
+	settings, err := service.GetMCPSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.TokenMasked == "" || settings.TokenMasked == mcpToken {
+		t.Fatalf("masked MCP token = %q, want non-revealing mask", settings.TokenMasked)
+	}
+
+	rotated, err := service.RotateMCPToken(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.MCPToken() == mcpToken {
+		t.Fatal("MCP token was not rotated")
+	}
+	if service.APIToken() != apiToken {
+		t.Fatal("rotating MCP token changed the REST token")
+	}
+	if rotated.LastRotated == nil || rotated.TokenMasked == "" {
+		t.Fatalf("rotated MCP settings = %+v", rotated)
+	}
+}
+
 func TestAPIListenRequiresLoopbackAddress(t *testing.T) {
 	t.Parallel()
 	service := newTestService(t)

@@ -4,11 +4,11 @@ info:
   version: 0.1.0
   description: |
     Local-first temporary tunnel management API. All resource endpoints use a
-    bearer token. Mutating requests accept an `Idempotency-Key` header; replaying
+    REST bearer token. Mutating requests accept an `Idempotency-Key` header; replaying
     the same JSON request returns the original response. Static site multipart
     uploads are not replay-safe and must not be retried blindly with a new site.
-    A separate MCP Streamable HTTP endpoint is available at `/mcp` and shares
-    the same bearer token and loopback listener with this REST API.
+    A separate MCP Streamable HTTP endpoint is available at `/mcp`, shares the
+    loopback listener, and requires a different MCP bearer token.
 servers:
   - url: http://127.0.0.1:17890/api/v1
 security:
@@ -900,6 +900,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+      description: REST API token. MCP tokens are rejected by `/api/v1` endpoints.
   parameters:
     ProviderId:
       name: providerId

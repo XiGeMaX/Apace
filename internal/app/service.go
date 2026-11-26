@@ -64,6 +64,9 @@ type Service struct {
 	apiToken       string
 	apiTokenSource string
 	apiRotatedAt   *time.Time
+	mcpToken       string
+	mcpTokenSource string
+	mcpRotatedAt   *time.Time
 }
 
 type activeSession struct {
@@ -154,8 +157,27 @@ func New(ctx context.Context, options Options) (*Service, error) {
 		cancel()
 		return nil, err
 	}
+	mcpTokenPath := options.Paths.MCPTokenPath
+	if mcpTokenPath == "" {
+		mcpTokenPath = filepath.Join(options.Paths.DataDir, "mcp-token")
+	}
+	mcpToken, mcpSource, err := token.LoadOrCreateMCP(mcpTokenPath)
+	if err != nil {
+		_ = staticManager.Close(context.Background())
+		_ = store.Close()
+		cancel()
+		return nil, err
+	}
+	if token.Match(apiToken, mcpToken) {
+		_ = staticManager.Close(context.Background())
+		_ = store.Close()
+		cancel()
+		return nil, fmt.Errorf("API and MCP tokens must be different")
+	}
 	service.apiToken = apiToken
 	service.apiTokenSource = source
+	service.mcpToken = mcpToken
+	service.mcpTokenSource = mcpSource
 	service.webhooks.Start(appCtx)
 	service.bg.Add(1)
 	go service.webhookEventLoop()
@@ -867,6 +889,15 @@ func (s *Service) ListRuns(ctx context.Context, profileID string, limit int) ([]
 	return s.store.Runs(ctx, profileID, limit)
 }
 
+func (s *Service) ListRunsPage(
+	ctx context.Context,
+	profileID string,
+	limit int,
+	offset int,
+) ([]domain.TunnelRun, bool, error) {
+	return s.store.RunsPage(ctx, profileID, limit, offset)
+}
+
 func (s *Service) ListTunnelsSince(
 	ctx context.Context,
 	since time.Time,
@@ -896,6 +927,15 @@ func (s *Service) ListRunsSince(
 
 func (s *Service) ListLogs(ctx context.Context, profileID string, limit int) ([]domain.LogEntry, error) {
 	return s.store.Logs(ctx, profileID, limit)
+}
+
+func (s *Service) ListLogsPage(
+	ctx context.Context,
+	profileID string,
+	limit int,
+	offset int,
+) ([]domain.LogEntry, bool, error) {
+	return s.store.LogsPage(ctx, profileID, limit, offset)
 }
 
 func (s *Service) ListLogsSince(
@@ -1467,6 +1507,16 @@ func (s *Service) RevealAPIToken() string {
 	return s.APIToken()
 }
 
+func (s *Service) MCPToken() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.mcpToken
+}
+
+func (s *Service) RevealMCPToken() string {
+	return s.MCPToken()
+}
+
 func (s *Service) GetAPISettings(ctx context.Context) (domain.APISettings, error) {
 	var enabled bool
 	var listen string
@@ -1521,7 +1571,8 @@ func (s *Service) GetMCPSettings(ctx context.Context) (domain.MCPSettings, error
 	}
 	s.mu.RLock()
 	settings := domain.MCPSettings{
-		Enabled: enabled, Permission: permission, State: s.mcpState, LastError: s.mcpError,
+		Enabled: enabled, Permission: permission, TokenMasked: token.Mask(s.mcpToken),
+		State: s.mcpState, LastError: s.mcpError, LastRotated: s.mcpRotatedAt,
 		RiskAcknowledgedAt: riskAcknowledgedAt,
 	}
 	s.mu.RUnlock()
@@ -1636,6 +1687,30 @@ func (s *Service) RotateAPIToken(ctx context.Context) (domain.APISettings, error
 	s.apiRotatedAt = &now
 	s.mu.Unlock()
 	return s.GetAPISettings(ctx)
+}
+
+func (s *Service) RotateMCPToken(ctx context.Context) (domain.MCPSettings, error) {
+	s.mu.RLock()
+	source := s.mcpTokenSource
+	s.mu.RUnlock()
+	if source == "environment" {
+		return domain.MCPSettings{}, fmt.Errorf("%w: MCP token is managed by APACE_MCP_TOKEN", domain.ErrConflict)
+	}
+	tokenPath := s.paths.MCPTokenPath
+	if tokenPath == "" {
+		tokenPath = filepath.Join(s.paths.DataDir, "mcp-token")
+	}
+	value, err := token.Rotate(tokenPath)
+	if err != nil {
+		return domain.MCPSettings{}, err
+	}
+	now := time.Now().UTC()
+	s.mu.Lock()
+	s.mcpToken = value
+	s.mcpTokenSource = "file"
+	s.mcpRotatedAt = &now
+	s.mu.Unlock()
+	return s.GetMCPSettings(ctx)
 }
 
 func validateLoopbackListen(value string) error {

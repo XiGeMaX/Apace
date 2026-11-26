@@ -101,8 +101,10 @@ export interface APISettings {
 export interface MCPSettings {
   enabled: boolean;
   permission: MCPPermission;
+  tokenMasked: string;
   state: string;
   lastError?: string;
+  lastRotatedAt?: string;
   riskAcknowledgedAt?: string;
 }
 

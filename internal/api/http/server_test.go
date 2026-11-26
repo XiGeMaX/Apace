@@ -18,6 +18,7 @@ import (
 	"github.com/xigemax/apace/internal/app"
 	"github.com/xigemax/apace/internal/config"
 	"github.com/xigemax/apace/internal/domain"
+	sqlitestore "github.com/xigemax/apace/internal/store/sqlite"
 )
 
 func TestRoutesAuthenticationAndOpenAPI(t *testing.T) {
@@ -74,6 +75,17 @@ func TestRoutesAuthenticationAndOpenAPI(t *testing.T) {
 		t.Fatalf("token status = %d, want 200", response.StatusCode)
 	}
 
+	request, _ = http.NewRequest(http.MethodGet, httpServer.URL+"/api/v1/providers", nil)
+	request.Header.Set("Authorization", "Bearer "+service.MCPToken())
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("MCP token on REST status = %d, want 401", response.StatusCode)
+	}
+
 	request, _ = http.NewRequest(http.MethodGet, httpServer.URL+"/api/v1/tunnels", nil)
 	request.Header.Set("Authorization", "Bearer "+tokenValue)
 	response, err = http.DefaultClient.Do(request)
@@ -87,6 +99,40 @@ func TestRoutesAuthenticationAndOpenAPI(t *testing.T) {
 	decodeBody(t, response.Body, &tunnels)
 	if string(tunnels.Data) != "[]" {
 		t.Fatalf("empty tunnel list = %s, want []", tunnels.Data)
+	}
+}
+
+func TestRESTTokenRotationAppliesWithoutRestart(t *testing.T) {
+	t.Parallel()
+	service, oldToken := newTestService(t)
+	defer service.Close()
+	server := New(service, "127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	httpServer := httptest.NewServer(server.routes())
+	defer httpServer.Close()
+
+	if _, err := service.RotateAPIToken(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	request, _ := http.NewRequest(http.MethodGet, httpServer.URL+"/api/v1/providers", nil)
+	request.Header.Set("Authorization", "Bearer "+oldToken)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old REST token status = %d, want 401", response.StatusCode)
+	}
+
+	request, _ = http.NewRequest(http.MethodGet, httpServer.URL+"/api/v1/providers", nil)
+	request.Header.Set("Authorization", "Bearer "+service.APIToken())
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("rotated REST token status = %d, want 200", response.StatusCode)
 	}
 }
 
@@ -177,6 +223,141 @@ func TestCreateTunnelIdempotencyAndPagination(t *testing.T) {
 	}
 	if payload.Data[0].ID == "" {
 		t.Fatal("pagination returned an empty tunnel ID")
+	}
+}
+
+func TestRunsAndLogsPaginateWithSQLOffset(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	paths := config.Paths{
+		DataDir:      root,
+		DBPath:       filepath.Join(root, "apace.db"),
+		LogDir:       filepath.Join(root, "logs"),
+		TokenPath:    filepath.Join(root, "api-token"),
+		MCPTokenPath: filepath.Join(root, "mcp-token"),
+		CoreDir:      filepath.Join(root, "cores"),
+	}
+	for _, directory := range []string{paths.LogDir, paths.CoreDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service, err := app.New(context.Background(), app.Options{Paths: paths, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	if _, err := service.UpdateAPISettings(context.Background(), true, "127.0.0.1:17890"); err != nil {
+		t.Fatal(err)
+	}
+
+	profile, err := service.CreateTunnel(context.Background(), domain.CreateTunnelInput{
+		Name:                  "分页隧道",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageStore, err := sqlitestore.Open(context.Background(), paths.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pageStore.Close()
+
+	var lastRun domain.TunnelRun
+	for range 105 {
+		run, createErr := pageStore.CreateRun(context.Background(), profile, domain.ProviderCloudflare)
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		run.State = domain.RunStopped
+		if updateErr := pageStore.UpdateRun(context.Background(), run); updateErr != nil {
+			t.Fatal(updateErr)
+		}
+		lastRun = run
+	}
+	for index := range 205 {
+		if _, err := pageStore.AddLog(context.Background(), domain.LogEntry{
+			RunID:      lastRun.ID,
+			ProviderID: domain.ProviderCloudflare,
+			Level:      "INFO",
+			Message:    "page log",
+			CreatedAt:  time.Now().UTC().Add(time.Duration(index) * time.Microsecond),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	server := New(service, "127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	httpServer := httptest.NewServer(server.routes())
+	defer httpServer.Close()
+
+	var runsPage struct {
+		Data       []domain.TunnelRun `json:"data"`
+		Pagination pageMetadata       `json:"pagination"`
+	}
+	getPaged := func(path string, target any) {
+		t.Helper()
+		request, requestErr := http.NewRequest(http.MethodGet, httpServer.URL+path, nil)
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+		request.Header.Set("Authorization", "Bearer "+service.APIToken())
+		response, requestErr := http.DefaultClient.Do(request)
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(response.Body)
+			t.Fatalf("GET %s status = %d body=%s", path, response.StatusCode, body)
+		}
+		decodeBody(t, response.Body, target)
+	}
+	getPaged("/api/v1/tunnels/"+profile.ID+"/runs?limit=100", &runsPage)
+	if len(runsPage.Data) != 100 || !runsPage.Pagination.HasMore || runsPage.Pagination.NextCursor == "" {
+		t.Fatalf("first runs page = %d items, pagination=%+v", len(runsPage.Data), runsPage.Pagination)
+	}
+	secondRunsPage := runsPage
+	getPaged(
+		"/api/v1/tunnels/"+profile.ID+"/runs?limit=100&cursor="+runsPage.Pagination.NextCursor,
+		&secondRunsPage,
+	)
+	if len(secondRunsPage.Data) != 5 || secondRunsPage.Pagination.HasMore {
+		t.Fatalf("second runs page = %d items, pagination=%+v", len(secondRunsPage.Data), secondRunsPage.Pagination)
+	}
+
+	var logsPage struct {
+		Data       []domain.LogEntry `json:"data"`
+		Pagination pageMetadata      `json:"pagination"`
+	}
+	getPaged("/api/v1/tunnels/"+profile.ID+"/logs?limit=100", &logsPage)
+	if len(logsPage.Data) != 100 || !logsPage.Pagination.HasMore || logsPage.Pagination.NextCursor == "" {
+		t.Fatalf("first logs page = %d items, pagination=%+v", len(logsPage.Data), logsPage.Pagination)
+	}
+	secondLogsPage := logsPage
+	getPaged(
+		"/api/v1/tunnels/"+profile.ID+"/logs?limit=100&cursor="+logsPage.Pagination.NextCursor,
+		&secondLogsPage,
+	)
+	if len(secondLogsPage.Data) != 100 || !secondLogsPage.Pagination.HasMore {
+		t.Fatalf("second logs page = %d items, pagination=%+v", len(secondLogsPage.Data), secondLogsPage.Pagination)
+	}
+	var thirdLogsPage struct {
+		Data       []domain.LogEntry `json:"data"`
+		Pagination pageMetadata      `json:"pagination"`
+	}
+	getPaged(
+		"/api/v1/tunnels/"+profile.ID+"/logs?limit=100&cursor="+secondLogsPage.Pagination.NextCursor,
+		&thirdLogsPage,
+	)
+	if len(thirdLogsPage.Data) != 5 || thirdLogsPage.Pagination.HasMore {
+		t.Fatalf("third logs page = %d items, pagination=%+v", len(thirdLogsPage.Data), thirdLogsPage.Pagination)
 	}
 }
 

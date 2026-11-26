@@ -56,9 +56,11 @@ const props = defineProps<{
   webhookEvents: WebhookEventTypeEntry[];
   variables: VariableCatalogEntry[];
   token: string;
+  mcpToken: string;
   demoMode: boolean;
   apiBusy: boolean;
   tokenBusy: boolean;
+  mcpTokenBusy: boolean;
   mcpBusy: boolean;
   webhookBusy: boolean;
   backupBusy: boolean;
@@ -71,7 +73,10 @@ const emit = defineEmits<{
   updateWebhooks: [settings: WebhookSettings];
   rotate: [];
   reveal: [];
+  rotateMcp: [];
+  revealMcp: [];
   copyToken: [];
+  copyMcpToken: [];
   copy: [value: string, label?: string];
   open: [url: string];
   backup: [];
@@ -80,6 +85,7 @@ const emit = defineEmits<{
 const apiEnabled = ref(props.api.enabled);
 const apiListen = ref(props.api.listen);
 const revealed = ref(false);
+const mcpRevealed = ref(false);
 const permissionDraft = ref<MCPPermission>(props.mcp.permission);
 const webhookEnabled = ref(props.webhooks.enabled);
 const webhookTimeout = ref(props.webhooks.timeoutSeconds);
@@ -202,6 +208,11 @@ async function showToken() {
   revealed.value = !revealed.value;
 }
 
+async function showMCPToken() {
+  if (!mcpRevealed.value) emit("revealMcp");
+  mcpRevealed.value = !mcpRevealed.value;
+}
+
 function setAPIEnabled(value: boolean) {
   apiEnabled.value = value;
   emit("updateApi", value, apiListen.value);
@@ -289,7 +300,7 @@ function saveWebhookSettings() {
       <div class="section-heading">
         <div>
           <h2>本机接口</h2>
-          <p>REST 与 MCP 共用回环监听地址和同一个 Bearer Token。</p>
+          <p>REST 与 MCP 共用回环监听地址，但使用相互独立的 Bearer Token。</p>
         </div>
         <span class="section-meta">仅限本机回环访问</span>
       </div>
@@ -410,7 +421,7 @@ function saveWebhookSettings() {
           <div class="mcp-permission__heading">
             <div>
               <h4>权限档位</h4>
-              <p>权限在保存后立即用于新的工具调用。</p>
+              <p>权限在保存后立即用于新的工具调用；基础与进阶的历史窗口仅覆盖隧道、运行、日志和 Webhook。</p>
             </div>
             <UiButton
               variant="secondary"
@@ -453,8 +464,8 @@ function saveWebhookSettings() {
       <div class="interface-token">
         <div class="section-heading">
           <div>
-            <h2>接口访问令牌</h2>
-            <p>REST API 与 MCP 共用，轮换后旧令牌立即失效。</p>
+            <h2>REST API 访问令牌</h2>
+            <p>仅用于 REST API。轮换后旧 REST 令牌立即失效，不影响 MCP。</p>
           </div>
           <span class="section-meta">上次轮换 {{ relativeTime(api.lastRotatedAt) }}</span>
         </div>
@@ -477,6 +488,38 @@ function saveWebhookSettings() {
             @click="emit('rotate')"
           >
             <RefreshCw :size="15" :class="{ spin: tokenBusy }" aria-hidden="true" />
+            轮换
+          </UiButton>
+        </div>
+      </div>
+
+      <div class="interface-token">
+        <div class="section-heading">
+          <div>
+            <h2>MCP 访问令牌</h2>
+            <p>仅用于 MCP。基础或进阶 MCP Token 无法调用 REST 管理接口。</p>
+          </div>
+          <span class="section-meta">上次轮换 {{ relativeTime(mcp.lastRotatedAt) }}</span>
+        </div>
+        <div class="token-row">
+          <code>{{ mcpRevealed && mcpToken ? mcpToken : mcp.tokenMasked }}</code>
+          <UiIconButton
+            :label="mcpRevealed ? '隐藏 MCP Token' : '显示 MCP Token'"
+            @click="showMCPToken"
+          >
+            <EyeOff v-if="mcpRevealed" :size="16" />
+            <Eye v-else :size="16" />
+          </UiIconButton>
+          <UiIconButton label="复制 MCP Token" @click="emit('copyMcpToken')">
+            <Copy :size="16" />
+          </UiIconButton>
+          <UiButton
+            variant="secondary"
+            size="compact"
+            :disabled="mcpTokenBusy"
+            @click="emit('rotateMcp')"
+          >
+            <RefreshCw :size="15" :class="{ spin: mcpTokenBusy }" aria-hidden="true" />
             轮换
           </UiButton>
         </div>
@@ -650,7 +693,7 @@ function saveWebhookSettings() {
         <div class="setting-row__icon"><KeyRound :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
           <strong>权限与访问边界</strong>
-          <span>桌面模式默认关闭接口；无头模式默认开启并只接受 Bearer Token。</span>
+          <span>REST 与 MCP 默认关闭；启用后仅接受 Bearer Token，并只监听回环地址。</span>
         </div>
         <span class="setting-value">仅回环地址</span>
       </div>
@@ -660,7 +703,7 @@ function saveWebhookSettings() {
       <div class="section-heading">
         <div>
           <h2>应用</h2>
-          <p>同一套 Go 服务同时驱动桌面界面和无头 API。</p>
+          <p>桌面界面与本机接口由桌面应用内嵌的同一套 Go 服务驱动。</p>
         </div>
         <StatusMark
           :label="demoMode ? '演示数据' : '本地运行'"
@@ -710,7 +753,7 @@ function saveWebhookSettings() {
           <header class="qr-dialog__header">
             <div>
               <h2 id="mcp-risk-title">完全权限需要额外确认</h2>
-              <p>MCP 客户端将获得 Apace 的全部数据与管理能力。</p>
+              <p>MCP 客户端将获得全部资源数据与 MCP 管理工具的访问能力。</p>
             </div>
             <UiIconButton label="关闭" :disabled="mcpBusy" @click="closeRiskDialog()">
               <X :size="18" />
@@ -722,7 +765,8 @@ function saveWebhookSettings() {
               <ShieldAlert :size="20" aria-hidden="true" />
               <div>
                 <strong>高风险权限</strong>
-                <p>完全权限可读取全部历史数据，并修改或删除隧道、服务商、静态站点及运行记录。管理操作还可能安装或回滚核心组件。</p>
+                <p>完全权限可读取全部历史数据，并修改或删除隧道、服务商、静态站点、Webhook、投递设置、运行时变量及运行记录。管理操作还可能安装或回滚核心组件。</p>
+                <p>API/MCP 开关、MCP 权限档位及 REST/MCP Token 轮换仍只在桌面设置中操作。</p>
               </div>
             </div>
 

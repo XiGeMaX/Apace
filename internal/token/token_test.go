@@ -33,6 +33,7 @@ func TestMatch(t *testing.T) {
 
 func TestLoadOrCreate(t *testing.T) {
 	t.Setenv(envName, "")
+	t.Setenv(mcpEnvName, "")
 	path := filepath.Join(t.TempDir(), "api-token")
 	first, source, err := LoadOrCreate(path)
 	if err != nil {
@@ -57,5 +58,22 @@ func TestLoadOrCreate(t *testing.T) {
 	}
 	if source != "file" || second != first {
 		t.Fatalf("token did not persist: source=%q equal=%v", source, second == first)
+	}
+}
+
+func TestLoadOrCreateMCPUsesIndependentEnvironment(t *testing.T) {
+	t.Setenv(envName, "rest-token")
+	t.Setenv(mcpEnvName, "mcp-token")
+
+	path := filepath.Join(t.TempDir(), "mcp-token")
+	value, source, err := LoadOrCreateMCP(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value != "mcp-token" || source != "environment" {
+		t.Fatalf("MCP token = %q source=%q, want environment token", value, source)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("environment MCP token unexpectedly wrote a file: %v", err)
 	}
 }

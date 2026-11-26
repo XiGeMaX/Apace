@@ -12,6 +12,7 @@ type Paths struct {
 	DBPath         string
 	LogDir         string
 	TokenPath      string
+	MCPTokenPath   string
 	CoreDir        string
 	StaticDir      string
 	WebhookKeyPath string
@@ -35,6 +36,7 @@ func PathsFromDataDir(dataDir string) (Paths, error) {
 		DBPath:         filepath.Join(dataDir, "apace.db"),
 		LogDir:         filepath.Join(dataDir, "logs"),
 		TokenPath:      filepath.Join(dataDir, "api-token"),
+		MCPTokenPath:   filepath.Join(dataDir, "mcp-token"),
 		CoreDir:        filepath.Join(dataDir, "cores"),
 		StaticDir:      filepath.Join(dataDir, "static"),
 		WebhookKeyPath: filepath.Join(dataDir, "webhook.key"),

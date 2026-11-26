@@ -311,3 +311,73 @@ func TestRecentDataQueriesApplyWindowInDatabase(t *testing.T) {
 		t.Fatalf("recent logs = %+v hasMore=%v, want only recent log", logs, hasMore)
 	}
 }
+
+func TestTunnelSinceFiltersNestedWebhooks(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "apace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	profile, err := store.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "Webhook 窗口",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent, err := store.CreateWebhook(ctx, domain.Webhook{
+		TunnelID:    profile.ID,
+		Name:        "recent",
+		State:       domain.WebhookStateActive,
+		URLTemplate: "https://recent.example.test/hook",
+		EventTypes:  []string{domain.WebhookEventTunnelStateChanged},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := store.CreateWebhook(ctx, domain.Webhook{
+		TunnelID:    profile.ID,
+		Name:        "old",
+		State:       domain.WebhookStatePaused,
+		URLTemplate: "https://old.example.test/hook",
+		EventTypes:  []string{domain.WebhookEventTunnelStateChanged},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().UTC().Add(-40 * 24 * time.Hour)
+	if _, err := store.db.ExecContext(
+		ctx,
+		`UPDATE webhook_subscriptions SET created_at = ?, updated_at = ? WHERE id = ?`,
+		timeText(oldTime),
+		timeText(oldTime),
+		old.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	cutoff := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	recentWebhooks, err := store.WebhooksSince(ctx, profile.ID, cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recentWebhooks) != 1 || recentWebhooks[0].ID != recent.ID {
+		t.Fatalf("recent webhooks = %+v, want only %s", recentWebhooks, recent.ID)
+	}
+
+	windowed, err := store.TunnelSince(ctx, profile.ID, cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(windowed.Webhooks) != 1 || windowed.Webhooks[0].ID != recent.ID {
+		t.Fatalf("windowed tunnel webhooks = %+v, want only %s", windowed.Webhooks, recent.ID)
+	}
+}

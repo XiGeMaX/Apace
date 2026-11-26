@@ -149,7 +149,8 @@ func (u *ApaceUI) UpdateAPISettings(enabled bool, listen string) (domain.APISett
 	applyCtx, cancel := context.WithTimeout(u.ctx, 10*time.Second)
 	defer cancel()
 	if err := u.applyLocalInterfaces(applyCtx); err != nil {
-		return u.service.GetAPISettings(u.ctx)
+		u.service.SetAPIState("ERROR", err.Error())
+		return domain.APISettings{}, fmt.Errorf("applying API settings: %w", err)
 	}
 	return u.service.GetAPISettings(u.ctx)
 }
@@ -170,7 +171,8 @@ func (u *ApaceUI) UpdateMCPSettings(
 	applyCtx, cancel := context.WithTimeout(u.ctx, 10*time.Second)
 	defer cancel()
 	if err := u.applyLocalInterfaces(applyCtx); err != nil {
-		return u.service.GetMCPSettings(u.ctx)
+		u.service.SetMCPState("ERROR", err.Error())
+		return domain.MCPSettings{}, fmt.Errorf("applying MCP settings: %w", err)
 	}
 	return u.service.GetMCPSettings(u.ctx)
 }
@@ -252,6 +254,14 @@ func (u *ApaceUI) RotateAPIToken() (domain.APISettings, error) {
 
 func (u *ApaceUI) RevealAPIToken() string {
 	return u.service.RevealAPIToken()
+}
+
+func (u *ApaceUI) RotateMCPToken() (domain.MCPSettings, error) {
+	return u.service.RotateMCPToken(u.ctx)
+}
+
+func (u *ApaceUI) RevealMCPToken() string {
+	return u.service.RevealMCPToken()
 }
 
 func (u *ApaceUI) applyLocalInterfaces(ctx context.Context) error {

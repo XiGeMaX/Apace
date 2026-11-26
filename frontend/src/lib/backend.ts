@@ -81,6 +81,8 @@ export const backend = {
     permission: MCPPermission,
     acknowledgeRisk: boolean,
   ) => call<MCPSettings>("UpdateMCPSettings", enabled, permission, acknowledgeRisk),
+  rotateMCPToken: () => call<MCPSettings>("RotateMCPToken"),
+  revealMCPToken: () => call<string>("RevealMCPToken"),
   listVariables: () => call<VariableCatalogEntry[]>("ListVariables"),
   previewVariable: (input: VariablePreviewInput) =>
     call<VariablePreviewResult>("PreviewVariable", input),

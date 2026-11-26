@@ -96,8 +96,7 @@ flowchart LR
 ```text
 apace/
 ├── cmd/
-│   ├── apace-desktop/          # Wails v3 桌面入口与绑定
-│   └── apace-headless/         # 无头 REST 进程
+│   └── apace-desktop/          # Wails v3 桌面入口与绑定
 ├── internal/
 │   ├── app/                    # 依赖装配、生命周期、领域用例
 │   ├── api/http/               # 路由、中间件、请求与响应 DTO
@@ -415,7 +414,7 @@ updated_at
 - 启动时把遗留的 `Starting`、`Online`、`Degraded` 运行标记为中断，不信任上次保存的 PID。
 - 默认保留最近 30 天运行记录，可在设置中调整。
 - 异步操作记录保留 24 小时；幂等记录至少保留 24 小时，并通过唯一约束原子占位。
-- API Token 不写入普通配置表。默认存放在应用数据目录的 `api-token` 文件，POSIX 权限为 0600；`APACE_API_TOKEN` 环境变量优先，轮换后旧 Token 立即失效。
+- API 与 MCP Token 不写入普通配置表。默认分别存放在应用数据目录的 `api-token` 和 `mcp-token` 文件，POSIX 权限为 0600；`APACE_API_TOKEN`、`APACE_MCP_TOKEN` 环境变量分别优先，轮换后旧 Token 立即失效。
 
 建议数据目录：
 
@@ -765,7 +764,6 @@ Cloudflare 行额外显示核心来源、哈希和运行中占用状态。
 - 不做应用签名不影响 Cloudflare 核心自身的 SHA-256 校验和来源限制。
 - CI 在对应系统原生 runner 上构建，不依赖不可靠的跨系统交叉打包。
 - 发布目录同时生成 SHA-256 校验文件，便于用户校验下载的未签名应用包。
-- 增加隐藏的 `--headless-check` 启动参数，用于验证数据库迁移、配置目录、API 合同和核心检查，不打开 GUI。
 
 ## 15. 测试策略
 
@@ -888,7 +886,7 @@ wails build
 - 二维码本地生成。
 - 健康检查同时覆盖本地目标和公网链接。
 - localtunnel、Serveo、localhost.run 首版使用内置 Go 客户端，不要求外部客户端文件。
-- REST API 使用单个 Bearer Token，默认只监听回环地址。
+- REST API 与 MCP 使用相互独立的 Bearer Token，默认只监听回环地址；MCP Token 不能调用 REST 管理接口。
 - 不自动重连；连续公网失败只进入 `DEGRADED`，由用户决定恢复动作。
 - 发布版本不要求 macOS 公证或 Windows 代码签名，提供 SHA-256 校验和明确的系统提示说明。
 
@@ -896,7 +894,7 @@ wails build
 
 首版代码和界面已完成，后续工作集中在真实服务验证和发布工程：
 
-1. 在 macOS、Windows、Linux 原生环境分别执行桌面和 headless 构建。
+1. 在 macOS、Windows、Linux 原生环境分别执行桌面构建和安装后启动检查。
 2. 使用真实本地服务验证四家临时隧道连接、URL 提取和停止清理。
 3. 在目标系统验证 Gatekeeper、SmartScreen 和 WebView 运行时提示。
 4. 生成 SHA-256 校验文件，并对 API、OpenAPI 合同和桌面工作流执行发布前冒烟测试。

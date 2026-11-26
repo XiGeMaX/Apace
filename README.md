@@ -1,7 +1,7 @@
 # Apace快速隧道
 
-Apace is a local-first desktop and headless tunnel manager for temporary HTTP
-links on macOS, Windows, and Linux. It supports Cloudflare Quick Tunnel,
+Apace is a local-first desktop tunnel manager for temporary HTTP links on
+macOS, Windows, and Linux. It supports Cloudflare Quick Tunnel,
 localtunnel, Serveo, and localhost.run behind one persistent tunnel profile.
 One local address can run all four providers simultaneously, producing up to
 four independent public routes while Cloudflare remains the primary route.
@@ -14,7 +14,7 @@ Cloudflare Quick Tunnel is the default and first-priority provider.
 ## Features
 
 - Vue 3 + TypeScript desktop interface embedded in a Go/Wails v3 application.
-- Shared Go application service for desktop and headless REST operation.
+- Embedded Go HTTP service for optional local REST and MCP integrations.
 - SQLite persistence for tunnel profiles, provider configuration, runs, logs,
   API/MCP/Webhook settings, webhook subscriptions and deliveries, operations,
   and idempotency records.
@@ -33,7 +33,7 @@ Cloudflare Quick Tunnel is the default and first-priority provider.
 - Versioned `/api/v1` REST API with Bearer-token authentication, OpenAPI 3.1,
   cursor pagination, optimistic versions, and idempotent writes.
 - Streamable HTTP MCP endpoint at `/mcp` with server-side Basic, Advanced, and
-  Full permission enforcement, shared Bearer authentication, and auditable
+  Full permission enforcement, an independent Bearer token, and auditable
   recent-data limits.
 - Runtime variable registry with `{variable}` templates for system, service,
   tunnel, health, and event values, including context-aware JSON, URL, Header,
@@ -89,7 +89,6 @@ make test          # frontend build, Go tests, Vitest
 make test-race     # Go race detector
 make vet           # go vet
 make openapi       # Redocly lint for api/openapi.yaml
-make build-headless
 make build-desktop
 make verify        # test + race + vet
 ```
@@ -103,35 +102,26 @@ Runtime template behavior and the full variable catalog are documented in
 signatures, retries, SSRF policy, testing, and replay are documented in
 [docs/WEBHOOKS.md](docs/WEBHOOKS.md).
 
-## Headless REST API and MCP
+## Local REST API and MCP
 
-The headless process enables the REST API, listens on a loopback address by
-default, and shares the same SQLite application service as the desktop build.
-REST and MCP use the same HTTP listener and Bearer token.
+Open the desktop app, go to Settings, and enable REST API or MCP. The embedded
+HTTP service listens on a loopback address and uses the same SQLite application
+service as the desktop interface. REST and MCP use the same listener but
+separate Bearer tokens.
 
-```bash
-make build-headless
-./bin/apace-headless --api-listen 127.0.0.1:17890
-```
+The active address is shown in Settings. REST and MCP remain disabled until
+enabled there, and both accept only loopback listen addresses.
 
-Use an isolated data directory for testing:
+REST and MCP tokens are resolved independently:
 
-```bash
-./bin/apace-headless \
-  --data-dir /tmp/apace-smoke \
-  --api-listen 127.0.0.1:17890
-```
+| Protocol | Environment override | Default file |
+| --- | --- | --- |
+| REST | `APACE_API_TOKEN` | `api-token` |
+| MCP | `APACE_MCP_TOKEN` | `mcp-token` |
 
-The API token is resolved in this order:
-
-1. `APACE_API_TOKEN`.
-2. The file selected by `--token-file`.
-3. `api-token` in the Apace data directory.
-
-When Apace creates the token file, it uses mode `0600` on POSIX systems. The
-process logs the token file path, not the token. Rotate the token from the
-Settings screen or by replacing the token file while the process is stopped.
-Only loopback listen addresses are accepted.
+When Apace creates either token file, it uses mode `0600` on POSIX systems. The
+app never writes token values to logs. Rotate either token independently from
+Settings.
 
 Public endpoints:
 
@@ -150,8 +140,7 @@ Authorization: Bearer <token>
 Example:
 
 ```bash
-DATA_DIR=/tmp/apace-smoke
-TOKEN=$(cat "$DATA_DIR/api-token")
+TOKEN="<rest-token-from-settings>"
 
 curl -sS http://127.0.0.1:17890/api/v1/health
 curl -sS \
@@ -194,7 +183,7 @@ Streamable HTTP with JSON responses:
 http://127.0.0.1:17890/mcp
 ```
 
-Use the same `Authorization: Bearer <token>` header as the REST API:
+Use the MCP token, not the REST token:
 
 ```json
 {
@@ -202,7 +191,7 @@ Use the same `Authorization: Bearer <token>` header as the REST API:
     "apace": {
       "url": "http://127.0.0.1:17890/mcp",
       "headers": {
-        "Authorization": "Bearer <token>"
+        "Authorization": "Bearer <mcp-token>"
       }
     }
   }
@@ -211,18 +200,21 @@ Use the same `Authorization: Bearer <token>` header as the REST API:
 
 | Permission | Data access | Allowed operations |
 | --- | --- | --- |
-| Basic | Tunnels, runs, and logs from the last 30 days | Read-only |
-| Advanced | Tunnels, runs, and logs from the last 30 days | Read, create tunnels, start tunnels, and run tunnel health checks |
-| Full | All history and configuration data | All management operations, including updates, deletion, provider core management, and backups |
+| Basic | Tunnels, runs, logs, and webhooks from the last 30 days; current provider configuration | Read-only |
+| Advanced | Tunnels, runs, logs, and webhooks from the last 30 days; current provider configuration | Read, create tunnels, start tunnels without replacing active runs, and run tunnel health checks |
+| Full | All history and configuration data | All resource management exposed by MCP, including tunnels, providers, static sites, webhooks, delivery settings, runtime variables, provider cores, and backups |
 
 Basic and Advanced access are enforced in SQLite queries and in every MCP tool
 handler. Lowering the permission immediately blocks previously issued tool
 calls from continuing with the old level. Selecting Full requires an explicit
-risk acknowledgement in the desktop Settings screen.
+risk acknowledgement in the desktop Settings screen. The MCP token is rejected
+by `/api/v1`, and the REST token is rejected by `/mcp`.
 
 Before enabling Full access, create a data backup from the confirmation
-dialog. MCP clients with Full access can manage all Apace resources, so review
-the connected client and its task permissions before use.
+dialog. MCP clients with Full access can manage all resource data and
+resource-management tools exposed by MCP. API/MCP enablement, MCP permissions,
+and REST/MCP token rotation remain desktop-only settings. Review the connected
+client and its task permissions before use.
 
 ### Static HTML tunnels
 
@@ -281,11 +273,12 @@ logs/          tunnel logs
 cores/         managed cloudflared versions
 static/        published static sites and internal manifests
 api-token      generated REST API token
+mcp-token      generated MCP token with the configured permission level
 backups/       consistent SQLite snapshots created from Settings or MCP
 ```
 
-Use `--data-dir` with the headless binary to override the default location,
-or `--token-file` to place the REST token elsewhere.
+The desktop app keeps the database, tokens, logs, provider cores, and published
+static sites in this directory.
 
 ## Release Checksums
 
@@ -295,7 +288,7 @@ checksums before publishing:
 macOS and Linux:
 
 ```bash
-shasum -a 256 bin/apace-desktop bin/apace-headless > SHA256SUMS
+shasum -a 256 bin/apace-desktop > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 
@@ -303,7 +296,6 @@ Windows PowerShell:
 
 ```powershell
 Get-FileHash .\bin\apace-desktop.exe -Algorithm SHA256
-Get-FileHash .\bin\apace-headless.exe -Algorithm SHA256
 ```
 
 ## Unsigned Builds
@@ -328,7 +320,6 @@ protection globally.
 
 ```text
 cmd/apace-desktop/       Wails v3 desktop entry point
-cmd/apace-headless/      headless REST process
 internal/app/            shared application service and lifecycle
 internal/api/http/       REST and MCP server, middleware, and handlers
 internal/provider/       Cloudflare, localtunnel, and SSH providers

@@ -11,10 +11,21 @@ import (
 	"strings"
 )
 
-const envName = "APACE_API_TOKEN"
+const (
+	envName    = "APACE_API_TOKEN"
+	mcpEnvName = "APACE_MCP_TOKEN"
+)
 
 func LoadOrCreate(path string) (string, string, error) {
-	if value := strings.TrimSpace(os.Getenv(envName)); value != "" {
+	return loadOrCreate(path, envName, "API token")
+}
+
+func LoadOrCreateMCP(path string) (string, string, error) {
+	return loadOrCreate(path, mcpEnvName, "MCP token")
+}
+
+func loadOrCreate(path, environment, label string) (string, string, error) {
+	if value := strings.TrimSpace(os.Getenv(environment)); value != "" {
 		return value, "environment", nil
 	}
 	value, err := os.ReadFile(path)
@@ -22,7 +33,7 @@ func LoadOrCreate(path string) (string, string, error) {
 		return strings.TrimSpace(string(value)), "file", nil
 	}
 	if err != nil && !os.IsNotExist(err) {
-		return "", "", fmt.Errorf("reading API token: %w", err)
+		return "", "", fmt.Errorf("reading %s: %w", label, err)
 	}
 	generated, err := Generate()
 	if err != nil {
@@ -32,10 +43,10 @@ func LoadOrCreate(path string) (string, string, error) {
 		return "", "", err
 	}
 	if err := os.WriteFile(path, []byte(generated+"\n"), 0o600); err != nil {
-		return "", "", fmt.Errorf("writing API token: %w", err)
+		return "", "", fmt.Errorf("writing %s: %w", label, err)
 	}
 	if err := os.Chmod(path, 0o600); err != nil && os.PathSeparator == '/' {
-		return "", "", fmt.Errorf("securing API token: %w", err)
+		return "", "", fmt.Errorf("securing %s: %w", label, err)
 	}
 	return generated, "generated", nil
 }

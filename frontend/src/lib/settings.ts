@@ -9,18 +9,18 @@ export interface MCPPermissionCopy {
 export const mcpPermissionCopy: Record<MCPPermission, MCPPermissionCopy> = {
   BASIC: {
     label: "基础",
-    summary: "只读最近一月数据",
-    detail: "可查看最近 30 天内更新的隧道、运行记录和日志，不能添加或修改任何内容。",
+    summary: "只读最近一月的隧道数据",
+    detail: "可查看最近 30 天内更新的隧道、运行记录、日志和 Webhook；可查看当前 Provider 配置，不能添加或修改任何内容。",
   },
   ADVANCED: {
     label: "进阶",
     summary: "最近数据与添加记录",
-    detail: "包含基础权限，并可创建或启动隧道、执行健康检查；不能修改或删除已有配置。",
+    detail: "包含基础权限，并可创建或启动隧道、执行健康检查；不能停止或替换活动运行，也不能修改或删除已有配置。",
   },
   FULL: {
     label: "完全",
-    summary: "全部数据与管理操作",
-    detail: "可访问全部历史数据，并修改隧道、服务商、静态站点、核心组件及所有管理配置。",
+    summary: "全部资源数据与管理",
+    detail: "可访问全部历史数据，并管理隧道、服务商、静态站点、Webhook、投递设置和运行时变量；API/MCP 开关及 Token 轮换仍仅在桌面设置中操作。",
   },
 };
 

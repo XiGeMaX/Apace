@@ -10,13 +10,13 @@ web
 
 Vue 3, TypeScript, Vite, Pinia, custom CSS design tokens, lucide icons, and
 local QR generation for the interface; Go, Wails v3, and SQLite for the desktop
-runtime; a shared Go HTTP service for headless REST deployments.
+runtime; an embedded Go HTTP service for local REST and MCP integrations.
 
 ## Users
 
-Developers and technical operators working on a laptop, workstation, or small
-headless host who need to expose a local HTTP service through a temporary public
-URL without configuring a reverse proxy.
+Developers and technical operators working on a laptop or workstation who need
+to expose a local HTTP service through a temporary public URL without
+configuring a reverse proxy.
 
 ## Product Purpose
 
@@ -36,11 +36,11 @@ REST access.
 ## Operating Context
 
 Users run the tool repeatedly alongside local development servers, terminals,
-API clients, and automation scripts. The desktop application is the primary
-workflow; headless mode serves the same REST contract on machines without a
-GUI. Temporary providers have no SLA, so the interface must state failures
-plainly and never imply that a tunnel is healthy solely because its process is
-still alive.
+API clients, and automation scripts. The desktop application is the only product
+entry point; users can enable its local REST and MCP endpoints from Settings for
+automation. Temporary providers have no SLA, so the interface must state
+failures plainly and never imply that a tunnel is healthy solely because its
+process is still alive.
 
 ## Capabilities and Constraints
 
@@ -61,9 +61,9 @@ still alive.
   interval. Three consecutive public failures mark a run degraded without
   silently reconnecting it.
 - REST is versioned under `/api/v1`, authenticated with a bearer token, disabled
-  by default in desktop mode, and enabled by default in headless mode.
-- Desktop and headless builds share the same application service and SQLite
-  store.
+  by default, and enabled by the user from desktop Settings.
+- The embedded HTTP service uses the same application service and SQLite store
+  as the desktop interface.
 - macOS, Windows, and Linux are supported. Release artifacts are unsigned and
   macOS builds are not notarized; checksums and platform warnings are required.
 - Named Cloudflare tunnels, custom domains, account login, TCP/UDP tunnels,

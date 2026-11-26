@@ -34,12 +34,14 @@ func TestMCPPermissionToolSets(t *testing.T) {
 			name:       "basic is read only",
 			permission: domain.MCPPermissionBasic,
 			want: []string{
+				"apace_get_webhook",
 				"apace_get_provider",
 				"apace_get_tunnel",
 				"apace_list_logs",
 				"apace_list_providers",
 				"apace_list_runs",
 				"apace_list_tunnels",
+				"apace_list_webhooks",
 			},
 			absent: []string{
 				"apace_create_tunnel",
@@ -68,7 +70,18 @@ func TestMCPPermissionToolSets(t *testing.T) {
 			acknowledge: true,
 			want: []string{
 				"apace_backup_data",
+				"apace_create_webhook",
+				"apace_delete_webhook",
 				"apace_delete_tunnel",
+				"apace_get_webhook_settings",
+				"apace_get_webhook_delivery",
+				"apace_list_webhook_deliveries",
+				"apace_list_variables",
+				"apace_preview_variable",
+				"apace_replay_webhook_delivery",
+				"apace_send_webhook_test",
+				"apace_update_webhook",
+				"apace_update_webhook_settings",
 				"apace_update_provider",
 				"apace_update_tunnel",
 			},
@@ -108,6 +121,67 @@ func TestMCPPermissionToolSets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMCPFullInstructionsKeepSecurityControlsDesktopOnly(t *testing.T) {
+	t.Parallel()
+	service, _ := newTestService(t)
+	defer service.Close()
+
+	session := connectMCP(t, service, domain.MCPPermissionFull)
+	defer session.Close()
+
+	result := session.InitializeResult()
+	if result == nil {
+		t.Fatal("MCP initialize result is nil")
+	}
+	for _, want := range []string{
+		"all resource data and resource-management tool operations",
+		"cannot change API or MCP enablement",
+		"rotate REST or MCP tokens",
+		"desktop-only",
+	} {
+		if !strings.Contains(result.Instructions, want) {
+			t.Errorf("full instructions = %q, missing %q", result.Instructions, want)
+		}
+	}
+}
+
+func TestMCPAdvancedStartToolCannotReplaceActiveRuns(t *testing.T) {
+	t.Parallel()
+	service, _ := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+	if _, err := service.UpdateMCPSettings(ctx, true, domain.MCPPermissionAdvanced, false); err != nil {
+		t.Fatal(err)
+	}
+	session := connectMCP(t, service, domain.MCPPermissionAdvanced)
+	defer session.Close()
+
+	result, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var startTool *mcp.Tool
+	for _, tool := range result.Tools {
+		if tool.Name == "apace_start_tunnel" {
+			startTool = tool
+			break
+		}
+	}
+	if startTool == nil {
+		t.Fatal("advanced tool set is missing apace_start_tunnel")
+	}
+	schema, err := json.Marshal(startTool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(schema), "replaceActive") {
+		t.Fatalf("advanced start tool still exposes replaceActive: %s", schema)
+	}
+	if !strings.Contains(string(schema), "tunnelId") {
+		t.Fatalf("advanced start tool schema = %s, want tunnelId", schema)
 	}
 }
 
@@ -269,10 +343,84 @@ func TestMCPFullCanManageTunnel(t *testing.T) {
 	}
 }
 
+func TestMCPFullCanManageWebhookSettings(t *testing.T) {
+	t.Parallel()
+	service, _ := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+	if _, err := service.UpdateMCPSettings(ctx, true, domain.MCPPermissionFull, true); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "Webhook 管理",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := connectMCP(t, service, domain.MCPPermissionFull)
+	defer session.Close()
+
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "apace_create_webhook",
+		Arguments: map[string]any{
+			"tunnelId": profile.ID,
+			"input": map[string]any{
+				"name":                "MCP Webhook",
+				"urlTemplate":         "https://hooks.example.test/apace",
+				"eventTypes":          []string{domain.WebhookEventTunnelStateChanged},
+				"allowPrivateTargets": false,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("full webhook create failed: %s", toolResultText(result))
+	}
+	webhooks, err := service.ListWebhooks(ctx, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(webhooks) != 1 || webhooks[0].Name != "MCP Webhook" {
+		t.Fatalf("webhooks after MCP create = %+v", webhooks)
+	}
+
+	result, err = session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "apace_update_webhook_settings",
+		Arguments: map[string]any{
+			"timeoutSeconds": 12,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("full webhook settings update failed: %s", toolResultText(result))
+	}
+	settings, err := service.GetWebhookSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.TimeoutSeconds != 12 {
+		t.Fatalf("webhook timeout = %d, want 12", settings.TimeoutSeconds)
+	}
+}
+
 func TestMCPHTTPAuthorizationOriginAndDisable(t *testing.T) {
 	t.Parallel()
-	service, tokenValue := newTestService(t)
+	service, apiTokenValue := newTestService(t)
 	defer service.Close()
+	mcpTokenValue := service.MCPToken()
+	if apiTokenValue == mcpTokenValue {
+		t.Fatal("REST and MCP tokens must be independent")
+	}
 	server := New(service, "127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	httpServer := httptest.NewServer(server.routes())
 	defer httpServer.Close()
@@ -289,7 +437,20 @@ func TestMCPHTTPAuthorizationOriginAndDisable(t *testing.T) {
 	}
 
 	request, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/mcp", bytes.NewReader(initialize))
-	request.Header.Set("Authorization", "Bearer "+tokenValue)
+	request.Header.Set("Authorization", "Bearer "+apiTokenValue)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("REST token on MCP status = %d, want 401", response.StatusCode)
+	}
+
+	request, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/mcp", bytes.NewReader(initialize))
+	request.Header.Set("Authorization", "Bearer "+mcpTokenValue)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	response, err = http.DefaultClient.Do(request)
@@ -305,7 +466,7 @@ func TestMCPHTTPAuthorizationOriginAndDisable(t *testing.T) {
 		t.Fatal(err)
 	}
 	request, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/mcp", bytes.NewReader(initialize))
-	request.Header.Set("Authorization", "Bearer "+tokenValue)
+	request.Header.Set("Authorization", "Bearer "+mcpTokenValue)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	request.Header.Set("Origin", "https://cross-site.example")
@@ -320,7 +481,7 @@ func TestMCPHTTPAuthorizationOriginAndDisable(t *testing.T) {
 	}
 
 	request, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/mcp", bytes.NewReader(initialize))
-	request.Header.Set("Authorization", "Bearer "+tokenValue)
+	request.Header.Set("Authorization", "Bearer "+mcpTokenValue)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	response, err = http.DefaultClient.Do(request)
@@ -342,11 +503,43 @@ func TestMCPHTTPAuthorizationOriginAndDisable(t *testing.T) {
 	if !strings.Contains(string(body), `"serverInfo"`) {
 		t.Fatalf("MCP initialize response = %s", body)
 	}
+
+	rotated, err := service.RotateMCPToken(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/mcp", bytes.NewReader(initialize))
+	request.Header.Set("Authorization", "Bearer "+mcpTokenValue)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old MCP token status = %d, want 401 after rotation", response.StatusCode)
+	}
+	request, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/mcp", bytes.NewReader(initialize))
+	request.Header.Set("Authorization", "Bearer "+service.MCPToken())
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("rotated MCP token status = %d, want 200", response.StatusCode)
+	}
+	if rotated.TokenMasked == "" {
+		t.Fatal("rotated MCP settings are missing the token mask")
+	}
 }
 
 func TestSharedListenerHonorsAPIControl(t *testing.T) {
 	t.Parallel()
-	service, tokenValue := newTestService(t)
+	service, _ := newTestService(t)
 	defer service.Close()
 	ctx := context.Background()
 	if _, err := service.UpdateAPISettings(ctx, false, "127.0.0.1:17890"); err != nil {
@@ -372,7 +565,7 @@ func TestSharedListenerHonorsAPIControl(t *testing.T) {
 
 	initialize := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"test","version":"1"},"capabilities":{}}}`)
 	request, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/mcp", bytes.NewReader(initialize))
-	request.Header.Set("Authorization", "Bearer "+tokenValue)
+	request.Header.Set("Authorization", "Bearer "+service.MCPToken())
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	response, err = http.DefaultClient.Do(request)

@@ -39,6 +39,36 @@ ORDER BY created_at, id`, tunnelID)
 	return result, nil
 }
 
+func (s *Store) WebhooksSince(
+	ctx context.Context,
+	tunnelID string,
+	since time.Time,
+) ([]domain.Webhook, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, tunnel_id, name, state, url_template, body_template, headers_json,
+       event_types_json, signing_secret, allow_private_targets, version,
+       consecutive_failures, last_delivery_at, last_error, created_at, updated_at
+FROM webhook_subscriptions
+WHERE tunnel_id = ? AND updated_at >= ?
+ORDER BY created_at, id`, tunnelID, timeText(since))
+	if err != nil {
+		return nil, fmt.Errorf("querying recent webhooks: %w", err)
+	}
+	defer rows.Close()
+	result := make([]domain.Webhook, 0)
+	for rows.Next() {
+		webhook, scanErr := scanWebhook(rows, true)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		result = append(result, webhook)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating recent webhooks: %w", err)
+	}
+	return result, nil
+}
+
 func (s *Store) Webhook(ctx context.Context, id string) (domain.Webhook, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, tunnel_id, name, state, url_template, body_template, headers_json,
@@ -359,6 +389,18 @@ func (s *Store) WebhookDeliveries(
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+	result, _, err := s.WebhookDeliveriesPage(ctx, tunnelID, webhookID, limit, 0)
+	return result, err
+}
+
+func (s *Store) WebhookDeliveriesPage(
+	ctx context.Context,
+	tunnelID string,
+	webhookID string,
+	limit int,
+	offset int,
+) ([]domain.WebhookDelivery, bool, error) {
+	limit, offset = normalizePage(limit, offset)
 	query := `
 SELECT id, webhook_id, tunnel_id, event_id, event_type, event_json,
        request_url, request_headers_json, request_body, state,
@@ -371,25 +413,29 @@ WHERE tunnel_id = ?`
 		query += ` AND webhook_id = ?`
 		args = append(args, webhookID)
 	}
-	query += ` ORDER BY created_at DESC, id DESC LIMIT ?`
-	args = append(args, limit)
+	query += ` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit+1, offset)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("querying webhook deliveries: %w", err)
+		return nil, false, fmt.Errorf("querying webhook deliveries: %w", err)
 	}
 	defer rows.Close()
-	result := make([]domain.WebhookDelivery, 0)
+	result := make([]domain.WebhookDelivery, 0, limit)
 	for rows.Next() {
 		delivery, scanErr := scanWebhookDelivery(rows)
 		if scanErr != nil {
-			return nil, scanErr
+			return nil, false, scanErr
 		}
 		result = append(result, delivery)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterating webhook deliveries: %w", err)
+		return nil, false, fmt.Errorf("iterating webhook deliveries: %w", err)
 	}
-	return result, nil
+	hasMore := len(result) > limit
+	if hasMore {
+		result = result[:limit]
+	}
+	return result, hasMore, nil
 }
 
 func scanWebhook(row scanner, includeSecret bool) (domain.Webhook, error) {

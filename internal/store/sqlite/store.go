@@ -679,6 +679,15 @@ FROM tunnel_runs WHERE profile_id = ? ORDER BY started_at DESC LIMIT ?`, profile
 	return result, rows.Err()
 }
 
+func (s *Store) RunsPage(
+	ctx context.Context,
+	profileID string,
+	limit int,
+	offset int,
+) ([]domain.TunnelRun, bool, error) {
+	return s.runsPage(ctx, profileID, time.Time{}, limit, offset)
+}
+
 func (s *Store) RunsSince(
 	ctx context.Context,
 	profileID string,
@@ -686,15 +695,31 @@ func (s *Store) RunsSince(
 	limit int,
 	offset int,
 ) ([]domain.TunnelRun, bool, error) {
+	return s.runsPage(ctx, profileID, since, limit, offset)
+}
+
+func (s *Store) runsPage(
+	ctx context.Context,
+	profileID string,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.TunnelRun, bool, error) {
 	limit, offset = normalizePage(limit, offset)
-	rows, err := s.db.QueryContext(ctx, `
+	query := `
 SELECT id, profile_id, provider_id, public_url, state, health_score, health_state,
        latency_ms, local_reachable, public_reachable, last_health_at, last_error,
        started_at, ended_at
 FROM tunnel_runs
-WHERE profile_id = ? AND started_at >= ?
-ORDER BY started_at DESC, id DESC
-LIMIT ? OFFSET ?`, profileID, timeText(since), limit+1, offset)
+WHERE profile_id = ?`
+	args := []any{profileID}
+	if !since.IsZero() {
+		query += ` AND started_at >= ?`
+		args = append(args, timeText(since))
+	}
+	query += ` ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit+1, offset)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, fmt.Errorf("querying recent runs: %w", err)
 	}
@@ -814,7 +839,7 @@ func (s *Store) decorateTunnelSince(ctx context.Context, profile *domain.TunnelP
 	}
 	profile.ProviderRuns = runs
 	profile.CurrentRun = chooseCurrentRun(profile.ProviderID, runs)
-	webhooks, err := s.Webhooks(ctx, profile.ID)
+	webhooks, err := s.WebhooksSince(ctx, profile.ID, since)
 	if err != nil {
 		return err
 	}
@@ -963,6 +988,15 @@ ORDER BY l.id DESC LIMIT ?`, profileID, limit)
 	return result, rows.Err()
 }
 
+func (s *Store) LogsPage(
+	ctx context.Context,
+	profileID string,
+	limit int,
+	offset int,
+) ([]domain.LogEntry, bool, error) {
+	return s.logsPage(ctx, profileID, time.Time{}, limit, offset)
+}
+
 func (s *Store) LogsSince(
 	ctx context.Context,
 	profileID string,
@@ -970,14 +1004,30 @@ func (s *Store) LogsSince(
 	limit int,
 	offset int,
 ) ([]domain.LogEntry, bool, error) {
+	return s.logsPage(ctx, profileID, since, limit, offset)
+}
+
+func (s *Store) logsPage(
+	ctx context.Context,
+	profileID string,
+	since time.Time,
+	limit int,
+	offset int,
+) ([]domain.LogEntry, bool, error) {
 	limit, offset = normalizePage(limit, offset)
-	rows, err := s.db.QueryContext(ctx, `
+	query := `
 SELECT l.id, l.run_id, l.provider_id, l.level, l.message, l.created_at
 FROM logs l
 JOIN tunnel_runs r ON r.id = l.run_id
-WHERE r.profile_id = ? AND l.created_at >= ?
-ORDER BY l.created_at DESC, l.id DESC
-LIMIT ? OFFSET ?`, profileID, timeText(since), limit+1, offset)
+WHERE r.profile_id = ?`
+	args := []any{profileID}
+	if !since.IsZero() {
+		query += ` AND l.created_at >= ?`
+		args = append(args, timeText(since))
+	}
+	query += ` ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit+1, offset)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, fmt.Errorf("querying recent logs: %w", err)
 	}

@@ -10,6 +10,15 @@ const props = withDefaults(
     min?: string | number;
     max?: string | number;
     step?: string | number;
+    inputMode?:
+      | "decimal"
+      | "email"
+      | "none"
+      | "numeric"
+      | "search"
+      | "tel"
+      | "text"
+      | "url";
     ariaLabel?: string;
     modelModifiers?: { number?: boolean };
   }>(),
@@ -42,6 +51,7 @@ function update(event: Event) {
     :min="min"
     :max="max"
     :step="step"
+    :inputmode="inputMode"
     :aria-label="ariaLabel"
     @input="update"
   />

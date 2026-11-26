@@ -269,8 +269,10 @@ func (p MCPPermission) Valid() bool {
 type MCPSettings struct {
 	Enabled            bool          `json:"enabled"`
 	Permission         MCPPermission `json:"permission"`
+	TokenMasked        string        `json:"tokenMasked"`
 	State              string        `json:"state"`
 	LastError          string        `json:"lastError,omitempty"`
+	LastRotated        *time.Time    `json:"lastRotatedAt,omitempty"`
 	RiskAcknowledgedAt *time.Time    `json:"riskAcknowledgedAt,omitempty"`
 }
 

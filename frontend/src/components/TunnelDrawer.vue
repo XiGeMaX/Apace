@@ -25,6 +25,12 @@ import {
   pendingFilesFromFileList,
   type PendingStaticFile,
 } from "../lib/static-files";
+import {
+  hostTargetFromAddress,
+  hostTunnelName,
+  localUrlForHost,
+  parsePortList,
+} from "../lib/tunnel-host";
 import { defaultTunnelInput, tunnelInputFromProfile } from "../lib/tunnel-form";
 import type {
   CreateTunnelInput,
@@ -91,7 +97,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  save: [input: CreateTunnelInput];
+  save: [inputs: CreateTunnelInput[]];
   delete: [id: string];
   copy: [value: string, label?: string];
 }>();
@@ -106,11 +112,21 @@ const stagedFiles = ref<PendingStaticFile[]>([]);
 const uploadedSite = ref<StaticSite>();
 const staticError = ref("");
 const dragActive = ref(false);
+const sourceMode = ref<"HOST" | "LOCAL" | "STATIC">("LOCAL");
+const hostAddress = ref("");
+const hostPorts = ref<number[]>([]);
+const hostPortDraft = ref("");
+const hostError = ref("");
 let dragDepth = 0;
 let previousFocus: HTMLElement | null = null;
 
 const editing = computed(() => Boolean(props.tunnel));
 const title = computed(() => (editing.value ? "编辑隧道" : "新建隧道"));
+const description = computed(() =>
+  sourceMode.value === "HOST"
+    ? "一个主机地址下可创建多个端口入口，之后仍可在主面板继续增删。"
+    : "本地目标与健康规则会随配置保存。",
+);
 const availableProviderIDs = computed(() => providerIDsFromProviders(props.providers));
 const selectedProviderIDs = computed(() =>
   [...new Set(form.providerIds ?? [])].sort(
@@ -135,18 +151,27 @@ const providerOptions = computed(() =>
     };
   }),
 );
-const sourceItems = [
-  { value: "LOCAL", label: "本地地址" },
-  { value: "STATIC", label: "静态站点" },
-];
-const sourceMode = computed({
-  get: () => form.sourceType,
-  set: (value: string) => {
-    if (value === "LOCAL" || value === "STATIC") {
-      form.sourceType = value;
-      staticError.value = "";
-    }
-  },
+const sourceItems = computed(() =>
+  editing.value
+    ? [
+        { value: "LOCAL", label: "本地地址" },
+        { value: "STATIC", label: "静态站点" },
+      ]
+    : [
+        { value: "LOCAL", label: "本地地址" },
+        { value: "HOST", label: "主机端口" },
+        { value: "STATIC", label: "静态站点" },
+      ],
+);
+const hostTarget = computed(() => hostTargetFromAddress(hostAddress.value));
+const stagedHostPorts = computed(() => parsePortList(hostPortDraft.value).ports);
+const previewHostPorts = computed(() => {
+  const ports = [
+    ...(hostTarget.value?.port ? [hostTarget.value.port] : []),
+    ...hostPorts.value,
+    ...stagedHostPorts.value,
+  ];
+  return [...new Set(ports)];
 });
 const existingSite = computed(() => {
   const site = props.tunnel?.staticSite;
@@ -162,6 +187,7 @@ const stagedTotalSize = computed(() =>
   stagedFiles.value.reduce((total, file) => total + file.size, 0),
 );
 const sourceReady = computed(() => {
+  if (sourceMode.value === "HOST") return Boolean(hostTarget.value);
   if (sourceMode.value === "LOCAL") return Boolean(form.localUrl.trim());
   if (stagedFiles.value.length) return false;
   return Boolean(form.staticSiteId && activeSite.value);
@@ -172,8 +198,19 @@ const canSave = computed(
     selectedProviderIDs.value.length > 0 &&
     sourceReady.value,
 );
+const saveLabel = computed(() => {
+  if (props.saving) return "保存中…";
+  if (props.uploading) return "等待上传完成";
+  if (sourceMode.value !== "HOST") return "保存隧道";
+  const count = previewHostPorts.value.length || 1;
+  return count > 1 ? `创建 ${count} 条隧道` : "创建隧道";
+});
 const routeTargetLabel = computed(() =>
-  sourceMode.value === "STATIC" ? "同一静态站点" : "同一地址",
+  sourceMode.value === "STATIC"
+    ? "同一静态站点"
+    : sourceMode.value === "HOST"
+      ? "每个端口"
+      : "同一地址",
 );
 
 watch(
@@ -186,11 +223,20 @@ watch(
     staticError.value = "";
     dragActive.value = false;
     dragDepth = 0;
+    hostPortDraft.value = "";
+    hostError.value = "";
     if (props.tunnel) {
       Object.assign(form, tunnelInputFromProfile(props.tunnel));
+      sourceMode.value = form.sourceType === "STATIC" ? "STATIC" : "LOCAL";
+      hostAddress.value = "";
+      hostPorts.value = [];
     } else {
       const input = defaultTunnelInput(props.defaultLocalUrl, props.providers);
       Object.assign(form, { ...input, providerIds: [] });
+      sourceMode.value = "LOCAL";
+      const target = hostTargetFromAddress(props.defaultLocalUrl);
+      hostAddress.value = target?.baseUrl ?? props.defaultLocalUrl;
+      hostPorts.value = [];
     }
     pendingProviderId.value = unselectedProviderIDs.value[0] ?? "";
     await nextTick();
@@ -198,6 +244,12 @@ watch(
   },
   { immediate: true },
 );
+
+watch(sourceMode, (mode) => {
+  form.sourceType = mode === "STATIC" ? "STATIC" : "LOCAL";
+  staticError.value = "";
+  hostError.value = "";
+});
 
 watch(
   () => unselectedProviderIDs.value,
@@ -221,15 +273,62 @@ function close() {
 function submit() {
   const providerIds = selectedProviderIDs.value;
   if (!providerIds.length || !canSave.value || props.uploading) return;
-  emit("save", {
+  const baseInput: CreateTunnelInput = {
     ...form,
     name: form.name.trim(),
     sourceType: form.sourceType,
     localUrl: sourceMode.value === "LOCAL" ? form.localUrl.trim() : form.localUrl,
     staticSiteId: sourceMode.value === "STATIC" ? form.staticSiteId : undefined,
-    providerId: providerIds[0],
+    providerId: providerIds[0]!,
     providerIds,
-  });
+  };
+
+  if (sourceMode.value === "HOST") {
+    const target = hostTarget.value;
+    const parsed = parsePortList(hostPortDraft.value);
+    if (!target) {
+      hostError.value = "请输入有效的主机地址，例如 localhost 或 https://192.168.1.20";
+      return;
+    }
+    if (parsed.invalid.length) {
+      hostError.value = `无法识别端口：${parsed.invalid.join("、")}`;
+      return;
+    }
+    const ports = previewHostPorts.value;
+    const inputs = (ports.length ? ports : [undefined]).map(
+      (port): CreateTunnelInput => ({
+        ...baseInput,
+        name: ports.length > 1 ? hostTunnelName(baseInput.name, port) : baseInput.name,
+        sourceType: "LOCAL",
+        localUrl: localUrlForHost(target, port),
+        staticSiteId: undefined,
+      }),
+    );
+    emit("save", inputs);
+    return;
+  }
+
+  emit("save", [baseInput]);
+}
+
+function addHostPorts() {
+  const parsed = parsePortList(hostPortDraft.value);
+  if (parsed.invalid.length) {
+    hostError.value = `无法识别端口：${parsed.invalid.join("、")}`;
+    return;
+  }
+  if (!parsed.ports.length) {
+    hostError.value = "输入端口后再添加，例如 3000 或 3000, 5173";
+    return;
+  }
+  hostPorts.value = [...new Set([...hostPorts.value, ...parsed.ports])];
+  hostPortDraft.value = "";
+  hostError.value = "";
+}
+
+function removeHostPort(port: number) {
+  hostPorts.value = hostPorts.value.filter((item) => item !== port);
+  hostError.value = "";
 }
 
 function addProvider() {
@@ -373,7 +472,7 @@ function hasDraggedFiles(event: DragEvent) {
           <header class="drawer__header">
             <div>
               <h2>{{ title }}</h2>
-              <p>本地目标与健康规则会随配置保存。</p>
+              <p>{{ description }}</p>
             </div>
             <UiIconButton label="关闭" @click="close">
               <X :size="18" />
@@ -381,26 +480,132 @@ function hasDraggedFiles(event: DragEvent) {
           </header>
 
           <form class="drawer__body" @submit.prevent="submit">
-            <UiField label="名称">
+            <UiField
+              label="名称"
+              :hint="
+                sourceMode === 'HOST'
+                  ? '同一主机创建多个端口时，名称会自动追加端口号。'
+                  : undefined
+              "
+            >
               <UiInput v-model="form.name" required placeholder="例如：设计预览" maxlength="80" />
             </UiField>
 
             <UiField
-              label="穿透来源"
+              label="创建方式"
               :hint="
                 sourceMode === 'STATIC'
                   ? '上传 HTML 文件或整个站点文件夹，由 Apace 启动本地 Web 服务。'
-                  : '下次打开会恢复最近使用的地址。'
+                  : sourceMode === 'HOST'
+                    ? '输入服务所在主机，可一次添加多个端口。'
+                    : '下次打开会恢复最近使用的地址。'
               "
             >
-              <UiSegmented v-model="sourceMode" :items="sourceItems" label="选择穿透来源" />
+              <UiSegmented
+                v-model="sourceMode"
+                :items="sourceItems"
+                label="选择隧道创建方式"
+                :class="{ 'tunnel-source-switch--three': sourceItems.length === 3 }"
+              />
             </UiField>
 
-            <UiField v-if="sourceMode === 'LOCAL'" label="本地穿透地址">
+            <section
+              v-if="sourceMode === 'HOST'"
+              class="host-source"
+              aria-labelledby="host-source-label"
+            >
+              <div class="host-source__heading">
+                <div>
+                  <h3 id="host-source-label">服务主机</h3>
+                  <p>未填写协议时使用 HTTP。创建后可在主面板继续快速增删端口。</p>
+                </div>
+                <span class="host-source__count">
+                  {{ previewHostPorts.length || 1 }} 个入口
+                </span>
+              </div>
+
+              <UiField label="主机地址">
+                <UiInput
+                  v-model="hostAddress"
+                  required
+                  :spellcheck="false"
+                  placeholder="localhost、127.0.0.1 或 https://192.168.1.20"
+                  @blur="
+                    hostAddress.trim() && !hostTarget
+                      ? (hostError = '请输入有效的主机地址，不要包含查询参数或登录信息')
+                      : undefined
+                  "
+                />
+              </UiField>
+
+              <div class="host-port-builder">
+                <div class="host-port-builder__heading">
+                  <span>
+                    <strong>端口</strong>
+                    <small>可留空使用主机默认端口；支持逗号或空格分隔多个端口。</small>
+                  </span>
+                  <b>{{ hostPorts.length }} 个已添加</b>
+                </div>
+                <div class="host-port-builder__input">
+                  <span aria-hidden="true">:</span>
+                  <UiInput
+                    v-model="hostPortDraft"
+                    input-mode="numeric"
+                    placeholder="3000, 5173, 8080"
+                    aria-label="输入要创建隧道的端口"
+                    @keydown.enter.prevent="addHostPorts"
+                  />
+                  <UiButton variant="secondary" @click="addHostPorts">
+                    <Plus :size="15" aria-hidden="true" />
+                    添加
+                  </UiButton>
+                </div>
+
+                <div v-if="hostPorts.length" class="host-port-chips" aria-label="待创建端口">
+                  <span v-for="port in hostPorts" :key="port" class="host-port-chip">
+                    <span>{{ port }}</span>
+                    <button
+                      type="button"
+                      :aria-label="`移除端口 ${port}`"
+                      @click="removeHostPort(port)"
+                    >
+                      <X :size="13" />
+                    </button>
+                  </span>
+                </div>
+
+                <p v-if="hostError" class="host-source__error" role="alert">
+                  {{ hostError }}
+                </p>
+              </div>
+
+              <div v-if="hostTarget" class="host-source__preview">
+                <span>
+                  <small>分组主机</small>
+                  <strong class="machine-value">{{ hostTarget.key }}</strong>
+                </span>
+                <span>
+                  <small>创建结果</small>
+                  <strong>
+                    {{
+                      previewHostPorts.length
+                        ? previewHostPorts.map((port) => `:${port}`).join("、")
+                        : "默认端口"
+                    }}
+                  </strong>
+                </span>
+              </div>
+            </section>
+
+            <UiField v-else-if="sourceMode === 'LOCAL'" label="本地穿透地址">
               <UiInput v-model="form.localUrl" required type="url" :spellcheck="false" />
             </UiField>
 
-            <section v-else class="static-source" aria-labelledby="static-source-label">
+            <section
+              v-else-if="sourceMode === 'STATIC'"
+              class="static-source"
+              aria-labelledby="static-source-label"
+            >
               <div class="static-source__heading">
                 <div>
                   <h3 id="static-source-label">静态站点文件</h3>
@@ -715,7 +920,7 @@ function hasDraggedFiles(event: DragEvent) {
                 :disabled="saving || uploading || !canSave"
                 @click="submit"
               >
-                {{ saving ? "保存中…" : uploading ? "等待上传完成" : "保存隧道" }}
+                {{ saveLabel }}
               </UiButton>
             </div>
           </footer>

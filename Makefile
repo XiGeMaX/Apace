@@ -8,7 +8,7 @@ ifeq ($(OS),Windows_NT)
 BIN_EXT := .exe
 endif
 
-.PHONY: install dev frontend test test-race vet build-headless build-desktop openapi verify
+.PHONY: install dev frontend test test-race vet build-desktop openapi verify
 
 install:
 	$(PNPM) --dir $(FRONTEND_DIR) install
@@ -28,10 +28,6 @@ test-race: frontend
 
 vet: frontend
 	$(GO) vet ./...
-
-build-headless:
-	mkdir -p bin
-	$(GO) build -trimpath -o bin/apace-headless$(BIN_EXT) ./cmd/apace-headless
 
 build-desktop: frontend
 	mkdir -p bin

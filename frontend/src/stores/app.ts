@@ -252,7 +252,9 @@ const demoApi: APISettings = {
 const demoMCP: MCPSettings = {
   enabled: false,
   permission: "BASIC",
+  tokenMasked: "apc_••••••••••••7c31",
   state: "DISABLED",
+  lastRotatedAt: new Date(now - 86_400_000).toISOString(),
 };
 
 const demoWebhookSettings: WebhookSettings = {
@@ -405,6 +407,7 @@ export const useAppStore = defineStore("app", () => {
   const busy = ref<Record<string, boolean>>({});
   const toasts = ref<ToastMessage[]>([]);
   const apiToken = ref("");
+  const mcpToken = ref("");
   const staticUploadProgress = ref(0);
   const demoStaticSites = new Map<string, StaticSite>();
   const demoWebhookStore = ref<Record<string, Webhook[]>>({});
@@ -515,16 +518,22 @@ export const useAppStore = defineStore("app", () => {
     });
   }
 
-  async function refresh(showLoading = true) {
+  async function reloadSnapshot(showLoading = true) {
     if (demoMode.value) return;
     if (showLoading) loading.value = true;
     try {
       applySnapshot(await backend.snapshot());
       lastLocalURL.value = await backend.lastLocalURL();
-    } catch (error) {
-      notify("error", "刷新失败", errorMessage(error));
     } finally {
       loading.value = false;
+    }
+  }
+
+  async function refresh(showLoading = true) {
+    try {
+      await reloadSnapshot(showLoading);
+    } catch (error) {
+      notify("error", "刷新失败", errorMessage(error));
     }
   }
 
@@ -632,6 +641,71 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
+  async function createTunnels(inputs: CreateTunnelInput[]) {
+    if (!inputs.length) return;
+    markBusy("create", true);
+    let created = 0;
+    try {
+      if (demoMode.value) {
+        const timestamp = new Date().toISOString();
+        const createdTunnels = inputs.map((input): TunnelProfile => {
+          const providerIds = input.providerIds?.length ? input.providerIds : [input.providerId];
+          return {
+            ...input,
+            staticSite: input.staticSiteId ? demoStaticSites.get(input.staticSiteId) : undefined,
+            providerId: providerIds[0],
+            providerIds,
+            id: crypto.randomUUID(),
+            isEnabled: true,
+            version: 1,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          };
+        });
+        tunnels.value = [...createdTunnels, ...tunnels.value];
+        selectedTunnelId.value = createdTunnels[0]?.id ?? selectedTunnelId.value;
+        created = createdTunnels.length;
+      } else {
+        let refreshError: unknown;
+        for (const input of inputs) {
+          await backend.createTunnel(input);
+          created += 1;
+        }
+        try {
+          await reloadSnapshot(false);
+        } catch (error) {
+          refreshError = error;
+        }
+        if (refreshError) {
+          notify("error", "隧道已创建，但列表刷新失败", errorMessage(refreshError));
+        }
+      }
+      const localInput = inputs.find((input) => input.sourceType === "LOCAL");
+      if (localInput) lastLocalURL.value = localInput.localUrl;
+      notify(
+        "success",
+        inputs.length > 1 ? `已创建 ${inputs.length} 条端口隧道` : "隧道已保存",
+        inputs.length > 1
+          ? `${localInput?.localUrl ?? ""} 等 ${inputs.length} 个入口`
+          : inputs[0]?.sourceType === "STATIC"
+            ? "静态站点已挂载到所选服务商路由"
+            : inputs[0]?.localUrl,
+      );
+    } catch (error) {
+      if (!demoMode.value && created > 0 && created < inputs.length) {
+        await reloadSnapshot(false).catch(() => undefined);
+      }
+      notify(
+        "error",
+        inputs.length > 1 ? "批量创建隧道失败" : "保存隧道失败",
+        created > 0 ? `已创建 ${created} 条，剩余配置未保存：${errorMessage(error)}` : errorMessage(error),
+      );
+      throw error;
+    } finally {
+      markBusy("create", false);
+    }
+  }
+
   async function updateTunnel(id: string, input: Omit<UpdateTunnelInput, "version">) {
     const tunnel = tunnels.value.find((item) => item.id === id);
     if (!tunnel) return;
@@ -679,6 +753,7 @@ export const useAppStore = defineStore("app", () => {
       notify("info", "隧道已删除");
     } catch (error) {
       notify("error", "删除失败", errorMessage(error));
+      throw error;
     } finally {
       markBusy(id, false);
     }
@@ -938,6 +1013,9 @@ export const useAppStore = defineStore("app", () => {
       }
       notify("success", enabled ? "REST API 已启用" : "REST API 已停用", `http://${listen}/api/v1`);
     } catch (error) {
+      if (!demoMode.value) {
+        api.value = await backend.getAPISettings().catch(() => api.value);
+      }
       notify("error", "更新 API 设置失败", errorMessage(error));
       throw error;
     } finally {
@@ -986,6 +1064,9 @@ export const useAppStore = defineStore("app", () => {
         `权限：${permission === "BASIC" ? "基础" : permission === "ADVANCED" ? "进阶" : "完全"}`,
       );
     } catch (error) {
+      if (!demoMode.value) {
+        mcp.value = await backend.getMCPSettings().catch(() => mcp.value);
+      }
       notify("error", "更新 MCP 设置失败", errorMessage(error));
       throw error;
     } finally {
@@ -1279,6 +1360,31 @@ export const useAppStore = defineStore("app", () => {
     return apiToken.value;
   }
 
+  async function rotateMCPToken() {
+    markBusy("mcp-token", true);
+    try {
+      if (demoMode.value) {
+        mcp.value.tokenMasked = "apc_••••••••••••2b78";
+        mcp.value.lastRotatedAt = new Date().toISOString();
+        mcpToken.value = "apc_demo_mcp_token_2b78";
+      } else {
+        mcp.value = await backend.rotateMCPToken();
+        mcpToken.value = await backend.revealMCPToken();
+      }
+      notify("success", "MCP Token 已轮换", "旧 MCP Token 已立即失效，REST Token 不受影响");
+    } catch (error) {
+      notify("error", "轮换 MCP Token 失败", errorMessage(error));
+    } finally {
+      markBusy("mcp-token", false);
+    }
+  }
+
+  async function revealMCPToken() {
+    if (mcpToken.value) return mcpToken.value;
+    mcpToken.value = demoMode.value ? "apc_demo_mcp_token_7c31" : await backend.revealMCPToken();
+    return mcpToken.value;
+  }
+
   async function openExternal(url: string) {
     if (demoMode.value) {
       window.open(url, "_blank", "noopener,noreferrer");
@@ -1357,6 +1463,7 @@ export const useAppStore = defineStore("app", () => {
     busy,
     toasts,
     apiToken,
+    mcpToken,
     staticUploadProgress,
     selectedTunnelId,
     selectedTunnel,
@@ -1373,6 +1480,7 @@ export const useAppStore = defineStore("app", () => {
     uploadStaticSite,
     deleteStaticSite,
     createTunnel,
+    createTunnels,
     updateTunnel,
     deleteTunnel,
     startTunnel,
@@ -1400,6 +1508,8 @@ export const useAppStore = defineStore("app", () => {
     backupData,
     rotateToken,
     revealToken,
+    rotateMCPToken,
+    revealMCPToken,
     openExternal,
     copyText,
     notify,

@@ -83,14 +83,19 @@ function openEdit(tunnel: TunnelProfile) {
   drawerOpen.value = true;
 }
 
-async function saveTunnel(input: CreateTunnelInput) {
+async function saveTunnel(inputs: CreateTunnelInput[]) {
+  const primary = inputs[0];
+  if (!primary) return;
   try {
     if (editingTunnel.value) {
-      await store.updateTunnel(editingTunnel.value.id, input);
+      await store.updateTunnel(editingTunnel.value.id, primary);
     } else {
-      await store.createTunnel(input);
+      await store.createTunnels(inputs);
     }
-    if (pendingStaticSiteId.value === input.staticSiteId && input.sourceType === "STATIC") {
+    if (
+      pendingStaticSiteId.value === primary.staticSiteId &&
+      primary.sourceType === "STATIC"
+    ) {
       pendingStaticSiteId.value = "";
     } else {
       discardPendingStaticSite();
@@ -105,10 +110,14 @@ async function saveTunnel(input: CreateTunnelInput) {
 async function deleteTunnel(id: string) {
   const tunnel = store.tunnels.find((item) => item.id === id);
   if (!tunnel || !window.confirm(`删除“${tunnel.name}”？该操作不可撤销。`)) return;
-  await store.deleteTunnel(id);
-  discardPendingStaticSite();
-  drawerOpen.value = false;
-  editingTunnel.value = undefined;
+  try {
+    await store.deleteTunnel(id);
+    discardPendingStaticSite();
+    drawerOpen.value = false;
+    editingTunnel.value = undefined;
+  } catch {
+    // Keep the drawer open so the user can retry or correct the active tunnel.
+  }
 }
 
 async function uploadStaticFiles(files: PendingStaticFile[]): Promise<StaticSite> {
@@ -168,6 +177,15 @@ async function copyAPIToken() {
     store.notify("error", "无法读取 Token", error instanceof Error ? error.message : String(error));
   }
 }
+
+async function copyMCPToken() {
+  try {
+    const value = await store.revealMCPToken();
+    await store.copyText(value, "MCP Token 已复制");
+  } catch (error) {
+    store.notify("error", "无法读取 MCP Token", error instanceof Error ? error.message : String(error));
+  }
+}
 </script>
 
 <template>
@@ -201,6 +219,7 @@ async function copyAPIToken() {
               :active-count="store.activeCount"
               :route-online-count="store.routeOnlineCount"
               :attention-count="store.attentionCount"
+              :create-tunnels="store.createTunnels"
               @create="openCreate"
               @edit="openEdit"
               @qr="showQR"
@@ -211,6 +230,7 @@ async function copyAPIToken() {
               @toggle-enabled="(id, enabled) => store.setTunnelEnabled(id, enabled)"
               @refresh="(id) => store.refreshTunnel(id)"
               @health="(id, runId) => store.checkHealth(id, runId)"
+              @remove="deleteTunnel"
             />
 
             <ProvidersView
@@ -242,9 +262,11 @@ async function copyAPIToken() {
               :webhook-events="store.webhookEvents"
               :variables="store.variables"
               :token="store.apiToken"
+              :mcp-token="store.mcpToken"
               :demo-mode="store.demoMode"
               :api-busy="Boolean(store.busy.api)"
               :token-busy="Boolean(store.busy.token)"
+              :mcp-token-busy="Boolean(store.busy['mcp-token'])"
               :mcp-busy="Boolean(store.busy.mcp)"
               :webhook-busy="Boolean(store.busy.webhooks)"
               :backup-busy="Boolean(store.busy.backup)"
@@ -254,7 +276,10 @@ async function copyAPIToken() {
               @update-webhooks="store.updateWebhookSettings"
               @rotate="store.rotateToken"
               @reveal="store.revealToken"
+              @rotate-mcp="store.rotateMCPToken"
+              @reveal-mcp="store.revealMCPToken"
               @copy-token="copyAPIToken"
+              @copy-mcp-token="copyMCPToken"
               @copy="(value, label) => store.copyText(value, label)"
               @open="(url) => store.openExternal(url)"
               @backup="store.backupData"

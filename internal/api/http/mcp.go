@@ -52,8 +52,7 @@ type idInput struct {
 }
 
 type startTunnelToolInput struct {
-	TunnelID      string `json:"tunnelId"`
-	ReplaceActive bool   `json:"replaceActive,omitempty"`
+	TunnelID string `json:"tunnelId"`
 }
 
 type setTunnelEnabledToolInput struct {
@@ -92,6 +91,47 @@ type staticSiteFileInput struct {
 
 type createStaticSiteToolInput struct {
 	Files []staticSiteFileInput `json:"files"`
+}
+
+type webhookInput struct {
+	TunnelID  string `json:"tunnelId"`
+	WebhookID string `json:"webhookId"`
+}
+
+type createWebhookToolInput struct {
+	TunnelID string                    `json:"tunnelId"`
+	Input    domain.CreateWebhookInput `json:"input"`
+}
+
+type updateWebhookToolInput struct {
+	TunnelID  string                    `json:"tunnelId"`
+	WebhookID string                    `json:"webhookId"`
+	Input     domain.UpdateWebhookInput `json:"input"`
+}
+
+type replayWebhookDeliveryToolInput struct {
+	TunnelID   string `json:"tunnelId"`
+	WebhookID  string `json:"webhookId"`
+	DeliveryID string `json:"deliveryId"`
+}
+
+type listWebhookDeliveriesToolInput struct {
+	TunnelID  string `json:"tunnelId"`
+	WebhookID string `json:"webhookId"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"maximum items returned"`
+	Offset    int    `json:"offset,omitempty" jsonschema:"number of items to skip"`
+}
+
+type webhookDeliveryInput struct {
+	TunnelID   string `json:"tunnelId"`
+	WebhookID  string `json:"webhookId"`
+	DeliveryID string `json:"deliveryId"`
+}
+
+type sendWebhookTestToolInput struct {
+	TunnelID  string `json:"tunnelId"`
+	WebhookID string `json:"webhookId"`
+	EventType string `json:"eventType,omitempty"`
 }
 
 type hostKeyOutput struct {
@@ -144,15 +184,15 @@ func newApaceMCPServer(
 }
 
 func instructionsForPermission(permission domain.MCPPermission) string {
-	base := "Apace manages local temporary tunnels, providers, runs, logs, and static sites. " +
+	base := "Apace manages local temporary tunnels, providers, runs, logs, webhooks, and static sites. " +
 		"Use list tools before mutation tools and include IDs returned by Apace."
 	switch permission {
 	case domain.MCPPermissionBasic:
-		return base + " This session is read-only and may return only data updated or created in the last 30 days."
+		return base + " This session is read-only. Tunnel, run, log, and webhook history is limited to the last 30 days; provider configuration is current state."
 	case domain.MCPPermissionAdvanced:
-		return base + " This session may read the last 30 days and create or start tunnel activity, but cannot edit or delete existing configuration."
+		return base + " This session may read the last 30 days of tunnel, run, log, and webhook history, create or start tunnel activity, and inspect current provider configuration. It cannot edit or delete existing configuration."
 	default:
-		return base + " This session has full access to all data and management operations. Destructive tools must be used deliberately."
+		return base + " This session has full access to all resource data and resource-management tool operations. It cannot change API or MCP enablement, MCP permissions, or rotate REST or MCP tokens; those controls remain desktop-only. Destructive tools must be used deliberately."
 	}
 }
 
@@ -254,7 +294,7 @@ func registerReadTools(server *mcp.Server, binding *mcpBinding) {
 	mcp.AddTool(server, readTool(
 		"apace_list_providers",
 		"List providers",
-		"List configured tunnel providers and their current core status.",
+		"List the current configured tunnel providers and their core status. Provider entries are current configuration, not historical records.",
 	), func(ctx context.Context, _ *mcp.CallToolRequest, input listInput) (*mcp.CallToolResult, toolPage[domain.Provider], error) {
 		if _, err := binding.authorize(ctx, domain.MCPPermissionBasic); err != nil {
 			return nil, toolPage[domain.Provider]{}, err
@@ -271,13 +311,59 @@ func registerReadTools(server *mcp.Server, binding *mcpBinding) {
 	mcp.AddTool(server, readTool(
 		"apace_get_provider",
 		"Get provider",
-		"Get the current configuration and health summary for one provider.",
+		"Get the current configuration and health summary for one provider. Provider entries are current configuration, not historical records.",
 	), func(ctx context.Context, _ *mcp.CallToolRequest, input providerIDInput) (*mcp.CallToolResult, domain.Provider, error) {
 		if _, err := binding.authorize(ctx, domain.MCPPermissionBasic); err != nil {
 			return nil, domain.Provider{}, err
 		}
 		provider, err := binding.service.GetProvider(ctx, input.ProviderID)
 		return nil, provider, err
+	})
+
+	mcp.AddTool(server, readTool(
+		"apace_list_webhooks",
+		"List webhooks",
+		"List webhook subscriptions for one tunnel. Basic and advanced access return only subscriptions created or updated in the last 30 days.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input listTunnelDataInput) (*mcp.CallToolResult, toolPage[domain.Webhook], error) {
+		settings, err := binding.authorize(ctx, domain.MCPPermissionBasic)
+		if err != nil {
+			return nil, toolPage[domain.Webhook]{}, err
+		}
+		limit, offset := normalizeToolPage(input.Limit, input.Offset)
+		if settings.Permission != domain.MCPPermissionFull {
+			cutoff := recentCutoff()
+			webhooks, listErr := binding.service.ListWebhooksSince(ctx, input.TunnelID, cutoff)
+			if listErr != nil {
+				return nil, toolPage[domain.Webhook]{}, listErr
+			}
+			page, info := paginate(webhooks, limit, offset, &cutoff)
+			return nil, toolPage[domain.Webhook]{Items: page, Pagination: info}, nil
+		}
+		webhooks, err := binding.service.ListWebhooks(ctx, input.TunnelID)
+		if err != nil {
+			return nil, toolPage[domain.Webhook]{}, err
+		}
+		page, info := paginate(webhooks, limit, offset, nil)
+		return nil, toolPage[domain.Webhook]{Items: page, Pagination: info}, nil
+	})
+
+	mcp.AddTool(server, readTool(
+		"apace_get_webhook",
+		"Get webhook",
+		"Get one webhook subscription. Basic and advanced access hide subscriptions last updated more than 30 days ago.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input webhookInput) (*mcp.CallToolResult, domain.Webhook, error) {
+		settings, err := binding.authorize(ctx, domain.MCPPermissionBasic)
+		if err != nil {
+			return nil, domain.Webhook{}, err
+		}
+		webhook, err := binding.service.GetWebhook(ctx, input.TunnelID, input.WebhookID)
+		if err != nil {
+			return nil, domain.Webhook{}, err
+		}
+		if settings.Permission != domain.MCPPermissionFull && webhook.UpdatedAt.Before(recentCutoff()) {
+			return nil, domain.Webhook{}, fmt.Errorf("%w: webhook is outside the 30-day access window", domain.ErrNotFound)
+		}
+		return nil, webhook, nil
 	})
 }
 
@@ -297,13 +383,13 @@ func registerAdvancedTools(server *mcp.Server, binding *mcpBinding) {
 	mcp.AddTool(server, additiveTool(
 		"apace_start_tunnel",
 		"Start tunnel",
-		"Start a tunnel and create provider run records. Set replaceActive when new public links should replace current runs.",
+		"Start a tunnel and create provider run records without stopping or replacing active runs.",
 	), func(ctx context.Context, _ *mcp.CallToolRequest, input startTunnelToolInput) (*mcp.CallToolResult, domain.TunnelRun, error) {
 		if _, err := binding.authorize(ctx, domain.MCPPermissionAdvanced); err != nil {
 			return nil, domain.TunnelRun{}, err
 		}
 		run, err := binding.service.StartTunnel(ctx, input.TunnelID, domain.StartTunnelInput{
-			ReplaceActive: input.ReplaceActive,
+			ReplaceActive: false,
 		})
 		return nil, run, err
 	})
@@ -558,6 +644,164 @@ func registerFullTools(server *mcp.Server, binding *mcpBinding) {
 		}
 		backup, err := binding.service.BackupData(ctx)
 		return nil, backup, err
+	})
+
+	mcp.AddTool(server, additiveTool(
+		"apace_create_webhook",
+		"Create webhook",
+		"Create a webhook subscription for a tunnel. The signing secret is returned only in this response.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input createWebhookToolInput) (*mcp.CallToolResult, domain.Webhook, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.Webhook{}, err
+		}
+		webhook, err := binding.service.CreateWebhook(ctx, input.TunnelID, input.Input)
+		return nil, webhook, err
+	})
+
+	mcp.AddTool(server, destructiveTool(
+		"apace_update_webhook",
+		"Update webhook",
+		"Patch a webhook subscription. The input version guards against overwriting concurrent changes.",
+		true,
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input updateWebhookToolInput) (*mcp.CallToolResult, domain.Webhook, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.Webhook{}, err
+		}
+		webhook, err := binding.service.UpdateWebhook(ctx, input.TunnelID, input.WebhookID, input.Input)
+		return nil, webhook, err
+	})
+
+	mcp.AddTool(server, destructiveTool(
+		"apace_delete_webhook",
+		"Delete webhook",
+		"Delete a webhook subscription and its delivery history.",
+		false,
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input webhookInput) (*mcp.CallToolResult, struct{}, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, struct{}{}, err
+		}
+		return nil, struct{}{}, binding.service.DeleteWebhook(ctx, input.TunnelID, input.WebhookID)
+	})
+
+	mcp.AddTool(server, additiveTool(
+		"apace_send_webhook_test",
+		"Send webhook test",
+		"Queue one test delivery for a webhook subscription.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input sendWebhookTestToolInput) (*mcp.CallToolResult, domain.WebhookDelivery, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.WebhookDelivery{}, err
+		}
+		delivery, err := binding.service.SendWebhookTest(
+			ctx,
+			input.TunnelID,
+			input.WebhookID,
+			input.EventType,
+		)
+		return nil, delivery, err
+	})
+
+	mcp.AddTool(server, additiveTool(
+		"apace_replay_webhook_delivery",
+		"Replay webhook delivery",
+		"Re-evaluate the active webhook subscription and queue a new delivery with a new event ID.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input replayWebhookDeliveryToolInput) (*mcp.CallToolResult, domain.WebhookDelivery, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.WebhookDelivery{}, err
+		}
+		delivery, err := binding.service.ReplayWebhookDelivery(
+			ctx,
+			input.TunnelID,
+			input.WebhookID,
+			input.DeliveryID,
+		)
+		return nil, delivery, err
+	})
+
+	mcp.AddTool(server, readTool(
+		"apace_list_webhook_deliveries",
+		"List webhook deliveries",
+		"List delivery attempts for one webhook subscription with offset pagination.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input listWebhookDeliveriesToolInput) (*mcp.CallToolResult, toolPage[domain.WebhookDelivery], error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, toolPage[domain.WebhookDelivery]{}, err
+		}
+		limit, offset := normalizeToolPage(input.Limit, input.Offset)
+		deliveries, hasMore, err := binding.service.ListWebhookDeliveriesPage(
+			ctx,
+			input.TunnelID,
+			input.WebhookID,
+			limit,
+			offset,
+		)
+		return nil, newToolPage(deliveries, limit, offset, hasMore, nil), err
+	})
+
+	mcp.AddTool(server, readTool(
+		"apace_get_webhook_delivery",
+		"Get webhook delivery",
+		"Get one webhook delivery attempt by ID.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input webhookDeliveryInput) (*mcp.CallToolResult, domain.WebhookDelivery, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.WebhookDelivery{}, err
+		}
+		delivery, err := binding.service.GetWebhookDelivery(
+			ctx,
+			input.TunnelID,
+			input.WebhookID,
+			input.DeliveryID,
+		)
+		return nil, delivery, err
+	})
+
+	mcp.AddTool(server, readTool(
+		"apace_get_webhook_settings",
+		"Get webhook settings",
+		"Read global webhook delivery settings including timeout, retry budget, failure threshold, concurrency, and User-Agent.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, domain.WebhookSettings, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.WebhookSettings{}, err
+		}
+		settings, err := binding.service.GetWebhookSettings(ctx)
+		return nil, settings, err
+	})
+
+	mcp.AddTool(server, destructiveTool(
+		"apace_update_webhook_settings",
+		"Update webhook settings",
+		"Patch global webhook delivery settings. Omitted fields remain unchanged.",
+		true,
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input domain.UpdateWebhookSettingsInput) (*mcp.CallToolResult, domain.WebhookSettings, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.WebhookSettings{}, err
+		}
+		settings, err := binding.service.PatchWebhookSettings(ctx, input)
+		return nil, settings, err
+	})
+
+	mcp.AddTool(server, readTool(
+		"apace_list_variables",
+		"List runtime variables",
+		"List the registered runtime variables available to webhook templates.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input listInput) (*mcp.CallToolResult, toolPage[domain.VariableCatalogEntry], error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, toolPage[domain.VariableCatalogEntry]{}, err
+		}
+		limit, offset := normalizeToolPage(input.Limit, input.Offset)
+		catalog := binding.service.ListVariableCatalog(ctx)
+		page, info := paginate(catalog, limit, offset, nil)
+		return nil, toolPage[domain.VariableCatalogEntry]{Items: page, Pagination: info}, nil
+	})
+
+	mcp.AddTool(server, readTool(
+		"apace_preview_variable",
+		"Preview runtime template",
+		"Resolve a webhook template against the registered runtime variables. Sensitive values remain masked in traces.",
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input domain.VariablePreviewInput) (*mcp.CallToolResult, domain.VariablePreviewResult, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.VariablePreviewResult{}, err
+		}
+		result, err := binding.service.PreviewVariableTemplate(ctx, input)
+		return nil, result, err
 	})
 }
 

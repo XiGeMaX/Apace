@@ -61,6 +61,14 @@ func (s *Service) ListWebhooks(ctx context.Context, tunnelID string) ([]domain.W
 	return s.webhooks.List(ctx, tunnelID)
 }
 
+func (s *Service) ListWebhooksSince(
+	ctx context.Context,
+	tunnelID string,
+	since time.Time,
+) ([]domain.Webhook, error) {
+	return s.store.WebhooksSince(ctx, tunnelID, since)
+}
+
 func (s *Service) GetWebhook(
 	ctx context.Context,
 	tunnelID,
@@ -110,6 +118,16 @@ func (s *Service) ListWebhookDeliveries(
 	limit int,
 ) ([]domain.WebhookDelivery, error) {
 	return s.webhooks.Deliveries(ctx, tunnelID, webhookID, limit)
+}
+
+func (s *Service) ListWebhookDeliveriesPage(
+	ctx context.Context,
+	tunnelID,
+	webhookID string,
+	limit int,
+	offset int,
+) ([]domain.WebhookDelivery, bool, error) {
+	return s.store.WebhookDeliveriesPage(ctx, tunnelID, webhookID, limit, offset)
 }
 
 func (s *Service) GetWebhookDelivery(
