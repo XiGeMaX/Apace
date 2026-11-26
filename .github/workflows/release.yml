@@ -94,12 +94,12 @@ jobs:
       - name: Build frontend
         run: pnpm --dir frontend build
 
-      - name: Build desktop and web release archives
+      - name: Build desktop release archives
         shell: bash
         run: |
           VERSION="$(tr -d '[:space:]' < VERSION)" \
           COMMIT="${GITHUB_SHA}" \
-          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+          BUILD_DATE="$(git log -1 --format=%cI)" \
             bash scripts/package-release.sh
 
       - name: Upload release artifacts

@@ -47,8 +47,12 @@ jobs:
           else
             image_version="${version}-dev.${GITHUB_SHA:0:7}"
           fi
+          ghcr_image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          dockerhub_image="docker.io/${DOCKERHUB_NAMESPACE,,}/apace"
           echo "value=${image_version}" >> "$GITHUB_OUTPUT"
-          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+          echo "ghcr_image=${ghcr_image}" >> "$GITHUB_OUTPUT"
+          echo "dockerhub_image=${dockerhub_image}" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -76,8 +80,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: |
-            ghcr.io/${{ github.repository }}
-            docker.io/${{ env.DOCKERHUB_NAMESPACE }}/apace
+            ${{ steps.version.outputs.ghcr_image }}
+            ${{ steps.version.outputs.dockerhub_image }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

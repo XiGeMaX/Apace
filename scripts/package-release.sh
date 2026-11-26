@@ -6,7 +6,7 @@ cd "$root"
 
 version="${VERSION:-$(tr -d '[:space:]' < VERSION)}"
 commit="${COMMIT:-$(git rev-parse HEAD 2>/dev/null || printf unknown)}"
-build_date="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+build_date="${BUILD_DATE:-$(git log -1 --format=%cI 2>/dev/null || printf unknown)}"
 out_dir="${OUTPUT_DIR:-$root/dist/release}"
 work_dir="$root/dist/.release-work"
 
@@ -64,10 +64,9 @@ create_archive() {
 for target in "${targets[@]}"; do
 	goos="${target%/*}"
 	goarch="${target#*/}"
-	web_archive_ext="$(extension "$goos")"
-	desktop_archive_ext="$web_archive_ext"
+	archive_ext="$(extension "$goos")"
 	if [[ "$goos" == "darwin" ]]; then
-		desktop_archive_ext="zip"
+		archive_ext="zip"
 	fi
 	tags="production"
 	if [[ "$goos" == "darwin" || "$goos" == "linux" ]]; then
@@ -130,28 +129,15 @@ EOF
 			-o "$desktop_binary" ./cmd/apace-desktop
 	fi
 
-	create_archive "$desktop_stage" "$out_dir/apace_${version}_${goos}_${goarch}.${desktop_archive_ext}"
-
-	web_stage="$work_dir/web-$goos-$goarch"
-	mkdir -p "$web_stage"
-	cp README.md VERSION "$web_stage/"
-	web_binary="$web_stage/apace-web"
-	if [[ "$goos" == "windows" ]]; then
-		web_binary="$web_binary.exe"
-	fi
-	CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-		go build -trimpath -buildvcs=false \
-		-ldflags "${common_ldflags[*]}" \
-		-o "$web_binary" ./cmd/apace-web
-	create_archive "$web_stage" "$out_dir/apace-web_${version}_${goos}_${goarch}.${web_archive_ext}"
+	create_archive "$desktop_stage" "$out_dir/apace_${version}_${goos}_${goarch}.${archive_ext}"
 done
 
 (
 	cd "$out_dir"
 	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum apace*.tar.gz apace*.zip | sort -k2 >SHA256SUMS
+		sha256sum apace_*.tar.gz apace_*.zip | sort -k2 >SHA256SUMS
 	else
-		shasum -a 256 apace*.tar.gz apace*.zip | sort -k2 >SHA256SUMS
+		shasum -a 256 apace_*.tar.gz apace_*.zip | sort -k2 >SHA256SUMS
 	fi
 )
 
