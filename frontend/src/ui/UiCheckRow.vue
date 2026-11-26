@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Check } from "lucide-vue-next";
+import { useI18n } from "vue-i18n";
 
 withDefaults(
   defineProps<{
@@ -14,6 +15,7 @@ withDefaults(
 const emit = defineEmits<{
   toggle: [];
 }>();
+const { t } = useI18n();
 </script>
 
 <template>
@@ -32,6 +34,8 @@ const emit = defineEmits<{
     </span>
     <span v-if="mark" class="provider-multi-row__mark">{{ mark }}</span>
     <span>{{ label }}</span>
-    <span class="provider-multi-row__state">{{ checked ? "已选择" : "未选择" }}</span>
+    <span class="provider-multi-row__state">
+      {{ checked ? t("common.selected") : t("common.notSelected") }}
+    </span>
   </button>
 </template>

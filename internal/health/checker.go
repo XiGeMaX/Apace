@@ -60,7 +60,7 @@ func (c *Checker) Check(
 			snapshot.PublicError = probeError(err, status)
 		}
 	} else {
-		snapshot.PublicError = "公网地址不是受支持的临时隧道域名"
+		snapshot.PublicError = "public URL is not a supported temporary tunnel domain"
 	}
 	snapshot.Score = score(snapshot)
 	snapshot.State = stateFor(snapshot.Score)

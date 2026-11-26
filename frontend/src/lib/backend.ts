@@ -1,4 +1,5 @@
 import { Call, Events } from "@wailsio/runtime";
+import { BackendError, LocalizedError } from "./errors";
 import type {
   APISettings,
   AppSnapshot,
@@ -64,23 +65,28 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
     return (await Call.ByName(`${desktopService}.${method}`, ...args)) as T;
   }
   if (backendMode !== "web") {
-    throw new Error("桌面桥接不可用");
+    throw new LocalizedError("errors.bridgeUnavailable");
   }
-  const response = await fetch("/ui-api/rpc", {
-    method: "POST",
-    cache: "no-store",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-Apace-UI": "1",
-    },
-    body: JSON.stringify({ method, args }),
-  });
+  let response: Response;
+  try {
+    response = await fetch("/ui-api/rpc", {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Apace-UI": "1",
+      },
+      body: JSON.stringify({ method, args }),
+    });
+  } catch {
+    throw new BackendError("NETWORK_ERROR");
+  }
   const payload = (await response.json().catch(() => undefined)) as
     | { result?: T; error?: { code?: string; message?: string } }
     | undefined;
   if (!response.ok) {
-    throw new Error(payload?.error?.message ?? `后端请求失败（HTTP ${response.status}）`);
+    throw new BackendError(payload?.error?.code ?? `HTTP_${response.status}`);
   }
   return payload?.result as T;
 }

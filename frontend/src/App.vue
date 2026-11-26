@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useAppStore } from "./stores/app";
 import { useBodyScrollLock } from "./lib/scroll-lock";
+import { localizedErrorMessage } from "./lib/errors";
 import { providerNames } from "./lib/format";
 import type { PendingStaticFile } from "./lib/static-files";
 import type {
@@ -22,6 +24,7 @@ import TunnelList from "./components/TunnelList.vue";
 import WorkspaceStage from "./components/WorkspaceStage.vue";
 import UiConfirmDialog from "./ui/UiConfirmDialog.vue";
 
+const { t } = useI18n();
 const store = useAppStore();
 const drawerOpen = ref(false);
 const editingTunnel = ref<TunnelProfile>();
@@ -39,7 +42,7 @@ const qrURL = computed(() => qrRun.value?.publicUrl ?? "");
 const qrTitle = computed(() =>
   qrTunnel.value && qrRun.value
     ? `${qrTunnel.value.name} · ${providerNames[qrRun.value.providerId]}`
-    : "隧道",
+    : t("tunnels.fallbackName"),
 );
 const overlayOpen = computed(
   () =>
@@ -138,7 +141,7 @@ async function uploadStaticFiles(files: PendingStaticFile[]): Promise<StaticSite
   const site = await store.uploadStaticSite(files);
   if (session !== drawerSession || !drawerOpen.value) {
     discardStaticSite(site.id);
-    throw new Error("上传已取消");
+    throw new Error(t("tunnels.drawer.uploadCanceled"));
   }
   pendingStaticSiteId.value = site.id;
   if (previousPendingID && previousPendingID !== site.id) {
@@ -165,8 +168,8 @@ function discardStaticSite(siteID: string) {
   void store.deleteStaticSite(siteID).catch((error) => {
     store.notify(
       "error",
-      "未保存的静态站点清理失败",
-      error instanceof Error ? error.message : String(error),
+      t("toasts.unsavedStaticCleanupFailed"),
+      localizedErrorMessage(error),
     );
   });
 }
@@ -185,24 +188,32 @@ function showLogs(tunnel: TunnelProfile) {
 async function copyAPIToken() {
   try {
     const value = await store.revealToken();
-    await store.copyText(value, "接口 Token 已复制");
+    await store.copyText(value, t("toasts.apiTokenCopied"));
   } catch (error) {
-    store.notify("error", "无法读取 Token", error instanceof Error ? error.message : String(error));
+    store.notify(
+      "error",
+      t("toasts.tokenReadFailed"),
+      localizedErrorMessage(error),
+    );
   }
 }
 
 async function copyMCPToken() {
   try {
     const value = await store.revealMCPToken();
-    await store.copyText(value, "MCP Token 已复制");
+    await store.copyText(value, t("toasts.mcpTokenCopied"));
   } catch (error) {
-    store.notify("error", "无法读取 MCP Token", error instanceof Error ? error.message : String(error));
+    store.notify(
+      "error",
+      t("toasts.mcpTokenReadFailed"),
+      localizedErrorMessage(error),
+    );
   }
 }
 </script>
 
 <template>
-  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <a class="skip-link" href="#main-content">{{ $t("app.skipToContent") }}</a>
   <div class="app-shell" :inert="overlayOpen">
     <AppSidebar
       :active="store.activeView"
@@ -214,7 +225,12 @@ async function copyMCPToken() {
     />
 
     <WorkspaceStage :view-id="store.activeView" labelled-by="active-view-title">
-      <div v-if="store.loading" class="loading-ledger" aria-live="polite" aria-label="正在载入隧道">
+      <div
+        v-if="store.loading"
+        class="loading-ledger"
+        aria-live="polite"
+        :aria-label="$t('app.loadingTunnels')"
+      >
         <div class="loading-ledger__header"></div>
         <div v-for="index in 3" :key="index" class="loading-ledger__row">
           <span></span>
@@ -237,7 +253,7 @@ async function copyMCPToken() {
           @edit="openEdit"
           @qr="showQR"
           @logs="showLogs"
-          @copy="(url) => store.copyText(url, '公网链接已复制')"
+          @copy="(url) => store.copyText(url, $t('toasts.publicLinkCopied'))"
           @start="(id) => store.startTunnel(id)"
           @stop="(id) => store.stopTunnel(id)"
           @toggle-enabled="(id, enabled) => store.setTunnelEnabled(id, enabled)"
@@ -338,14 +354,14 @@ async function copyMCPToken() {
     :title="qrTitle"
     :url="qrURL"
     @close="qrTunnel = undefined; qrRun = undefined"
-    @copy="(url) => store.copyText(url, '公网链接已复制')"
+    @copy="(url) => store.copyText(url, $t('toasts.publicLinkCopied'))"
   />
 
   <UiConfirmDialog
     :open="Boolean(pendingDeleteTunnel)"
-    :title="`删除隧道“${pendingDeleteTunnel?.name ?? ''}”？`"
-    description="隧道配置、运行状态和相关记录将一并删除，且无法撤销。"
-    confirm-label="删除隧道"
+    :title="$t('tunnels.deleteTitle', { name: pendingDeleteTunnel?.name ?? '' })"
+    :description="$t('tunnels.deleteDescription')"
+    :confirm-label="$t('tunnels.deleteConfirm')"
     :busy="deletingTunnel"
     @cancel="cancelDeleteTunnel"
     @confirm="confirmDeleteTunnel"

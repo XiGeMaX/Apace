@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ChevronDown, LoaderCircle, Plus, Server } from "lucide-vue-next";
 import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { localizedErrorMessage } from "../lib/errors";
 import {
   activeTunnelRuns,
   configuredProviderIDs,
@@ -53,6 +55,7 @@ const emit = defineEmits<{
   health: [id: string, runId?: string];
   remove: [id: string];
 }>();
+const { t } = useI18n();
 
 interface GroupMetrics {
   routeCount: number;
@@ -157,7 +160,11 @@ const routeSignalSummary = computed(() => {
   const degraded = routeSignals.value.filter(
     (signal) => signal.tone === "warn" || signal.tone === "error",
   ).length;
-  return `${routeSignals.value.length} 条路由，${props.routeOnlineCount} 条在线，${degraded} 条需要关注`;
+  return t("tunnels.routesSummary", {
+    total: routeSignals.value.length,
+    online: props.routeOnlineCount,
+    attention: degraded,
+  });
 });
 
 const expandedHostKeys = ref<string[]>([]);
@@ -256,9 +263,14 @@ function groupTone(metrics: GroupMetrics): HostGroup["tone"] {
 }
 
 function groupStatusLabel(metrics: GroupMetrics): string {
-  if (metrics.routeCount === 0) return "暂无路由";
-  if (metrics.activeRoutes === 0) return `${metrics.routeCount} 条路由待启动`;
-  return `${metrics.activeRoutes}/${metrics.routeCount} 条路由在线`;
+  if (metrics.routeCount === 0) return t("tunnels.noRoutes");
+  if (metrics.activeRoutes === 0) {
+    return t("runState.routesWaiting", { count: metrics.routeCount });
+  }
+  return t("tunnels.routesReady", {
+    active: metrics.activeRoutes,
+    total: metrics.routeCount,
+  });
 }
 
 function groupRank(group: TunnelGroup): number {
@@ -292,11 +304,13 @@ async function addHostPorts(group: HostGroup) {
   if (addingHostKey.value || props.busy.create) return;
   const parsed = parsePortList(portDrafts[group.key] ?? "");
   if (parsed.invalid.length) {
-    portErrors[group.key] = `无法识别端口：${parsed.invalid.join("、")}`;
+    portErrors[group.key] = t("tunnels.invalidPorts", {
+      ports: parsed.invalid.join(", "),
+    });
     return;
   }
   if (!parsed.ports.length) {
-    portErrors[group.key] = "输入一个或多个端口，例如 3000 或 3000, 5173";
+    portErrors[group.key] = t("tunnels.portInputRequired");
     return;
   }
 
@@ -307,14 +321,16 @@ async function addHostPorts(group: HostGroup) {
   );
   const duplicates = parsed.ports.filter((port) => existingPorts.has(port));
   if (duplicates.length) {
-    portErrors[group.key] = `端口已存在：${duplicates.join("、")}`;
+    portErrors[group.key] = t("tunnels.duplicatePorts", {
+      ports: duplicates.join(", "),
+    });
     return;
   }
 
   const source = group.representative;
   const providerIds = configuredProviderIDs(source);
   if (!providerIds.length) {
-    portErrors[group.key] = "该主机没有可用的服务商路由";
+    portErrors[group.key] = t("tunnels.noProviderRoutes");
     return;
   }
 
@@ -339,7 +355,7 @@ async function addHostPorts(group: HostGroup) {
     await props.createTunnels(inputs);
     portDrafts[group.key] = "";
   } catch (error) {
-    portErrors[group.key] = error instanceof Error ? error.message : String(error);
+    portErrors[group.key] = localizedErrorMessage(error);
   } finally {
     if (addingHostKey.value === group.key) addingHostKey.value = "";
   }
@@ -350,24 +366,32 @@ async function addHostPorts(group: HostGroup) {
   <section class="view view--tunnels">
     <header class="view-header">
       <div class="view-header__copy">
-        <h1 id="active-view-title">隧道</h1>
+        <h1 id="active-view-title">{{ $t("tunnels.title") }}</h1>
         <p v-if="tunnels.length">
-          {{ activeCount }} 组地址在线
-          <template v-if="routeOnlineCount">· {{ routeOnlineCount }} 条路由</template>
-          <template v-if="attentionCount">· {{ attentionCount }} 组需要处理</template>
+          {{ $t("tunnels.onlineGroups", { count: activeCount }) }}
+          <template v-if="routeOnlineCount">
+            · {{ $t("tunnels.routeCount", { count: routeOnlineCount }) }}
+          </template>
+          <template v-if="attentionCount">
+            · {{ $t("tunnels.attentionGroups", { count: attentionCount }) }}
+          </template>
         </p>
-        <p v-else>连接本地服务，获得一个可分享的临时入口。</p>
+        <p v-else>{{ $t("tunnels.emptyIntro") }}</p>
       </div>
       <div class="view-header__actions">
         <StatusMark
           v-if="tunnels.length"
-          :label="attentionCount ? `${attentionCount} 组需处理` : '全部稳定'"
+          :label="
+            attentionCount
+              ? $t('tunnels.attentionLabel', { count: attentionCount })
+              : $t('tunnels.stableLabel')
+          "
           :tone="attentionCount ? 'warn' : 'live'"
           compact
         />
         <UiButton variant="primary" @click="emit('create')">
           <Plus class="button-plus" :size="16" aria-hidden="true" />
-          新建隧道
+          {{ $t("tunnels.create") }}
         </UiButton>
       </div>
     </header>
@@ -375,8 +399,15 @@ async function addHostPorts(group: HostGroup) {
     <div v-if="groups.length" class="tunnel-ledger">
       <div class="signal-deck" role="img" :aria-label="routeSignalSummary">
         <div class="signal-deck__heading">
-          <strong>路由信号</strong>
-          <span class="machine-value">{{ routeOnlineCount }}/{{ routeSignals.length }} 在线</span>
+          <strong>{{ $t("tunnels.signalTitle") }}</strong>
+          <span class="machine-value">
+            {{
+              $t("tunnels.onlineCount", {
+                online: routeOnlineCount,
+                total: routeSignals.length,
+              })
+            }}
+          </span>
         </div>
         <div class="signal-deck__track" aria-hidden="true">
           <span
@@ -387,9 +418,18 @@ async function addHostPorts(group: HostGroup) {
           ></span>
         </div>
         <div class="signal-deck__legend" aria-hidden="true">
-          <span><i class="signal-deck__key signal-deck__key--live"></i>在线</span>
-          <span><i class="signal-deck__key signal-deck__key--warn"></i>关注</span>
-          <span><i class="signal-deck__key signal-deck__key--idle"></i>待机</span>
+          <span>
+            <i class="signal-deck__key signal-deck__key--live"></i>
+            {{ $t("tunnels.legendOnline") }}
+          </span>
+          <span>
+            <i class="signal-deck__key signal-deck__key--warn"></i>
+            {{ $t("tunnels.legendAttention") }}
+          </span>
+          <span>
+            <i class="signal-deck__key signal-deck__key--idle"></i>
+            {{ $t("tunnels.legendIdle") }}
+          </span>
         </div>
       </div>
 
@@ -415,9 +455,9 @@ async function addHostPorts(group: HostGroup) {
                   </span>
                 </div>
                 <p>
-                  <span>{{ group.tunnels.length }} 个端口</span>
+                  <span>{{ $t("tunnels.portCount", { count: group.tunnels.length }) }}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{{ group.metrics.activePorts }} 个在线</span>
+                  <span>{{ $t("tunnels.onlinePorts", { count: group.metrics.activePorts }) }}</span>
                   <template v-if="hostPath(group)">
                     <span aria-hidden="true">·</span>
                     <code>{{ hostPath(group) }}</code>
@@ -432,12 +472,23 @@ async function addHostPorts(group: HostGroup) {
                 :tone="group.tone"
                 compact
               />
-              <span>{{ group.metrics.enabledPorts }} / {{ group.tunnels.length }} 已启用</span>
+              <span>
+                {{
+                  $t("tunnels.enabledCount", {
+                    enabled: group.metrics.enabledPorts,
+                    total: group.tunnels.length,
+                  })
+                }}
+              </span>
             </div>
 
             <UiIconButton
               class="host-group__disclosure"
-              :label="isHostExpanded(group) ? `收起 ${group.target.hostname}` : `展开 ${group.target.hostname}`"
+              :label="
+                isHostExpanded(group)
+                  ? $t('tunnels.collapseHost', { host: group.target.hostname })
+                  : $t('tunnels.expandHost', { host: group.target.hostname })
+              "
               :aria-expanded="isHostExpanded(group)"
               @click="toggleHost(group)"
             >
@@ -459,9 +510,13 @@ async function addHostPorts(group: HostGroup) {
               <div class="host-group__content">
                 <div class="host-port-add">
                   <div class="host-port-add__copy">
-                    <strong>快速添加端口</strong>
+                    <strong>{{ $t("tunnels.quickPorts") }}</strong>
                     <small>
-                      沿用 {{ group.representative.name }} 的服务商路由与健康规则，可用逗号添加多个端口
+                      {{
+                        $t("tunnels.quickPortsHint", {
+                          name: group.representative.name,
+                        })
+                      }}
                     </small>
                     <p v-if="portErrors[group.key]" role="alert">
                       {{ portErrors[group.key] }}
@@ -473,7 +528,7 @@ async function addHostPorts(group: HostGroup) {
                       :model-value="portDrafts[group.key] ?? ''"
                       input-mode="numeric"
                       placeholder="3000"
-                      :aria-label="`为 ${group.target.hostname} 添加端口`"
+                      :aria-label="$t('tunnels.addPortForHost', { host: group.target.hostname })"
                       :disabled="Boolean(addingHostKey) || busy.create"
                       @update:model-value="(value) => setPortDraft(group.key, value)"
                       @keydown.enter.prevent="addHostPorts(group)"
@@ -490,7 +545,7 @@ async function addHostPorts(group: HostGroup) {
                         aria-hidden="true"
                       />
                       <Plus v-else :size="15" aria-hidden="true" />
-                      添加端口
+                      {{ $t("tunnels.addPort") }}
                     </UiButton>
                   </div>
                 </div>
@@ -539,9 +594,11 @@ async function addHostPorts(group: HostGroup) {
 
     <div v-else class="empty-state">
       <div class="empty-state__diagram" aria-hidden="true"><i></i><span></span><i></i></div>
-      <h2>还没有隧道</h2>
-      <p>支持本地地址、主机多端口和静态站点。创建后会按主机折叠整理。</p>
-      <UiButton variant="primary" @click="emit('create')">新建隧道</UiButton>
+      <h2>{{ $t("tunnels.noTunnelsTitle") }}</h2>
+      <p>{{ $t("tunnels.noTunnelsBody") }}</p>
+      <UiButton variant="primary" @click="emit('create')">
+        {{ $t("tunnels.create") }}
+      </UiButton>
     </div>
   </section>
 </template>

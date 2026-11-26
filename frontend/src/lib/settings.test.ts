@@ -17,10 +17,10 @@ describe("MCP settings", () => {
   });
 
   it("describes the three permission levels without ambiguity", () => {
-    expect(mcpPermissionCopy.BASIC.summary).toContain("最近一月");
-    expect(mcpPermissionCopy.ADVANCED.summary).toContain("添加记录");
-    expect(mcpPermissionCopy.FULL.summary).toContain("全部资源");
-    expect(mcpPermissionCopy.FULL.detail).toContain("监听地址及 Token 轮换仍只能在应用设置中操作");
+    expect(mcpPermissionCopy.BASIC.summary).toContain("last month");
+    expect(mcpPermissionCopy.ADVANCED.summary).toContain("create access");
+    expect(mcpPermissionCopy.FULL.summary).toContain("All resource data");
+    expect(mcpPermissionCopy.FULL.detail).toContain("changed only in app settings");
   });
 
   it("builds the MCP endpoint from the shared listen address", () => {

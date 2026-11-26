@@ -21,6 +21,8 @@ import {
   X,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { localizedErrorMessage } from "../lib/errors";
 import { useBodyScrollLock } from "../lib/scroll-lock";
 import { relativeTime } from "../lib/format";
 import { trapFocus } from "../lib/focus";
@@ -93,6 +95,7 @@ const emit = defineEmits<{
   open: [url: string];
   backup: [];
 }>();
+const { t } = useI18n();
 
 const apiListen = ref(props.api.listen);
 const revealed = ref(false);
@@ -119,13 +122,13 @@ let previousFocus: HTMLElement | null = null;
 let previousShellInert = false;
 let restorePreviousFocus: HTMLElement | null = null;
 let restorePreviousShellInert = false;
-const settingsSections = [
-  { id: "settings-interface", label: "本机接口", icon: Braces },
-  { id: "settings-webhooks", label: "Webhook", icon: Webhook },
-  { id: "settings-storage", label: "本地数据", icon: HardDrive },
-  { id: "settings-application", label: "应用", icon: Info },
-];
-const activeSettingsSection = ref(settingsSections[0].id);
+const settingsSections = computed(() => [
+  { id: "settings-interface", label: t("settings.interface"), icon: Braces },
+  { id: "settings-webhooks", label: t("settings.webhooks"), icon: Webhook },
+  { id: "settings-storage", label: t("settings.storage"), icon: HardDrive },
+  { id: "settings-application", label: t("settings.application"), icon: Info },
+]);
+const activeSettingsSection = ref(settingsSections.value[0]!.id);
 let sectionObserver: IntersectionObserver | undefined;
 
 useBodyScrollLock(() => riskOpen.value || restoreOpen.value);
@@ -201,7 +204,7 @@ onMounted(() => {
     },
     { root, rootMargin: "-12% 0px -68% 0px", threshold: [0.05, 0.25, 0.5] },
   );
-  for (const section of settingsSections) {
+  for (const section of settingsSections.value) {
     const element = document.getElementById(section.id);
     if (element) sectionObserver.observe(element);
   }
@@ -244,12 +247,14 @@ const interfaceStateTone = computed(() => {
   return "warn";
 });
 const interfaceStateLabel = computed(() => {
-  if (!anyInterfaceEnabled.value) return "未监听";
-  if (props.api.state === "ERROR" || props.mcp.state === "ERROR") return "启动失败";
-  if (props.api.state === "RUNNING" && props.mcp.state === "RUNNING") {
-    return "REST 与 MCP 已同步";
+  if (!anyInterfaceEnabled.value) return t("settings.interfaceState.notListening");
+  if (props.api.state === "ERROR" || props.mcp.state === "ERROR") {
+    return t("settings.interfaceState.error");
   }
-  return "正在应用";
+  if (props.api.state === "RUNNING" && props.mcp.state === "RUNNING") {
+    return t("settings.interfaceState.synced");
+  }
+  return t("settings.interfaceState.applying");
 });
 const webhookDirty = computed(
   () =>
@@ -265,13 +270,13 @@ const webhookDirty = computed(
 function stateLabel(state: string): string {
   switch (state) {
     case "RUNNING":
-      return "运行中";
+      return t("settings.state.running");
     case "ERROR":
-      return "启动失败";
+      return t("settings.state.error");
     case "RESTART_REQUIRED":
-      return "等待应用";
+      return t("settings.state.restartRequired");
     default:
-      return "已停用";
+      return t("settings.state.disabled");
   }
 }
 
@@ -365,7 +370,7 @@ function selectRestoreFile(event: Event) {
     restoreError.value = "";
     restoreOpen.value = true;
   } catch (error) {
-    restoreError.value = error instanceof Error ? error.message : String(error);
+    restoreError.value = localizedErrorMessage(error);
   }
 }
 
@@ -377,7 +382,7 @@ async function confirmRestore() {
     await props.restoreData(file);
     closeRestoreDialog(true);
   } catch (error) {
-    restoreError.value = error instanceof Error ? error.message : String(error);
+    restoreError.value = localizedErrorMessage(error);
   }
 }
 
@@ -397,13 +402,14 @@ function closeRestoreDialog(force = false) {
       class="sr-only"
       type="file"
       :accept="RESTORE_ACCEPT"
+      :aria-label="$t('settings.sqliteBackupLabel')"
       tabindex="-1"
       @change="selectRestoreFile"
     />
     <header class="view-header">
       <div>
-        <h1 id="active-view-title">设置</h1>
-        <p>控制本机接口、MCP 权限、数据位置和运行边界。</p>
+        <h1 id="active-view-title">{{ $t("settings.title") }}</h1>
+        <p>{{ $t("settings.subtitle") }}</p>
       </div>
       <StatusMark
         :label="interfaceStateLabel"
@@ -412,8 +418,8 @@ function closeRestoreDialog(force = false) {
     </header>
 
     <div class="settings-layout">
-      <nav class="settings-index" aria-label="设置分区">
-        <span class="settings-index__label">设置分区</span>
+      <nav class="settings-index" :aria-label="$t('settings.sectionsLabel')">
+        <span class="settings-index__label">{{ $t("settings.sectionsLabel") }}</span>
         <UiButton
           v-for="section in settingsSections"
           :key="section.id"
@@ -433,10 +439,16 @@ function closeRestoreDialog(force = false) {
     <div id="settings-interface" class="settings-section settings-section--interface">
       <div class="section-heading">
         <div>
-          <h2>本机接口</h2>
-          <p>手动设置一个回环监听地址，REST 与 MCP 会同步更新并使用该地址。</p>
+          <h2>{{ $t("settings.localInterface") }}</h2>
+          <p>{{ $t("settings.localInterfaceBody") }}</p>
         </div>
-        <span class="section-meta">{{ interfaceDirty ? "地址尚未应用" : "仅限本机回环访问" }}</span>
+        <span class="section-meta">
+          {{
+            interfaceDirty
+              ? $t("settings.addressUnapplied")
+              : $t("settings.loopbackOnly")
+          }}
+        </span>
       </div>
 
       <div class="interface-listener">
@@ -446,15 +458,15 @@ function closeRestoreDialog(force = false) {
               <RadioTower :size="19" aria-hidden="true" />
             </span>
             <div>
-              <h3>监听地址</h3>
-              <p>保存后立即重启本机接口；留空保存会停止监听并同步关闭 REST 与 MCP。</p>
+              <h3>{{ $t("settings.listenAddress") }}</h3>
+              <p>{{ $t("settings.listenBody") }}</p>
             </div>
           </div>
           <StatusMark :label="interfaceStateLabel" :tone="interfaceStateTone" compact />
         </div>
         <UiField
-          label="主机与端口"
-          hint="支持 localhost、127.0.0.1 或 ::1，例如 127.0.0.1:17890。"
+          :label="$t('settings.hostAndPort')"
+          :hint="$t('settings.hostAndPortHint')"
         >
           <div class="input-action">
             <UiInput
@@ -472,7 +484,7 @@ function closeRestoreDialog(force = false) {
               @click="applyInterface"
             >
               <RadioTower :size="15" aria-hidden="true" />
-              保存并应用
+              {{ $t("settings.saveAndApply") }}
             </UiButton>
           </div>
         </UiField>
@@ -484,7 +496,7 @@ function closeRestoreDialog(force = false) {
             <span class="interface-glyph"><Braces :size="19" aria-hidden="true" /></span>
             <div>
               <h3>REST API</h3>
-              <p>给本机脚本和自动化工具提供版本化控制接口。</p>
+              <p>{{ $t("settings.restDescription") }}</p>
             </div>
           </div>
           <div class="interface-protocol__switch">
@@ -494,11 +506,11 @@ function closeRestoreDialog(force = false) {
 
         <div class="interface-fields interface-fields--single">
           <div class="field">
-            <span>Base URL</span>
+            <span>{{ $t("settings.baseUrl") }}</span>
             <div class="readonly-value machine-value">
-              <span>{{ baseURL || "未监听" }}</span>
+              <span>{{ baseURL || $t("common.notListening") }}</span>
               <UiIconButton
-                label="复制 Base URL"
+                :label="$t('settings.copyBaseUrl')"
                 :disabled="!baseURL"
                 @click="emit('copy', baseURL)"
               >
@@ -511,8 +523,8 @@ function closeRestoreDialog(force = false) {
         <div class="interface-links">
           <div class="endpoint-row">
             <div>
-              <span class="endpoint-row__label">OpenAPI 契约</span>
-              <code>{{ openapiURL || "保存监听地址后可用" }}</code>
+              <span class="endpoint-row__label">{{ $t("settings.openapiContract") }}</span>
+              <code>{{ openapiURL || $t("settings.availableAfterListen") }}</code>
             </div>
             <UiButton
               variant="secondary"
@@ -521,13 +533,13 @@ function closeRestoreDialog(force = false) {
               @click="emit('open', openapiURL)"
             >
               <ExternalLink :size="15" aria-hidden="true" />
-              打开
+              {{ $t("settings.open") }}
             </UiButton>
           </div>
           <div class="endpoint-row">
             <div>
-              <span class="endpoint-row__label">API 概览</span>
-              <code>{{ docsURL || "保存监听地址后可用" }}</code>
+              <span class="endpoint-row__label">{{ $t("settings.apiOverview") }}</span>
+              <code>{{ docsURL || $t("settings.availableAfterListen") }}</code>
             </div>
             <UiButton
               variant="secondary"
@@ -536,11 +548,13 @@ function closeRestoreDialog(force = false) {
               @click="emit('open', docsURL)"
             >
               <ExternalLink :size="15" aria-hidden="true" />
-              打开
+              {{ $t("settings.open") }}
             </UiButton>
           </div>
         </div>
-        <p v-if="api.lastError" class="field-error interface-error">{{ api.lastError }}</p>
+        <p v-if="api.lastError" class="field-error interface-error">
+          {{ $t("errors.localInterfaceFailed") }}
+        </p>
       </div>
 
       <div class="interface-protocol">
@@ -551,7 +565,7 @@ function closeRestoreDialog(force = false) {
             </span>
             <div>
               <h3>MCP</h3>
-              <p>向支持 Streamable HTTP 的 MCP 客户端开放 Apace 工具。</p>
+              <p>{{ $t("settings.mcpDescription") }}</p>
             </div>
           </div>
           <div class="interface-protocol__switch">
@@ -561,11 +575,11 @@ function closeRestoreDialog(force = false) {
 
         <div class="interface-fields interface-fields--single">
           <div class="field">
-            <span>MCP 地址</span>
+            <span>{{ $t("settings.mcpAddress") }}</span>
             <div class="readonly-value machine-value">
-              <span>{{ mcpURL || "未监听" }}</span>
+              <span>{{ mcpURL || $t("common.notListening") }}</span>
               <UiIconButton
-                label="复制 MCP 地址"
+                :label="$t('settings.copyMcpAddress')"
                 :disabled="!mcpURL"
                 @click="emit('copy', mcpURL)"
               >
@@ -578,8 +592,8 @@ function closeRestoreDialog(force = false) {
         <div class="mcp-permission">
           <div class="mcp-permission__heading">
             <div>
-              <h4>权限档位</h4>
-              <p>权限在保存后立即用于新的工具调用；基础与进阶的历史窗口仅覆盖隧道、运行、日志和 Webhook。</p>
+              <h4>{{ $t("settings.permissionLevel") }}</h4>
+              <p>{{ $t("settings.permissionBody") }}</p>
             </div>
             <UiButton
               variant="secondary"
@@ -587,13 +601,13 @@ function closeRestoreDialog(force = false) {
               :disabled="mcpBusy || !permissionDirty"
               @click="savePermission"
             >
-              保存权限
+              {{ $t("settings.savePermission") }}
             </UiButton>
           </div>
           <UiSegmented
             :model-value="permissionDraft"
             :items="permissionItems"
-            label="MCP 权限档位"
+            :label="$t('settings.permissionLabel')"
             class="mcp-permission-switch"
             @update:model-value="choosePermission"
           />
@@ -613,30 +627,38 @@ function closeRestoreDialog(force = false) {
             </div>
           </div>
           <p v-if="permissionDirty" class="permission-dirty">
-            当前运行权限仍为{{ mcpPermissionCopy[mcp.permission].label }}，保存后更新。
+            {{
+              $t("settings.permissionPending", {
+                current: mcpPermissionCopy[mcp.permission].label,
+              })
+            }}
           </p>
         </div>
-        <p v-if="mcp.lastError" class="field-error interface-error">{{ mcp.lastError }}</p>
+        <p v-if="mcp.lastError" class="field-error interface-error">
+          {{ $t("errors.localInterfaceFailed") }}
+        </p>
       </div>
 
       <div class="interface-token">
         <div class="section-heading">
           <div>
-            <h2>REST API 访问令牌</h2>
-            <p>仅用于 REST API。轮换后旧 REST 令牌立即失效，不影响 MCP。</p>
+            <h2>{{ $t("settings.restToken") }}</h2>
+            <p>{{ $t("settings.restTokenBody") }}</p>
           </div>
-          <span class="section-meta">上次轮换 {{ relativeTime(api.lastRotatedAt) }}</span>
+          <span class="section-meta">
+            {{ $t("settings.lastRotated", { time: relativeTime(api.lastRotatedAt) }) }}
+          </span>
         </div>
         <div class="token-row">
           <code>{{ revealed && token ? token : api.tokenMasked }}</code>
           <UiIconButton
-            :label="revealed ? '隐藏 Token' : '显示 Token'"
+            :label="revealed ? $t('settings.hideToken') : $t('settings.showToken')"
             @click="showToken"
           >
             <EyeOff v-if="revealed" :size="16" />
             <Eye v-else :size="16" />
           </UiIconButton>
-          <UiIconButton label="复制 Token" @click="emit('copyToken')">
+          <UiIconButton :label="$t('settings.copyToken')" @click="emit('copyToken')">
             <Copy :size="16" />
           </UiIconButton>
           <UiButton
@@ -646,7 +668,7 @@ function closeRestoreDialog(force = false) {
             @click="emit('rotate')"
           >
             <RefreshCw :size="15" :class="{ spin: tokenBusy }" aria-hidden="true" />
-            轮换
+            {{ $t("settings.rotate") }}
           </UiButton>
         </div>
       </div>
@@ -654,21 +676,23 @@ function closeRestoreDialog(force = false) {
       <div class="interface-token">
         <div class="section-heading">
           <div>
-            <h2>MCP 访问令牌</h2>
-            <p>仅用于 MCP。基础或进阶 MCP Token 无法调用 REST 管理接口。</p>
+            <h2>{{ $t("settings.mcpToken") }}</h2>
+            <p>{{ $t("settings.mcpTokenBody") }}</p>
           </div>
-          <span class="section-meta">上次轮换 {{ relativeTime(mcp.lastRotatedAt) }}</span>
+          <span class="section-meta">
+            {{ $t("settings.lastRotated", { time: relativeTime(mcp.lastRotatedAt) }) }}
+          </span>
         </div>
         <div class="token-row">
           <code>{{ mcpRevealed && mcpToken ? mcpToken : mcp.tokenMasked }}</code>
           <UiIconButton
-            :label="mcpRevealed ? '隐藏 MCP Token' : '显示 MCP Token'"
+            :label="mcpRevealed ? $t('settings.hideMcpToken') : $t('settings.showMcpToken')"
             @click="showMCPToken"
           >
             <EyeOff v-if="mcpRevealed" :size="16" />
             <Eye v-else :size="16" />
           </UiIconButton>
-          <UiIconButton label="复制 MCP Token" @click="emit('copyMcpToken')">
+          <UiIconButton :label="$t('settings.copyMcpToken')" @click="emit('copyMcpToken')">
             <Copy :size="16" />
           </UiIconButton>
           <UiButton
@@ -678,7 +702,7 @@ function closeRestoreDialog(force = false) {
             @click="emit('rotateMcp')"
           >
             <RefreshCw :size="15" :class="{ spin: mcpTokenBusy }" aria-hidden="true" />
-            轮换
+            {{ $t("settings.rotate") }}
           </UiButton>
         </div>
       </div>
@@ -686,8 +710,8 @@ function closeRestoreDialog(force = false) {
       <div class="interface-security">
         <LockKeyhole :size="18" aria-hidden="true" />
         <div>
-          <strong>默认不开放公网访问</strong>
-          <span>如经反向代理暴露，请在代理层终止 TLS，并限制可访问网络。</span>
+          <strong>{{ $t("settings.securityTitle") }}</strong>
+          <span>{{ $t("settings.securityBody") }}</span>
         </div>
       </div>
     </div>
@@ -695,18 +719,22 @@ function closeRestoreDialog(force = false) {
     <div id="settings-webhooks" class="settings-section settings-section--webhooks">
       <div class="section-heading">
         <div>
-          <h2>Webhook 投递</h2>
-          <p>控制所有隧道的外发事件、重试预算、超时和并发上限。</p>
+          <h2>{{ $t("settings.webhookTitle") }}</h2>
+          <p>{{ $t("settings.webhookBody") }}</p>
         </div>
         <div class="webhook-settings-state">
           <StatusMark
-            :label="webhooks.enabled ? '投递已启用' : '投递已关闭'"
+            :label="
+              webhooks.enabled
+                ? $t('settings.deliveryEnabled')
+                : $t('settings.deliveryDisabled')
+            "
             :tone="webhooks.enabled ? 'live' : 'idle'"
             compact
           />
           <UiSwitch
             :model-value="webhookEnabled"
-            label="Webhook 投递"
+            :label="$t('settings.webhookDelivery')"
             :disabled="webhookBusy"
             @update:model-value="setWebhookEnabled"
           />
@@ -719,15 +747,13 @@ function closeRestoreDialog(force = false) {
             <Webhook :size="18" aria-hidden="true" />
           </span>
           <div>
-            <h3>投递策略</h3>
-            <p>
-              事件采用至少一次投递。重试复用已冻结的 URL、Header 和正文快照。
-            </p>
+            <h3>{{ $t("settings.deliveryPolicy") }}</h3>
+            <p>{{ $t("settings.deliveryPolicyBody") }}</p>
           </div>
         </div>
 
         <div class="field-grid webhook-settings__fields">
-          <UiField label="请求超时（秒）">
+          <UiField :label="$t('settings.requestTimeout')">
             <UiInput
               v-model.number="webhookTimeout"
               type="number"
@@ -736,7 +762,7 @@ function closeRestoreDialog(force = false) {
               :disabled="webhookBusy"
             />
           </UiField>
-          <UiField label="最大尝试次数">
+          <UiField :label="$t('settings.maxAttempts')">
             <UiInput
               v-model.number="webhookAttempts"
               type="number"
@@ -745,7 +771,7 @@ function closeRestoreDialog(force = false) {
               :disabled="webhookBusy"
             />
           </UiField>
-          <UiField label="重试基础延迟（秒）">
+          <UiField :label="$t('settings.retryBase')">
             <UiInput
               v-model.number="webhookRetryBase"
               type="number"
@@ -754,7 +780,7 @@ function closeRestoreDialog(force = false) {
               :disabled="webhookBusy"
             />
           </UiField>
-          <UiField label="连续失败停用阈值">
+          <UiField :label="$t('settings.failureThreshold')">
             <UiInput
               v-model.number="webhookFailureThreshold"
               type="number"
@@ -763,7 +789,7 @@ function closeRestoreDialog(force = false) {
               :disabled="webhookBusy"
             />
           </UiField>
-          <UiField label="最大并发">
+          <UiField :label="$t('settings.maxConcurrency')">
             <UiInput
               v-model.number="webhookConcurrency"
               type="number"
@@ -784,8 +810,14 @@ function closeRestoreDialog(force = false) {
 
         <div class="webhook-settings__footer">
           <div class="webhook-settings__facts">
-            <span><RadioTower :size="14" aria-hidden="true" />{{ webhookEvents.length }} 种事件</span>
-            <span><TimerReset :size="14" aria-hidden="true" />指数退避 + Retry-After</span>
+            <span>
+              <RadioTower :size="14" aria-hidden="true" />
+              {{ $t("settings.eventTypes", { count: webhookEvents.length }) }}
+            </span>
+            <span>
+              <TimerReset :size="14" aria-hidden="true" />
+              {{ $t("settings.backoff") }}
+            </span>
           </div>
           <UiButton
             variant="secondary"
@@ -794,7 +826,7 @@ function closeRestoreDialog(force = false) {
             @click="saveWebhookSettings"
           >
             <RefreshCw :size="14" :class="{ spin: webhookBusy }" aria-hidden="true" />
-            保存投递策略
+            {{ $t("settings.savePolicy") }}
           </UiButton>
         </div>
       </div>
@@ -802,10 +834,12 @@ function closeRestoreDialog(force = false) {
       <div class="variable-settings">
         <div class="section-heading">
           <div>
-            <h2>运行时变量</h2>
-            <p>Webhook 模板只允许调用已注册变量，不执行表达式或脚本。</p>
+            <h2>{{ $t("settings.runtimeVariables") }}</h2>
+            <p>{{ $t("settings.runtimeVariablesBody") }}</p>
           </div>
-          <span class="section-meta">{{ variables.length }} 个变量</span>
+          <span class="section-meta">
+            {{ $t("settings.variableCount", { count: variables.length }) }}
+          </span>
         </div>
         <VariableInspector
           :variables="variables"
@@ -818,8 +852,8 @@ function closeRestoreDialog(force = false) {
     <div id="settings-storage" class="settings-section">
       <div class="section-heading">
         <div>
-          <h2>本地数据</h2>
-          <p>隧道、运行记录、日志和接口配置统一保存在本机。</p>
+          <h2>{{ $t("settings.localData") }}</h2>
+          <p>{{ $t("settings.localDataBody") }}</p>
         </div>
         <div class="section-heading__actions button-group">
           <UiButton
@@ -830,7 +864,7 @@ function closeRestoreDialog(force = false) {
             @click="emit('backup')"
           >
             <Database :size="15" aria-hidden="true" />
-            {{ backupBusy ? "正在备份" : "备份数据" }}
+            {{ backupBusy ? $t("settings.backingUp") : $t("settings.backup") }}
           </UiButton>
           <UiButton
             variant="secondary"
@@ -840,7 +874,7 @@ function closeRestoreDialog(force = false) {
             @click="openRestorePicker"
           >
             <RotateCcw :size="15" aria-hidden="true" />
-            {{ restoreBusy ? "正在恢复" : "恢复数据" }}
+            {{ restoreBusy ? $t("settings.restoring") : $t("settings.restore") }}
           </UiButton>
         </div>
       </div>
@@ -854,37 +888,37 @@ function closeRestoreDialog(force = false) {
       <div class="setting-row">
         <div class="setting-row__icon"><HardDrive :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
-          <strong>最近使用的地址</strong>
-          <span>新建隧道时默认填入最近一次保存的穿透地址。</span>
+          <strong>{{ $t("settings.lastLocalAddress") }}</strong>
+          <span>{{ $t("settings.lastLocalAddressBody") }}</span>
         </div>
         <code class="machine-value">{{ lastLocalURL }}</code>
       </div>
       <div class="setting-row">
         <div class="setting-row__icon"><Database :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
-          <strong>SQLite 与备份</strong>
-          <span>数据库、核心文件和 Token 保存在当前用户的数据目录，备份位于 backups 文件夹。</span>
+          <strong>{{ $t("settings.sqliteBackup") }}</strong>
+          <span>{{ $t("settings.sqliteBackupBody") }}</span>
         </div>
-        <span class="setting-value">WAL · 一致性快照</span>
+        <span class="setting-value">{{ $t("settings.consistentSnapshot") }}</span>
       </div>
       <div class="setting-row">
         <div class="setting-row__icon"><KeyRound :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
-          <strong>权限与访问边界</strong>
-          <span>REST 与 MCP 默认关闭；启用后仅接受 Bearer Token，并只监听回环地址。</span>
+          <strong>{{ $t("settings.permissionsBoundary") }}</strong>
+          <span>{{ $t("settings.permissionsBoundaryBody") }}</span>
         </div>
-        <span class="setting-value">仅回环地址</span>
+        <span class="setting-value">{{ $t("settings.loopback") }}</span>
       </div>
     </div>
 
     <div id="settings-application" class="settings-section">
       <div class="section-heading">
         <div>
-          <h2>应用</h2>
-          <p>桌面界面与本机接口由桌面应用内嵌的同一套 Go 服务驱动。</p>
+          <h2>{{ $t("settings.appTitle") }}</h2>
+          <p>{{ $t("settings.appBody") }}</p>
         </div>
         <StatusMark
-          :label="demoMode ? '演示数据' : '本地运行'"
+          :label="demoMode ? $t('app.demoData') : $t('app.localRuntime')"
           :tone="demoMode ? 'warn' : 'live'"
           compact
         />
@@ -892,8 +926,8 @@ function closeRestoreDialog(force = false) {
       <div class="setting-row">
         <div class="setting-row__icon"><MonitorSmartphone :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
-          <strong>跨平台构建</strong>
-          <span>支持 macOS、Windows 和 Linux；使用系统 WebView。</span>
+          <strong>{{ $t("settings.crossPlatform") }}</strong>
+          <span>{{ $t("settings.crossPlatformBody") }}</span>
         </div>
         <span class="setting-value machine-value">v{{ version }}</span>
       </div>
@@ -902,11 +936,8 @@ function closeRestoreDialog(force = false) {
     <div class="release-note">
       <div class="release-note__icon"><Info :size="20" aria-hidden="true" /></div>
       <div>
-        <h3>未签名发布版本</h3>
-        <p>
-          macOS 版本未经公证，Windows 版本未经代码签名。系统可能显示 Gatekeeper 或
-          SmartScreen 提示；下载后可使用发布页提供的 SHA-256 文件核验产物。
-        </p>
+        <h3>{{ $t("settings.unsignedTitle") }}</h3>
+        <p>{{ $t("settings.unsignedBody") }}</p>
       </div>
     </div>
       </div>
@@ -932,10 +963,14 @@ function closeRestoreDialog(force = false) {
         >
           <header class="qr-dialog__header">
             <div>
-              <h2 id="mcp-risk-title">完全权限需要额外确认</h2>
-              <p>MCP 客户端将获得全部资源数据与 MCP 管理工具的访问能力。</p>
+              <h2 id="mcp-risk-title">{{ $t("settings.riskTitle") }}</h2>
+              <p>{{ $t("settings.riskBody") }}</p>
             </div>
-            <UiIconButton label="关闭" :disabled="mcpBusy" @click="closeRiskDialog()">
+            <UiIconButton
+              :label="$t('common.close')"
+              :disabled="mcpBusy"
+              @click="closeRiskDialog()"
+            >
               <X :size="18" />
             </UiIconButton>
           </header>
@@ -944,17 +979,17 @@ function closeRestoreDialog(force = false) {
             <div class="risk-callout">
               <ShieldAlert :size="20" aria-hidden="true" />
               <div>
-                <strong>高风险权限</strong>
-                <p>完全权限可读取全部历史数据，并修改或删除隧道、服务商、静态站点、Webhook、投递设置、运行时变量及运行记录。管理操作还可能安装或回滚核心组件。</p>
-                <p>监听地址、MCP 权限档位及 REST/MCP Token 轮换仍只能在应用设置中操作。</p>
+                <strong>{{ $t("settings.highRisk") }}</strong>
+                <p>{{ $t("settings.highRiskBody") }}</p>
+                <p>{{ $t("settings.highRiskSettings") }}</p>
               </div>
             </div>
 
             <div class="backup-callout">
               <Database :size="20" aria-hidden="true" />
               <div>
-                <strong>先备份再开启</strong>
-                <p>建议创建一份 SQLite 一致性快照。备份保存在应用数据目录的 backups 文件夹，不会上传到任何第三方服务。</p>
+                <strong>{{ $t("settings.backupFirst") }}</strong>
+                <p>{{ $t("settings.backupFirstBody") }}</p>
               </div>
               <UiButton
                 variant="secondary"
@@ -964,21 +999,23 @@ function closeRestoreDialog(force = false) {
                 @click="emit('backup')"
               >
                 <Database :size="15" aria-hidden="true" />
-                {{ backupBusy ? "正在备份" : "立即备份" }}
+                {{ backupBusy ? $t("settings.backingUp") : $t("settings.backupNow") }}
               </UiButton>
             </div>
 
             <label class="risk-confirm">
               <input v-model="riskChecked" type="checkbox" :disabled="mcpBusy" />
-              <span>我已了解完全权限的风险，并已备份数据或确认无需备份。</span>
+              <span>{{ $t("settings.riskAcknowledge") }}</span>
             </label>
 
-            <p v-if="mcp.lastError" class="field-error">{{ mcp.lastError }}</p>
+            <p v-if="mcp.lastError" class="field-error">
+              {{ $t("errors.localInterfaceFailed") }}
+            </p>
           </div>
 
           <footer class="qr-dialog__footer button-group">
             <UiButton variant="secondary" :disabled="mcpBusy" @click="closeRiskDialog()">
-              取消
+              {{ $t("common.cancel") }}
             </UiButton>
             <UiButton
               variant="danger"
@@ -986,7 +1023,9 @@ function closeRestoreDialog(force = false) {
               @click="confirmFullPermission"
             >
               <ShieldAlert :size="16" aria-hidden="true" />
-              {{ mcpBusy ? "正在保存" : "确认完全权限" }}
+              {{
+                mcpBusy ? $t("common.processing") : $t("settings.confirmFullAccess")
+              }}
             </UiButton>
           </footer>
         </section>
@@ -1012,11 +1051,11 @@ function closeRestoreDialog(force = false) {
         >
           <header class="qr-dialog__header">
             <div>
-              <h2 id="restore-data-title">恢复本地数据</h2>
-              <p>用所选 SQLite 备份替换当前隧道、运行记录、Webhook 和接口配置。</p>
+              <h2 id="restore-data-title">{{ $t("settings.restoreTitle") }}</h2>
+              <p>{{ $t("settings.restoreBody") }}</p>
             </div>
             <UiIconButton
-              label="关闭"
+              :label="$t('common.close')"
               :disabled="restoreBusy"
               @click="closeRestoreDialog()"
             >
@@ -1031,22 +1070,28 @@ function closeRestoreDialog(force = false) {
               </span>
               <div>
                 <strong>{{ restoreFile?.name }}</strong>
-                <span>{{ restoreFile ? formatFileSize(restoreFile.size) : "SQLite 备份" }}</span>
+                <span>
+                  {{
+                    restoreFile
+                      ? formatFileSize(restoreFile.size)
+                      : $t("settings.sqliteBackupLabel")
+                  }}
+                </span>
               </div>
             </div>
 
             <div class="restore-warning">
               <ShieldAlert :size="20" aria-hidden="true" />
               <div>
-                <strong>当前数据将被替换</strong>
-                <p>恢复前会自动创建一份安全快照。核心文件、API/MCP Token 和静态站点文件不会被覆盖。</p>
-                <p>跨安装恢复后，依赖原 Webhook 密钥的签名配置可能无法解密，界面会显示相应提示。</p>
+                <strong>{{ $t("settings.replaceWarning") }}</strong>
+                <p>{{ $t("settings.replaceWarningBody") }}</p>
+                <p>{{ $t("settings.replaceWarningCrossInstall") }}</p>
               </div>
             </div>
 
             <label class="risk-confirm restore-confirm">
               <input v-model="restoreConfirmed" type="checkbox" :disabled="restoreBusy" />
-              <span>我了解当前本地数据会被所选备份替换。</span>
+              <span>{{ $t("settings.restoreAcknowledge") }}</span>
             </label>
 
             <p v-if="restoreError" class="field-error restore-dialog__error" role="alert">
@@ -1060,7 +1105,7 @@ function closeRestoreDialog(force = false) {
               :disabled="restoreBusy"
               @click="closeRestoreDialog()"
             >
-              取消
+              {{ $t("common.cancel") }}
             </UiButton>
             <UiButton
               variant="danger"
@@ -1069,7 +1114,9 @@ function closeRestoreDialog(force = false) {
               @click="confirmRestore"
             >
               <RotateCcw :size="16" aria-hidden="true" />
-              {{ restoreBusy ? "正在恢复" : "确认恢复" }}
+              {{
+                restoreBusy ? $t("settings.restoring") : $t("settings.confirmRestore")
+              }}
             </UiButton>
           </footer>
         </section>

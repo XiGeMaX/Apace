@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   aggregateRunLabel,
   aggregateRunTone,
@@ -61,6 +62,7 @@ const emit = defineEmits<{
   health: [id: string, runId?: string];
   remove: [id: string];
 }>();
+const { t } = useI18n();
 
 const expanded = ref(false);
 let known = false;
@@ -79,7 +81,7 @@ watch(
 
 const portLabel = computed(() => {
   const port = localUrlPort(props.tunnel.localUrl);
-  return port === undefined ? "默认端口" : `:${port}`;
+  return port === undefined ? t("tunnels.entry.defaultPort") : `:${port}`;
 });
 
 function routesFor(tunnel: TunnelProfile) {
@@ -129,17 +131,24 @@ function isStatic(tunnel: TunnelProfile) {
 }
 
 function originLabel(tunnel: TunnelProfile) {
-  return isStatic(tunnel) ? "STATIC" : "LOCAL";
+  return isStatic(tunnel)
+    ? t("tunnels.entry.originStatic")
+    : t("tunnels.entry.originLocal");
 }
 
 function originValue(tunnel: TunnelProfile) {
-  return isStatic(tunnel) ? tunnel.staticSite?.entryPath || "等待站点信息" : displayUrl(tunnel.localUrl, 42);
+  return isStatic(tunnel)
+    ? tunnel.staticSite?.entryPath || t("tunnels.entry.waitingSite")
+    : displayUrl(tunnel.localUrl, 42);
 }
 
 function sourceMeta(tunnel: TunnelProfile) {
   const site = tunnel.staticSite;
-  if (!site) return "内置静态 Web 服务";
-  return `${site.fileCount} 个文件 · ${formatFileSize(site.totalSize)}`;
+  if (!site) return t("tunnels.entry.staticWebService");
+  return t("tunnels.entry.fileCountMeta", {
+    count: site.fileCount,
+    size: formatFileSize(site.totalSize),
+  });
 }
 </script>
 
@@ -157,7 +166,9 @@ function sourceMeta(tunnel: TunnelProfile) {
         <div class="tunnel-name-line">
           <span v-if="nested" class="tunnel-port-chip">{{ portLabel }}</span>
           <h2>{{ tunnel.name }}</h2>
-          <span v-if="isStatic(tunnel)" class="tunnel-source-badge">静态站点</span>
+          <span v-if="isStatic(tunnel)" class="tunnel-source-badge">
+            {{ $t("tunnels.entry.staticBadge") }}
+          </span>
           <StatusMark
             :label="aggregateRunLabel(tunnel)"
             :tone="aggregateRunTone(tunnel)"
@@ -165,14 +176,14 @@ function sourceMeta(tunnel: TunnelProfile) {
           />
         </div>
         <p v-if="isStatic(tunnel)" class="tunnel-static-origin">
-          <span>入口</span>
-          <code>{{ tunnel.staticSite?.entryPath || "等待站点信息" }}</code>
+          <span>{{ $t("tunnels.entry.entry") }}</span>
+          <code>{{ tunnel.staticSite?.entryPath || $t("tunnels.entry.waitingSite") }}</code>
           <span>·</span>
           <span>{{ sourceMeta(tunnel) }}</span>
         </p>
         <p v-else class="machine-value">{{ tunnel.localUrl }}</p>
         <p class="tunnel-route-count">
-          {{ configuredProviderIDs(tunnel).length }} 条路由
+          {{ $t("tunnels.entry.routeCount", { count: configuredProviderIDs(tunnel).length }) }}
           <span aria-hidden="true">/</span>
           {{ tunnel.healthPath }}
         </p>
@@ -190,13 +201,22 @@ function sourceMeta(tunnel: TunnelProfile) {
           </span>
         </div>
         <span class="tunnel-entry__route-status">
-          {{ activeRouteCount(tunnel) }} / {{ routesFor(tunnel).length }} 活跃
+          {{
+            $t("tunnels.entry.activeRoutes", {
+              active: activeRouteCount(tunnel),
+              total: routesFor(tunnel).length,
+            })
+          }}
         </span>
       </div>
 
       <UiIconButton
         class="tunnel-disclosure"
-        :label="expanded ? `收起 ${tunnel.name}` : `展开 ${tunnel.name}`"
+        :label="
+          expanded
+            ? $t('tunnels.entry.collapse', { name: tunnel.name })
+            : $t('tunnels.entry.expand', { name: tunnel.name })
+        "
         :aria-expanded="expanded"
         @click="expanded = !expanded"
       >
@@ -257,13 +277,17 @@ function sourceMeta(tunnel: TunnelProfile) {
                     class="public-link public-link--pending"
                   >
                     <LoaderCircle class="spin" :size="13" aria-hidden="true" />
-                    等待服务商分配链接
+                    {{ $t("tunnels.entry.waitingProvider") }}
                   </span>
                   <span v-else-if="route.run?.lastError" class="provider-route__fault">
-                    {{ route.run.lastError }}
+                    {{ $t("errors.tunnelRunFailed") }}
                   </span>
                   <span v-else class="public-link public-link--pending">
-                    {{ tunnel.isEnabled ? "尚未创建入口" : "隧道已停用" }}
+                    {{
+                      tunnel.isEnabled
+                        ? $t("tunnels.entry.noEntry")
+                        : $t("tunnels.entry.tunnelDisabled")
+                    }}
                   </span>
                 </div>
 
@@ -282,7 +306,7 @@ function sourceMeta(tunnel: TunnelProfile) {
                 <div class="provider-route__actions">
                   <UiIconButton
                     v-if="route.run?.publicUrl"
-                    label="复制此服务商链接"
+                    :label="$t('tunnels.entry.copyProviderLink')"
                     size="compact"
                     @click="copyURL(route.run.publicUrl)"
                   >
@@ -290,7 +314,7 @@ function sourceMeta(tunnel: TunnelProfile) {
                   </UiIconButton>
                   <UiIconButton
                     v-if="route.run?.publicUrl"
-                    label="显示此服务商二维码"
+                    :label="$t('tunnels.entry.showProviderQr')"
                     size="compact"
                     @click="openQR(tunnel, route.run)"
                   >
@@ -298,7 +322,7 @@ function sourceMeta(tunnel: TunnelProfile) {
                   </UiIconButton>
                   <UiIconButton
                     v-if="route.run?.publicUrl && isRunActive(route.run)"
-                    label="检查此服务商健康度"
+                    :label="$t('tunnels.entry.checkProviderHealth')"
                     size="compact"
                     :class="{ spin: busy[`health:${route.run.id}`] }"
                     :disabled="busy[`health:${route.run.id}`]"
@@ -317,7 +341,7 @@ function sourceMeta(tunnel: TunnelProfile) {
                 activeRouteCount(tunnel) > 0 &&
                 activeRouteCount(tunnel) < configuredProviderIDs(tunnel).length
               "
-              label="启动缺失路由"
+              :label="$t('tunnels.entry.startMissingRoutes')"
               tone="start"
               :disabled="busy[tunnel.id] || !tunnel.isEnabled"
               @click="emit('start', tunnel.id)"
@@ -326,7 +350,7 @@ function sourceMeta(tunnel: TunnelProfile) {
             </UiIconButton>
             <UiIconButton
               v-if="activeRouteCount(tunnel) > 0"
-              label="更新全部公网链接"
+              :label="$t('tunnels.entry.refreshAllLinks')"
               :disabled="busy[tunnel.id]"
               @click="emit('refresh', tunnel.id)"
             >
@@ -334,7 +358,7 @@ function sourceMeta(tunnel: TunnelProfile) {
             </UiIconButton>
             <UiIconButton
               v-if="activeRouteCount(tunnel) > 0"
-              label="停止全部路由"
+              :label="$t('tunnels.entry.stopAllRoutes')"
               :disabled="busy[tunnel.id]"
               @click="emit('stop', tunnel.id)"
             >
@@ -342,7 +366,7 @@ function sourceMeta(tunnel: TunnelProfile) {
             </UiIconButton>
             <UiIconButton
               v-else
-              label="启动全部路由"
+              :label="$t('tunnels.entry.startAllRoutes')"
               tone="start"
               :disabled="busy[tunnel.id] || !tunnel.isEnabled"
               @click="emit('start', tunnel.id)"
@@ -350,7 +374,11 @@ function sourceMeta(tunnel: TunnelProfile) {
               <Play :size="16" />
             </UiIconButton>
             <UiIconButton
-              :label="tunnel.isEnabled ? '停用隧道' : '启用隧道'"
+              :label="
+                tunnel.isEnabled
+                  ? $t('tunnels.entry.disableTunnel')
+                  : $t('tunnels.entry.enableTunnel')
+              "
               :tone="tunnel.isEnabled ? 'default' : 'start'"
               :class="{ 'icon-button--start': !tunnel.isEnabled }"
               :disabled="busy[tunnel.id]"
@@ -358,15 +386,15 @@ function sourceMeta(tunnel: TunnelProfile) {
             >
               <Power :size="16" />
             </UiIconButton>
-            <UiIconButton label="编辑隧道" @click="emit('edit', tunnel)">
+            <UiIconButton :label="$t('tunnels.entry.editTunnel')" @click="emit('edit', tunnel)">
               <Pencil :size="16" />
             </UiIconButton>
-            <UiIconButton label="查看运行日志" @click="emit('logs', tunnel)">
+            <UiIconButton :label="$t('tunnels.entry.viewLogs')" @click="emit('logs', tunnel)">
               <ScrollText :size="16" />
             </UiIconButton>
             <UiIconButton
               v-if="nested && removable"
-              label="删除此端口隧道"
+              :label="$t('tunnels.entry.deletePortTunnel')"
               tone="danger"
               :disabled="busy[tunnel.id]"
               @click="emit('remove', tunnel.id)"

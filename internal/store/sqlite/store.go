@@ -94,26 +94,26 @@ func (s *Store) seed(ctx context.Context) error {
 	providers := []domain.Provider{
 		{
 			ID: domain.ProviderCloudflare, Name: "Cloudflare Quick Tunnel",
-			Description: "Cloudflare 官方临时隧道，使用 cloudflared 核心。",
+			Description: "Official temporary tunnel using the managed cloudflared core.",
 			CoreMode:    domain.CoreModeManaged, Endpoint: "https://api.github.com/repos/cloudflare/cloudflared/releases/latest",
 			Priority: 0, Status: domain.HealthUnknown,
 		},
 		{
 			ID: domain.ProviderLocaltunnel, Name: "localtunnel",
-			Description: "内置 Go 客户端，通过 localtunnel 公共代理建立临时链接。",
+			Description: "Built-in Go client that creates a temporary link through the localtunnel public proxy.",
 			CoreMode:    domain.CoreModeBuiltin, Endpoint: "https://localtunnel.me",
 			Priority: 1, Status: domain.HealthUnknown,
 		},
 		{
 			ID: domain.ProviderServeo, Name: "Serveo",
-			Description: "内置 SSH 客户端，通过 serveo.net 建立临时链接。",
+			Description: "Built-in SSH client that creates a temporary link through serveo.net.",
 			CoreMode:    domain.CoreModeBuiltin, Endpoint: "https://serveo.net",
 			SSHHost: "serveo.net", SSHPort: 22, SSHUser: currentUser(),
 			Priority: 2, Status: domain.HealthUnknown,
 		},
 		{
 			ID: domain.ProviderLocalhostRun, Name: "localhost.run",
-			Description: "内置 SSH 客户端，通过 localhost.run 建立临时链接。",
+			Description: "Built-in SSH client that creates a temporary link through localhost.run.",
 			CoreMode:    domain.CoreModeBuiltin, Endpoint: "https://localhost.run",
 			SSHHost: "localhost.run", SSHPort: 22, SSHUser: currentUser(),
 			Priority: 3, Status: domain.HealthUnknown,
@@ -164,7 +164,7 @@ func (s *Store) MarkInterruptedRuns(ctx context.Context) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := s.db.ExecContext(ctx, `
 UPDATE tunnel_runs
-SET state = ?, ended_at = ?, last_error = CASE WHEN last_error = '' THEN '应用退出，运行已中断' ELSE last_error END
+SET state = ?, ended_at = ?, last_error = CASE WHEN last_error = '' THEN 'Application exited; run was interrupted' ELSE last_error END
 WHERE state IN ('STARTING', 'ONLINE', 'DEGRADED', 'STOPPING')`,
 		domain.RunInterrupted, now,
 	)

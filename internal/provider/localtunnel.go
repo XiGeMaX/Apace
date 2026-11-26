@@ -101,7 +101,11 @@ func (l Localtunnel) Start(ctx context.Context, request StartRequest) (Session, 
 	}
 	session := newSession(ctx)
 	session.emit(Event{Type: EventURL, URL: info.URL})
-	session.log("INFO", fmt.Sprintf("localtunnel 已分配 %s，建立 %d 条连接", info.URL, max(1, min(info.MaxConnCount, 4))))
+	session.log("INFO", fmt.Sprintf(
+		"localtunnel assigned %s and is opening %d connections",
+		info.URL,
+		max(1, min(info.MaxConnCount, 4)),
+	))
 
 	workers := info.MaxConnCount
 	if workers <= 0 {
@@ -132,18 +136,18 @@ func (l Localtunnel) worker(session *session, remoteHost string, remotePort int,
 			session.ctx, "tcp", net.JoinHostPort(remoteHost, strconv.Itoa(remotePort)),
 		)
 		if err != nil {
-			session.log("WARN", fmt.Sprintf("localtunnel 连接 %d 失败: %v", index+1, err))
+			session.log("WARN", fmt.Sprintf("localtunnel connection %d failed: %v", index+1, err))
 			if !sleepContext(session.ctx, 2*time.Second) {
 				return
 			}
 			continue
 		}
-		session.log("INFO", fmt.Sprintf("localtunnel 连接 %d 已建立", index+1))
+		session.log("INFO", fmt.Sprintf("localtunnel connection %d established", index+1))
 		func() {
 			defer remote.Close()
 			localConn, err := local.dial(session.ctx)
 			if err != nil {
-				session.log("WARN", fmt.Sprintf("本地地址不可达: %v", err))
+				session.log("WARN", fmt.Sprintf("Local target is unreachable: %v", err))
 				return
 			}
 			defer localConn.Close()

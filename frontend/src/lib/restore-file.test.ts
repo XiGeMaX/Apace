@@ -12,12 +12,12 @@ describe("restore file validation", () => {
   });
 
   it("rejects unsupported names", () => {
-    expect(() => validateRestoreFileName("")).toThrow("请选择一个备份文件");
+    expect(() => validateRestoreFileName("")).toThrow("Choose a backup file");
     expect(() => validateRestoreFileName("apace.zip")).toThrow("SQLite");
   });
 
   it("enforces the empty and size limits", () => {
-    expect(() => validateRestoreFileSize(0)).toThrow("空");
+    expect(() => validateRestoreFileSize(0)).toThrow("empty");
     expect(() => validateRestoreFileSize(RESTORE_MAX_BYTES + 1)).toThrow("40 MiB");
     expect(() => validateRestoreFileSize(RESTORE_MAX_BYTES)).not.toThrow();
   });

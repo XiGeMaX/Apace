@@ -1,6 +1,11 @@
 import { defineStore } from "pinia";
 import { computed, ref, toRaw } from "vue";
+import { formatDateTime, t } from "../i18n";
 import { backend, onBackendEvent } from "../lib/backend";
+import {
+  LocalizedError,
+  localizedErrorMessage,
+} from "../lib/errors";
 import {
   activeTunnelRuns,
   configuredProviderIDs,
@@ -87,7 +92,7 @@ const demoPortalServeo: TunnelRun = {
   localReachable: true,
   publicReachable: false,
   lastHealthAt: new Date(now - 38_000).toISOString(),
-  lastError: "公网响应超时",
+  lastError: t("demo.publicTimeout"),
   startedAt: new Date(now - 1_910_000).toISOString(),
 };
 
@@ -108,7 +113,7 @@ const demoPortalLocalhostRun: TunnelRun = {
 const demoTunnels: TunnelProfile[] = [
   {
     id: "tunnel-portal",
-    name: "设计预览",
+    name: t("demo.tunnelDesignPreview"),
     sourceType: "LOCAL",
     localUrl: "http://127.0.0.1:5173",
     providerId: "cloudflare",
@@ -132,7 +137,7 @@ const demoTunnels: TunnelProfile[] = [
   },
   {
     id: "tunnel-api",
-    name: "订单 API",
+    name: t("demo.tunnelOrderApi"),
     sourceType: "LOCAL",
     localUrl: "http://127.0.0.1:8088",
     providerId: "serveo",
@@ -158,13 +163,13 @@ const demoTunnels: TunnelProfile[] = [
       localReachable: true,
       publicReachable: false,
       lastHealthAt: new Date(now - 46_000).toISOString(),
-      lastError: "公网响应超时",
+      lastError: t("demo.publicTimeout"),
       startedAt: new Date(now - 4_100_000).toISOString(),
     },
   },
   {
     id: "tunnel-webhook",
-    name: "Webhook 回放",
+    name: t("demo.tunnelWebhookReplay"),
     sourceType: "LOCAL",
     localUrl: "http://127.0.0.1:4010",
     providerId: "localtunnel",
@@ -185,7 +190,7 @@ const demoProviders: Provider[] = [
   {
     id: "cloudflare",
     name: "Cloudflare Quick Tunnel",
-    description: "官方临时隧道，使用托管 cloudflared 核心。",
+    description: t("providers.descriptions.cloudflare"),
     coreMode: "MANAGED",
     corePath: "/cores/cloudflared/2026.11.0/cloudflared",
     coreVersion: "2026.11.0",
@@ -199,7 +204,7 @@ const demoProviders: Provider[] = [
   {
     id: "localtunnel",
     name: "localtunnel",
-    description: "内置 Go 客户端，公共代理建立临时链接。",
+    description: t("providers.descriptions.localtunnel"),
     coreMode: "BUILTIN",
     corePath: "",
     coreVersion: "builtin",
@@ -212,7 +217,7 @@ const demoProviders: Provider[] = [
   {
     id: "serveo",
     name: "Serveo",
-    description: "内置 SSH 客户端，通过 serveo.net 建立临时链接。",
+    description: t("providers.descriptions.serveo"),
     coreMode: "BUILTIN",
     corePath: "",
     coreVersion: "builtin",
@@ -228,7 +233,7 @@ const demoProviders: Provider[] = [
   {
     id: "localhost.run",
     name: "localhost.run",
-    description: "内置 SSH 客户端，通过 localhost.run 建立临时链接。",
+    description: t("providers.descriptions.localhostRun"),
     coreMode: "BUILTIN",
     corePath: "",
     coreVersion: "builtin",
@@ -270,28 +275,46 @@ const demoWebhookSettings: WebhookSettings = {
 };
 
 const demoWebhookEvents: WebhookEventTypeEntry[] = [
-  { type: "tunnel.log.created", description: "隧道产生一条运行日志。" },
-  { type: "tunnel.state.changed", description: "隧道运行状态发生变化。" },
-  { type: "tunnel.health.changed", description: "隧道健康检查产生新结果。" },
-  { type: "tunnel.url.changed", description: "隧道获得或更换公网地址。" },
-  { type: "tunnel.run.ended", description: "一次隧道运行结束。" },
-  { type: "webhook.test.requested", description: "用户在设置中发送的测试事件。" },
+  {
+    type: "tunnel.log.created",
+    description: t("webhooks.eventsCatalog.tunnelLogCreated"),
+  },
+  {
+    type: "tunnel.state.changed",
+    description: t("webhooks.eventsCatalog.tunnelStateChanged"),
+  },
+  {
+    type: "tunnel.health.changed",
+    description: t("webhooks.eventsCatalog.tunnelHealthChanged"),
+  },
+  {
+    type: "tunnel.url.changed",
+    description: t("webhooks.eventsCatalog.tunnelUrlChanged"),
+  },
+  {
+    type: "tunnel.run.ended",
+    description: t("webhooks.eventsCatalog.tunnelRunEnded"),
+  },
+  {
+    type: "webhook.test.requested",
+    description: t("webhooks.eventsCatalog.webhookTestRequested"),
+  },
 ];
 
 const demoVariables: VariableCatalogEntry[] = [
-  ["system.app.name", "string", "应用名称。", "系统", "none", "public"],
-  ["system.app.version", "string", "当前应用版本。", "系统", "none", "public"],
-  ["system.time.utc", "string", "当前 UTC 时间，RFC 3339 格式。", "系统", "none", "public"],
-  ["service.api.state", "string", "REST API 运行状态。", "服务", "none", "public"],
-  ["service.mcp.state", "string", "MCP 运行状态。", "服务", "none", "public"],
-  ["tunnel.id", "string", "当前隧道 ID。", "隧道", "none", "internal"],
-  ["tunnel.name", "string", "当前隧道名称。", "隧道", "none", "internal"],
-  ["tunnel.url", "string", "当前隧道的公网 HTTP(S) 地址。", "隧道", "none", "public"],
-  ["tunnel.result.status", "string", "适合通知使用的隧道结果状态。", "隧道", "none", "public"],
-  ["health.score", "number", "当前隧道健康分数。", "健康", "none", "public"],
-  ["health.state", "string", "当前隧道健康状态。", "健康", "none", "public"],
-  ["event.id", "string", "当前 Webhook 事件 ID。", "事件", "none", "internal"],
-  ["event.type", "string", "当前 Webhook 事件类型。", "事件", "none", "public"],
+  ["system.app.name", "string", t("variables.descriptions.systemAppName"), "system", "none", "public"],
+  ["system.app.version", "string", t("variables.descriptions.systemAppVersion"), "system", "none", "public"],
+  ["system.time.utc", "string", t("variables.descriptions.systemTimeUtc"), "system", "none", "public"],
+  ["service.api.state", "string", t("variables.descriptions.serviceApiState"), "service", "none", "public"],
+  ["service.mcp.state", "string", t("variables.descriptions.serviceMcpState"), "service", "none", "public"],
+  ["tunnel.id", "string", t("variables.descriptions.tunnelId"), "tunnel", "none", "internal"],
+  ["tunnel.name", "string", t("variables.descriptions.tunnelName"), "tunnel", "none", "internal"],
+  ["tunnel.url", "string", t("variables.descriptions.tunnelUrl"), "tunnel", "none", "public"],
+  ["tunnel.result.status", "string", t("variables.descriptions.tunnelResultStatus"), "tunnel", "none", "public"],
+  ["health.score", "number", t("variables.descriptions.healthScore"), "health", "none", "public"],
+  ["health.state", "string", t("variables.descriptions.healthState"), "health", "none", "public"],
+  ["event.id", "string", t("variables.descriptions.eventId"), "event", "none", "internal"],
+  ["event.type", "string", t("variables.descriptions.eventType"), "event", "none", "public"],
 ].map(([key, type, description, category, cachePolicy, sensitivity]) => ({
   key,
   token: `{${key}}`,
@@ -308,7 +331,7 @@ const demoWebhooks: Record<string, Webhook[]> = {
     {
       id: "webhook-portal-ops",
       tunnelId: "tunnel-portal",
-      name: "发布通知",
+      name: t("demo.webhookRelease"),
       state: "ACTIVE",
       urlTemplate: "https://hooks.example.com/apace?name={tunnel.name}",
       bodyTemplate:
@@ -332,7 +355,7 @@ const demoWebhooks: Record<string, Webhook[]> = {
     {
       id: "webhook-api-audit",
       tunnelId: "tunnel-api",
-      name: "审计归档",
+      name: t("demo.webhookAudit"),
       state: "PAUSED",
       urlTemplate: "https://audit.example.com/apace/{event.type}",
       eventTypes: ["tunnel.log.created", "tunnel.run.ended"],
@@ -341,7 +364,7 @@ const demoWebhooks: Record<string, Webhook[]> = {
       version: 1,
       consecutiveFailures: 2,
       lastDeliveryAt: new Date(now - 3_600_000).toISOString(),
-      lastError: "端点返回 HTTP 503",
+      lastError: t("demo.webhookEndpointError"),
       createdAt: new Date(now - 259_200_000).toISOString(),
       updatedAt: new Date(now - 3_600_000).toISOString(),
     },
@@ -354,7 +377,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-portal",
     providerId: "cloudflare",
     level: "INFO",
-    message: "健康检查通过 · 本地 12ms · 公网 214ms",
+    message: t("demo.logHealth"),
     createdAt: new Date(now - 12_000).toISOString(),
   },
   {
@@ -362,7 +385,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-portal",
     providerId: "cloudflare",
     level: "INFO",
-    message: "公网入口已建立 https://quiet-forest-17.trycloudflare.com",
+    message: t("demo.logUrl"),
     createdAt: new Date(now - 1_900_000).toISOString(),
   },
   {
@@ -370,7 +393,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-portal",
     providerId: "cloudflare",
     level: "INFO",
-    message: "cloudflared 已启动",
+    message: t("demo.logCloudflared"),
     createdAt: new Date(now - 1_920_000).toISOString(),
   },
   {
@@ -378,7 +401,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-api",
     providerId: "serveo",
     level: "WARN",
-    message: "公网健康检查连续失败 3 次，运行状态转为 DEGRADED",
+    message: t("demo.logDegraded"),
     createdAt: new Date(now - 46_000).toISOString(),
   },
   {
@@ -386,14 +409,14 @@ const demoLogs: LogEntry[] = [
     runId: "run-api",
     providerId: "serveo",
     level: "INFO",
-    message: "SSH 远端转发已创建",
+    message: t("demo.logSsh"),
     createdAt: new Date(now - 4_100_000).toISOString(),
   },
 ];
 
 export const useAppStore = defineStore("app", () => {
   const activeView = ref<ViewID>("tunnels");
-  const version = ref("0.5.9-dev");
+  const version = ref("0.8.0-dev");
   const providers = ref<Provider[]>([]);
   const tunnels = ref<TunnelProfile[]>([]);
   const api = ref<APISettings>(demoApi);
@@ -465,7 +488,7 @@ export const useAppStore = defineStore("app", () => {
   function useDemoData() {
     demoMode.value = true;
     applySnapshot({
-      version: "0.5.9-demo",
+      version: "0.8.0-demo",
       providers: structuredClone(demoProviders),
       tunnels: structuredClone(demoTunnels),
       api: structuredClone(demoApi),
@@ -490,7 +513,11 @@ export const useAppStore = defineStore("app", () => {
         useDemoData();
       }
     } catch (error) {
-      notify("error", "无法连接后端", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.backendUnavailable"),
+        localizedErrorMessage(error),
+      );
       useDemoData();
     } finally {
       loading.value = false;
@@ -538,7 +565,7 @@ export const useAppStore = defineStore("app", () => {
     try {
       await reloadSnapshot(showLoading);
     } catch (error) {
-      notify("error", "刷新失败", errorMessage(error));
+      notify("error", t("toasts.refreshFailed"), localizedErrorMessage(error));
     }
   }
 
@@ -559,7 +586,9 @@ export const useAppStore = defineStore("app", () => {
         const indexFile =
           files.find((file) => file.path === "index.html") ??
           files.find((file) => /\.html?$/i.test(file.path));
-        if (!indexFile || !hasHTMLEntry(files)) throw new Error("静态站点需要至少一个 HTML 文件");
+        if (!indexFile || !hasHTMLEntry(files)) {
+          throw new LocalizedError("errors.staticEntryRequired");
+        }
         const site: StaticSite = {
           id: crypto.randomUUID(),
           entryPath: indexFile.path,
@@ -635,11 +664,17 @@ export const useAppStore = defineStore("app", () => {
       if (input.sourceType === "LOCAL") lastLocalURL.value = input.localUrl;
       notify(
         "success",
-        "隧道已保存",
-        input.sourceType === "STATIC" ? "静态站点已挂载到所选服务商路由" : input.localUrl,
+        t("toasts.tunnelSaved"),
+        input.sourceType === "STATIC"
+          ? t("toasts.staticMounted")
+          : input.localUrl,
       );
     } catch (error) {
-      notify("error", "保存隧道失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.tunnelSaveFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy("create", false);
@@ -682,18 +717,27 @@ export const useAppStore = defineStore("app", () => {
           refreshError = error;
         }
         if (refreshError) {
-          notify("error", "隧道已创建，但列表刷新失败", errorMessage(refreshError));
+          notify(
+            "error",
+            t("toasts.tunnelSaved"),
+            localizedErrorMessage(refreshError, "toasts.refreshFailed"),
+          );
         }
       }
       const localInput = inputs.find((input) => input.sourceType === "LOCAL");
       if (localInput) lastLocalURL.value = localInput.localUrl;
       notify(
         "success",
-        inputs.length > 1 ? `已创建 ${inputs.length} 条端口隧道` : "隧道已保存",
         inputs.length > 1
-          ? `${localInput?.localUrl ?? ""} 等 ${inputs.length} 个入口`
+          ? t("toasts.tunnelsCreated", { count: inputs.length })
+          : t("toasts.tunnelSaved"),
+        inputs.length > 1
+          ? t("toasts.tunnelsCreatedDetail", {
+              url: localInput?.localUrl ?? "",
+              count: inputs.length,
+            })
           : inputs[0]?.sourceType === "STATIC"
-            ? "静态站点已挂载到所选服务商路由"
+            ? t("toasts.staticMounted")
             : inputs[0]?.localUrl,
       );
     } catch (error) {
@@ -702,8 +746,12 @@ export const useAppStore = defineStore("app", () => {
       }
       notify(
         "error",
-        inputs.length > 1 ? "批量创建隧道失败" : "保存隧道失败",
-        created > 0 ? `已创建 ${created} 条，剩余配置未保存：${errorMessage(error)}` : errorMessage(error),
+        inputs.length > 1
+          ? t("toasts.batchCreateFailed")
+          : t("toasts.tunnelSaveFailed"),
+        created > 0
+          ? t("toasts.partialCreateFailed", { created })
+          : localizedErrorMessage(error),
       );
       throw error;
     } finally {
@@ -737,9 +785,13 @@ export const useAppStore = defineStore("app", () => {
         await refresh(false);
       }
       if (input.sourceType === "LOCAL" && input.localUrl) lastLocalURL.value = input.localUrl;
-      notify("success", "隧道配置已更新");
+      notify("success", t("toasts.tunnelUpdated"));
     } catch (error) {
-      notify("error", "更新隧道失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.tunnelUpdateFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy(id, false);
@@ -755,9 +807,9 @@ export const useAppStore = defineStore("app", () => {
         await backend.deleteTunnel(id);
         await refresh(false);
       }
-      notify("info", "隧道已删除");
+      notify("info", t("toasts.tunnelDeleted"));
     } catch (error) {
-      notify("error", "删除失败", errorMessage(error));
+      notify("error", t("toasts.deleteFailed"), localizedErrorMessage(error));
       throw error;
     } finally {
       markBusy(id, false);
@@ -774,7 +826,11 @@ export const useAppStore = defineStore("app", () => {
         await refresh(false);
       }
     } catch (error) {
-      notify("error", replaceActive ? "更新链接失败" : "启动失败", errorMessage(error));
+      notify(
+        "error",
+        replaceActive ? t("toasts.linkRefreshFailed") : t("toasts.startFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(id, false);
     }
@@ -798,9 +854,9 @@ export const useAppStore = defineStore("app", () => {
         await backend.stopTunnel(id);
         await refresh(false);
       }
-      notify("info", "隧道已停止");
+      notify("info", t("toasts.tunnelStopped"));
     } catch (error) {
-      notify("error", "停止失败", errorMessage(error));
+      notify("error", t("toasts.stopFailed"), localizedErrorMessage(error));
     } finally {
       markBusy(id, false);
     }
@@ -815,9 +871,17 @@ export const useAppStore = defineStore("app", () => {
         await backend.refreshTunnelLink(id);
         await refresh(false);
       }
-      notify("success", "已生成新链接", "旧链接随之失效");
+      notify(
+        "success",
+        t("toasts.newLink"),
+        t("toasts.oldLinkInvalid"),
+      );
     } catch (error) {
-      notify("error", "更新链接失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.linkRefreshFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(id, false);
     }
@@ -840,9 +904,13 @@ export const useAppStore = defineStore("app", () => {
         await backend.changeTunnelProvider(id, providerId);
         await refresh(false);
       }
-      notify("success", "服务商已更换");
+      notify("success", t("toasts.providerChanged"));
     } catch (error) {
-      notify("error", "更换服务商失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.providerChangeFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(id, false);
     }
@@ -875,11 +943,17 @@ export const useAppStore = defineStore("app", () => {
       }
       notify(
         "success",
-        enabled ? "隧道已启用" : "隧道已停用",
-        enabled ? "现在可以重新启动这条隧道。" : "运行已停止，自动启动已禁止。",
+        enabled ? t("toasts.tunnelEnabled") : t("toasts.tunnelDisabled"),
+        enabled
+          ? t("toasts.tunnelEnabledDetail")
+          : t("toasts.tunnelDisabledDetail"),
       );
     } catch (error) {
-      notify("error", enabled ? "启用隧道失败" : "停用隧道失败", errorMessage(error));
+      notify(
+        "error",
+        enabled ? t("toasts.enableFailed") : t("toasts.disableFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy(id, false);
@@ -910,10 +984,23 @@ export const useAppStore = defineStore("app", () => {
         result = await backend.checkTunnelHealth(id, runId);
         await refresh(false);
       }
-      notify("success", "健康检查完成", result ? `得分 ${result.score} · ${result.latencyMs}ms` : undefined);
+      notify(
+        "success",
+        t("toasts.healthComplete"),
+        result
+          ? t("toasts.healthDetail", {
+              score: result.score,
+              latency: result.latencyMs,
+            })
+          : undefined,
+      );
       return result;
     } catch (error) {
-      notify("error", "健康检查失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.healthFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(busyKey, false);
     }
@@ -928,7 +1015,7 @@ export const useAppStore = defineStore("app", () => {
     try {
       logs.value[id] = await backend.listLogs(id);
     } catch (error) {
-      notify("error", "读取日志失败", errorMessage(error));
+      notify("error", t("toasts.logsFailed"), localizedErrorMessage(error));
     }
   }
 
@@ -945,9 +1032,13 @@ export const useAppStore = defineStore("app", () => {
         await backend.checkProvider(id);
         await refresh(false);
       }
-      notify("success", "核心检查完成");
+      notify("success", t("toasts.coreCheckComplete"));
     } catch (error) {
-      notify("error", "核心检查失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.coreCheckFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(`provider:${id}`, false);
     }
@@ -966,9 +1057,13 @@ export const useAppStore = defineStore("app", () => {
       } else {
         await backend.installProviderCore(id);
       }
-      notify("success", "核心更新已开始");
+      notify("success", t("toasts.coreUpdateStarted"));
     } catch (error) {
-      notify("error", "核心更新失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.coreUpdateFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(`provider:${id}`, false);
     }
@@ -982,9 +1077,13 @@ export const useAppStore = defineStore("app", () => {
       } else {
         await backend.rollbackProviderCore(id);
       }
-      notify("success", "核心回滚已开始");
+      notify("success", t("toasts.coreRollbackStarted"));
     } catch (error) {
-      notify("error", "核心回滚失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.coreRollbackFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(`provider:${id}`, false);
     }
@@ -1000,9 +1099,13 @@ export const useAppStore = defineStore("app", () => {
         await backend.updateProvider(id, input);
         await refresh(false);
       }
-      notify("success", "服务商配置已保存");
+      notify("success", t("toasts.providerSaved"));
     } catch (error) {
-      notify("error", "保存服务商配置失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.providerSaveFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy(`provider:${id}`, false);
     }
@@ -1035,10 +1138,12 @@ export const useAppStore = defineStore("app", () => {
       }
       notify(
         "success",
-        api.value.enabled ? "本机接口已启用" : "本机接口已关闭",
         api.value.enabled
-          ? `REST 与 MCP 同步监听 ${api.value.listen}`
-          : "REST 与 MCP 已停止监听",
+          ? t("toasts.interfaceEnabled")
+          : t("toasts.interfaceDisabled"),
+        api.value.enabled
+          ? t("toasts.interfaceEnabledDetail", { address: api.value.listen })
+          : t("toasts.interfaceDisabledDetail"),
       );
     } catch (error) {
       if (!demoMode.value) {
@@ -1049,7 +1154,11 @@ export const useAppStore = defineStore("app", () => {
         api.value = apiSettings;
         mcp.value = mcpSettings;
       }
-      notify("error", "更新本机接口设置失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.interfaceUpdateFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy("interface", false);
@@ -1069,7 +1178,7 @@ export const useAppStore = defineStore("app", () => {
           mcp.value.permission !== "FULL" &&
           !acknowledgeRisk
         ) {
-          throw new Error("完全权限需要确认风险");
+          throw new LocalizedError("errors.fullPermissionRisk");
         }
         mcp.value = {
           ...mcp.value,
@@ -1093,14 +1202,25 @@ export const useAppStore = defineStore("app", () => {
       }
       notify(
         "success",
-        enabled ? "MCP 已启用" : "MCP 设置已保存",
-        `权限：${permission === "BASIC" ? "基础" : permission === "ADVANCED" ? "进阶" : "完全"}`,
+        enabled ? t("toasts.mcpEnabled") : t("toasts.mcpSaved"),
+        t("toasts.mcpPermission", {
+          permission:
+            permission === "BASIC"
+              ? t("settings.permissionBasicLabel")
+              : permission === "ADVANCED"
+                ? t("settings.permissionAdvancedLabel")
+                : t("settings.permissionFullLabel"),
+        }),
       );
     } catch (error) {
       if (!demoMode.value) {
         mcp.value = await backend.getMCPSettings().catch(() => mcp.value);
       }
-      notify("error", "更新 MCP 设置失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.mcpUpdateFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy("mcp", false);
@@ -1115,12 +1235,21 @@ export const useAppStore = defineStore("app", () => {
         : await backend.updateWebhookSettings(input);
       notify(
         "success",
-        webhookSettings.value.enabled ? "Webhook 投递已启用" : "Webhook 投递已暂停",
-        `超时 ${webhookSettings.value.timeoutSeconds}s · 最多 ${webhookSettings.value.maxAttempts} 次`,
+        webhookSettings.value.enabled
+          ? t("toasts.webhookEnabled")
+          : t("toasts.webhookPaused"),
+        t("toasts.webhookSettingsDetail", {
+          timeout: webhookSettings.value.timeoutSeconds,
+          attempts: webhookSettings.value.maxAttempts,
+        }),
       );
       return webhookSettings.value;
     } catch (error) {
-      notify("error", "保存 Webhook 设置失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.webhookSettingsFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy("webhooks", false);
@@ -1172,10 +1301,18 @@ export const useAppStore = defineStore("app", () => {
       } else {
         created = await backend.createWebhook(tunnelId, input);
       }
-      notify("success", "Webhook 已创建", "签名密钥只显示一次");
+      notify(
+        "success",
+        t("toasts.webhookCreated"),
+        t("toasts.secretOnce"),
+      );
       return created;
     } catch (error) {
-      notify("error", "创建 Webhook 失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.webhookCreateFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy(`webhooks:${tunnelId}`, false);
@@ -1194,8 +1331,10 @@ export const useAppStore = defineStore("app", () => {
         const current = demoWebhookStore.value[tunnelId]?.find(
           (webhook) => webhook.id === webhookId,
         );
-        if (!current) throw new Error("Webhook 不存在");
-        if (current.version !== input.version) throw new Error("Webhook 已被其他操作更新");
+        if (!current) throw new LocalizedError("errors.webhookNotFound");
+        if (current.version !== input.version) {
+          throw new LocalizedError("errors.webhookChanged");
+        }
         updated = {
           ...current,
           ...input,
@@ -1213,10 +1352,18 @@ export const useAppStore = defineStore("app", () => {
       } else {
         updated = await backend.updateWebhook(tunnelId, webhookId, input);
       }
-      notify("success", "Webhook 已保存", input.signingSecret ? "签名密钥已轮换" : undefined);
+      notify(
+        "success",
+        t("toasts.webhookSaved"),
+        input.signingSecret ? t("toasts.webhookSecretRotated") : undefined,
+      );
       return updated;
     } catch (error) {
-      notify("error", "保存 Webhook 失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.webhookSaveFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy(`webhooks:${tunnelId}`, false);
@@ -1236,9 +1383,13 @@ export const useAppStore = defineStore("app", () => {
       } else {
         await backend.deleteWebhook(tunnelId, webhookId);
       }
-      notify("info", "Webhook 已删除");
+      notify("info", t("toasts.webhookDeleted"));
     } catch (error) {
-      notify("error", "删除 Webhook 失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.webhookDeleteFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     } finally {
       markBusy(`webhooks:${tunnelId}`, false);
@@ -1255,11 +1406,19 @@ export const useAppStore = defineStore("app", () => {
         ? demoDelivery(tunnelId, webhookId, eventType || "webhook.test.requested")
         : await backend.sendWebhookTest(tunnelId, webhookId, eventType);
       if (demoMode.value) demoDeliveries.value = [delivery, ...demoDeliveries.value];
-      notify("success", "测试事件已排队", "可稍后在投递记录中查看结果");
+      notify(
+        "success",
+        t("toasts.testQueued"),
+        t("toasts.testQueuedDetail"),
+      );
       webhookRevision.value += 1;
       return delivery;
     } catch (error) {
-      notify("error", "发送测试事件失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.testFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     }
   }
@@ -1291,11 +1450,15 @@ export const useAppStore = defineStore("app", () => {
         ? demoDelivery(tunnelId, webhookId, "webhook.test.requested")
         : await backend.replayWebhookDelivery(tunnelId, webhookId, deliveryId);
       if (demoMode.value) demoDeliveries.value = [delivery, ...demoDeliveries.value];
-      notify("success", "投递已重新排队");
+      notify("success", t("toasts.deliveryQueued"));
       webhookRevision.value += 1;
       return delivery;
     } catch (error) {
-      notify("error", "重放投递失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.replayFailed"),
+        localizedErrorMessage(error),
+      );
       throw error;
     }
   }
@@ -1358,10 +1521,10 @@ export const useAppStore = defineStore("app", () => {
       } else {
         backup = await backend.backupData();
       }
-      notify("success", "数据备份完成", backup.path);
+      notify("success", t("toasts.backupComplete"), backup.path);
       return backup;
     } catch (error) {
-      notify("error", "数据备份失败", errorMessage(error));
+      notify("error", t("toasts.backupFailed"), localizedErrorMessage(error));
       throw error;
     } finally {
       markBusy("backup", false);
@@ -1403,21 +1566,30 @@ export const useAppStore = defineStore("app", () => {
         } catch (error) {
           info.warnings = [
             ...(info.warnings ?? []),
-            `数据已恢复，但界面刷新失败：${errorMessage(error)}`,
+            localizedErrorMessage(error, "toasts.refreshFailed"),
           ];
         }
       }
 
-      const restoredAt = new Date(info.restoredAt).toLocaleString("zh-CN", {
-        hour12: false,
-      });
-      notify("success", "数据恢复完成", `${restoredAt} · 安全快照 ${info.safetyBackup.path}`);
+      const restoredAt = formatDateTime(info.restoredAt);
+      notify(
+        "success",
+        t("toasts.restoreComplete"),
+        t("toasts.restoreDetail", {
+          time: restoredAt,
+          path: info.safetyBackup.path,
+        }),
+      );
       if (info.warnings?.length) {
-        notify("info", "恢复提示", info.warnings.join("；"));
+        notify(
+          "info",
+          t("toasts.restoreWarnings"),
+          t("toasts.restoreWarningsDetail", { count: info.warnings.length }),
+        );
       }
       return info;
     } catch (error) {
-      notify("error", "恢复数据失败", errorMessage(error));
+      notify("error", t("toasts.restoreFailed"), localizedErrorMessage(error));
       throw error;
     } finally {
       markBusy("restore", false);
@@ -1435,9 +1607,17 @@ export const useAppStore = defineStore("app", () => {
         api.value = await backend.rotateAPIToken();
         apiToken.value = await backend.revealAPIToken();
       }
-      notify("success", "Token 已轮换", "旧 Token 已立即失效");
+      notify(
+        "success",
+        t("toasts.tokenRotated"),
+        t("toasts.tokenInvalidated"),
+      );
     } catch (error) {
-      notify("error", "轮换 Token 失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.tokenRotationFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy("token", false);
     }
@@ -1460,9 +1640,17 @@ export const useAppStore = defineStore("app", () => {
         mcp.value = await backend.rotateMCPToken();
         mcpToken.value = await backend.revealMCPToken();
       }
-      notify("success", "MCP Token 已轮换", "旧 MCP Token 已立即失效，REST Token 不受影响");
+      notify(
+        "success",
+        t("toasts.mcpTokenRotated"),
+        t("toasts.mcpTokenInvalidated"),
+      );
     } catch (error) {
-      notify("error", "轮换 MCP Token 失败", errorMessage(error));
+      notify(
+        "error",
+        t("toasts.mcpTokenRotationFailed"),
+        localizedErrorMessage(error),
+      );
     } finally {
       markBusy("mcp-token", false);
     }
@@ -1482,12 +1670,16 @@ export const useAppStore = defineStore("app", () => {
     await backend.openExternalURL(url);
   }
 
-  async function copyText(value: string, label = "已复制") {
+  async function copyText(value: string, label = t("toasts.copied")) {
     try {
       await navigator.clipboard.writeText(value);
       notify("success", label);
     } catch {
-      notify("error", "无法访问剪贴板", "请手动选择文本复制");
+      notify(
+        "error",
+        t("toasts.clipboardUnavailable"),
+        t("toasts.clipboardManual"),
+      );
     }
   }
 
@@ -1606,11 +1798,6 @@ export const useAppStore = defineStore("app", () => {
     dismissToast,
   };
 });
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
-}
 
 function base64URL(bytes: Uint8Array): string {
   let binary = "";

@@ -55,26 +55,26 @@ func (s *Service) newVariableRegistry() *variables.Registry {
 
 func (s *Service) variableProviders() []variableProviderSpec {
 	const (
-		categorySystem  = "系统"
-		categoryService = "服务"
-		categoryTunnel  = "隧道"
-		categoryHealth  = "健康"
-		categoryEvent   = "事件"
+		categorySystem  = "System"
+		categoryService = "Service"
+		categoryTunnel  = "Tunnel"
+		categoryHealth  = "Health"
+		categoryEvent   = "Event"
 	)
 	return []variableProviderSpec{
 		{
 			key: "system.app.name", valueType: variables.ValueTypeString,
-			category: categorySystem, description: "应用名称。", sensitivity: variables.SensitivityPublic,
+			category: categorySystem, description: "Application name.", sensitivity: variables.SensitivityPublic,
 			resolve: func(context.Context) (any, error) { return "Apace", nil },
 		},
 		{
 			key: "system.app.version", valueType: variables.ValueTypeString,
-			category: categorySystem, description: "当前应用版本。", sensitivity: variables.SensitivityPublic,
+			category: categorySystem, description: "Current application version.", sensitivity: variables.SensitivityPublic,
 			resolve: func(context.Context) (any, error) { return s.version, nil },
 		},
 		{
-			key: "system.app.uptime_seconds", valueType: variables.ValueTypeNumber, unit: "秒",
-			category: categorySystem, description: "应用本次启动后的运行秒数。",
+			key: "system.app.uptime_seconds", valueType: variables.ValueTypeNumber, unit: "seconds",
+			category: categorySystem, description: "Seconds since the application started.",
 			policy: variables.CacheTTL, ttl: 5 * time.Second, sensitivity: variables.SensitivityPublic,
 			resolve: func(context.Context) (any, error) {
 				return int64(time.Since(s.started).Seconds()), nil
@@ -82,23 +82,23 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "system.time.utc", valueType: variables.ValueTypeString,
-			category: categorySystem, description: "当前 UTC 时间，RFC 3339 格式。",
+			category: categorySystem, description: "Current UTC time in RFC 3339 format.",
 			sensitivity: variables.SensitivityPublic,
 			resolve:     func(context.Context) (any, error) { return time.Now().UTC().Format(time.RFC3339), nil },
 		},
 		{
 			key: "system.os", valueType: variables.ValueTypeString,
-			category: categorySystem, description: "当前操作系统。", sensitivity: variables.SensitivityPublic,
+			category: categorySystem, description: "Current operating system.", sensitivity: variables.SensitivityPublic,
 			resolve: func(context.Context) (any, error) { return runtime.GOOS, nil },
 		},
 		{
 			key: "system.arch", valueType: variables.ValueTypeString,
-			category: categorySystem, description: "当前处理器架构。", sensitivity: variables.SensitivityPublic,
+			category: categorySystem, description: "Current processor architecture.", sensitivity: variables.SensitivityPublic,
 			resolve: func(context.Context) (any, error) { return runtime.GOARCH, nil },
 		},
 		{
 			key: "service.api.state", valueType: variables.ValueTypeString,
-			category: categoryService, description: "REST API 运行状态。", sensitivity: variables.SensitivityPublic,
+			category: categoryService, description: "REST API runtime state.", sensitivity: variables.SensitivityPublic,
 			resolve: func(context.Context) (any, error) {
 				s.mu.RLock()
 				defer s.mu.RUnlock()
@@ -110,7 +110,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "service.mcp.state", valueType: variables.ValueTypeString,
-			category: categoryService, description: "MCP 运行状态。", sensitivity: variables.SensitivityPublic,
+			category: categoryService, description: "MCP runtime state.", sensitivity: variables.SensitivityPublic,
 			resolve: func(context.Context) (any, error) {
 				s.mu.RLock()
 				defer s.mu.RUnlock()
@@ -121,8 +121,8 @@ func (s *Service) variableProviders() []variableProviderSpec {
 			},
 		},
 		{
-			key: "service.tunnels.total", valueType: variables.ValueTypeNumber, unit: "个",
-			category: categoryService, description: "已配置隧道总数。",
+			key: "service.tunnels.total", valueType: variables.ValueTypeNumber, unit: "tunnels",
+			category: categoryService, description: "Total number of configured tunnels.",
 			policy: variables.CacheTTL, ttl: 5 * time.Second, sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				tunnels, err := s.store.Tunnels(ctx)
@@ -133,8 +133,8 @@ func (s *Service) variableProviders() []variableProviderSpec {
 			},
 		},
 		{
-			key: "service.tunnels.online", valueType: variables.ValueTypeNumber, unit: "个",
-			category: categoryService, description: "至少有一条路由在线的隧道数量。",
+			key: "service.tunnels.online", valueType: variables.ValueTypeNumber, unit: "tunnels",
+			category: categoryService, description: "Number of tunnels with at least one online route.",
 			policy: variables.CacheTTL, ttl: 5 * time.Second, sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				tunnels, err := s.store.Tunnels(ctx)
@@ -155,7 +155,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "service.health.state", valueType: variables.ValueTypeString,
-			category: categoryHealth, description: "应用整体健康状态：HEALTHY、DEGRADED 或 UNAVAILABLE。",
+			category: categoryHealth, description: "Overall app health state: HEALTHY, DEGRADED, or UNAVAILABLE.",
 			policy: variables.CacheTTL, ttl: 5 * time.Second, sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				state, _, err := s.aggregateHealth(ctx)
@@ -164,7 +164,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "service.health.summary", valueType: variables.ValueTypeString,
-			category: categoryHealth, description: "应用整体健康摘要。",
+			category: categoryHealth, description: "Overall app health summary.",
 			policy: variables.CacheTTL, ttl: 5 * time.Second, sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				state, summary, err := s.aggregateHealth(ctx)
@@ -176,7 +176,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.id", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前隧道 ID。", sensitivity: variables.SensitivityInternal,
+			category: categoryTunnel, description: "Current tunnel ID.", sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -187,7 +187,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.name", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前隧道名称。", sensitivity: variables.SensitivityInternal,
+			category: categoryTunnel, description: "Current tunnel name.", sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -198,7 +198,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.provider", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前首选隧道服务商。", sensitivity: variables.SensitivityPublic,
+			category: categoryTunnel, description: "Current preferred tunnel provider.", sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -209,7 +209,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.local_url", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "隧道本地目标地址。", sensitivity: variables.SensitivityInternal,
+			category: categoryTunnel, description: "Tunnel local target address.", sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -220,7 +220,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.state", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前隧道路由状态。", sensitivity: variables.SensitivityPublic,
+			category: categoryTunnel, description: "Current tunnel route state.", sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -234,7 +234,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.url", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前隧道的公网 HTTP(S) 地址。",
+			category: categoryTunnel, description: "Current public HTTP(S) address for the tunnel.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -249,7 +249,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.run.id", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前隧道运行 ID。", sensitivity: variables.SensitivityInternal,
+			category: categoryTunnel, description: "Current tunnel run ID.", sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -263,7 +263,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.run.started_at", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前运行开始时间，RFC 3339 格式。",
+			category: categoryTunnel, description: "Current run start time in RFC 3339 format.",
 			sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -278,7 +278,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.run.ended_at", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前运行结束时间，RFC 3339 格式；运行中为空。",
+			category: categoryTunnel, description: "Current run end time in RFC 3339 format. Empty while running.",
 			sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -293,7 +293,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.run.error", valueType: variables.ValueTypeString,
-			category: categoryTunnel, description: "当前运行最近一次错误；无错误时为空字符串。",
+			category: categoryTunnel, description: "Most recent error for the current run. Empty when there is no error.",
 			sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -307,8 +307,8 @@ func (s *Service) variableProviders() []variableProviderSpec {
 			},
 		},
 		{
-			key: "health.score", valueType: variables.ValueTypeNumber, unit: "分",
-			category: categoryHealth, description: "当前隧道健康分数。", sensitivity: variables.SensitivityPublic,
+			key: "health.score", valueType: variables.ValueTypeNumber, unit: "points",
+			category: categoryHealth, description: "Current tunnel health score.", sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -322,7 +322,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "health.state", valueType: variables.ValueTypeString,
-			category: categoryHealth, description: "当前隧道健康状态。", sensitivity: variables.SensitivityPublic,
+			category: categoryHealth, description: "Current tunnel health state.", sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -335,8 +335,8 @@ func (s *Service) variableProviders() []variableProviderSpec {
 			},
 		},
 		{
-			key: "health.latency_ms", valueType: variables.ValueTypeNumber, unit: "毫秒",
-			category: categoryHealth, description: "最近一次公网健康检查延迟。",
+			key: "health.latency_ms", valueType: variables.ValueTypeNumber, unit: "ms",
+			category: categoryHealth, description: "Most recent public health check latency.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -351,7 +351,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "health.local_reachable", valueType: variables.ValueTypeBoolean,
-			category: categoryHealth, description: "本地目标最近一次是否可达。",
+			category: categoryHealth, description: "Whether the local target was reachable during the most recent check.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -363,7 +363,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "health.public_reachable", valueType: variables.ValueTypeBoolean,
-			category: categoryHealth, description: "公网入口最近一次是否可达。",
+			category: categoryHealth, description: "Whether the public entry point was reachable during the most recent check.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -375,7 +375,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "health.checked_at", valueType: variables.ValueTypeString,
-			category: categoryHealth, description: "最近健康检查时间，RFC 3339 格式。",
+			category: categoryHealth, description: "Most recent health check time in RFC 3339 format.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -390,7 +390,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.result.status", valueType: variables.ValueTypeString,
-			category: categoryHealth, description: "适合通知使用的隧道结果状态。",
+			category: categoryHealth, description: "Tunnel result status suitable for notifications.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -402,7 +402,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "tunnel.result.summary", valueType: variables.ValueTypeString,
-			category: categoryHealth, description: "适合通知正文使用的隧道状态摘要。",
+			category: categoryHealth, description: "Tunnel status summary suitable for notification bodies.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -414,7 +414,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "event.id", valueType: variables.ValueTypeString,
-			category: categoryEvent, description: "当前 Webhook 事件 ID。", sensitivity: variables.SensitivityInternal,
+			category: categoryEvent, description: "Current webhook event ID.", sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -428,7 +428,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "event.type", valueType: variables.ValueTypeString,
-			category: categoryEvent, description: "当前 Webhook 事件类型。", sensitivity: variables.SensitivityPublic,
+			category: categoryEvent, description: "Current webhook event type.", sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
 				if err != nil {
@@ -442,7 +442,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "event.occurred_at", valueType: variables.ValueTypeString,
-			category: categoryEvent, description: "Webhook 事件发生时间，RFC 3339 格式。",
+			category: categoryEvent, description: "Webhook event time in RFC 3339 format.",
 			sensitivity: variables.SensitivityPublic,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -457,7 +457,7 @@ func (s *Service) variableProviders() []variableProviderSpec {
 		},
 		{
 			key: "event.run_id", valueType: variables.ValueTypeString,
-			category: categoryEvent, description: "Webhook 事件关联的运行 ID。",
+			category: categoryEvent, description: "Run ID associated with the webhook event.",
 			sensitivity: variables.SensitivityInternal,
 			resolve: func(ctx context.Context) (any, error) {
 				scope, err := tunnelScope(ctx)
@@ -577,7 +577,7 @@ func tunnelResultSummary(tunnel domain.TunnelProfile, run *domain.TunnelRun) str
 			parts = append(parts, string(run.HealthState))
 		}
 		if run.HealthScore > 0 {
-			parts = append(parts, fmt.Sprintf("%d 分", run.HealthScore))
+			parts = append(parts, fmt.Sprintf("%d points", run.HealthScore))
 		}
 		if run.LastError != "" {
 			parts = append(parts, run.LastError)
@@ -609,7 +609,13 @@ func (s *Service) aggregateHealth(ctx context.Context) (string, string, error) {
 			}
 		}
 	}
-	summary := fmt.Sprintf("%d 条路由，%d 条在线，%d 条降级，%d 条失败", totalRuns, onlineRuns, degradedRuns, failedRuns)
+	summary := fmt.Sprintf(
+		"%d routes, %d online, %d degraded, %d failed",
+		totalRuns,
+		onlineRuns,
+		degradedRuns,
+		failedRuns,
+	)
 	switch {
 	case totalRuns == 0:
 		return "UNAVAILABLE", summary, nil

@@ -71,7 +71,7 @@ describe("tunnel port input", () => {
   it("creates concise tunnel names", () => {
     const target = hostTargetFromAddress("http://192.168.1.20")!;
 
-    expect(hostTunnelName("开发服务", 8080)).toBe("开发服务 · 8080");
+    expect(hostTunnelName("Development", 8080)).toBe("Development · 8080");
     expect(defaultHostTunnelName(target, 8080)).toBe("192.168.1.20:8080");
   });
 });

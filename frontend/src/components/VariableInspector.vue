@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { Braces, Copy, LoaderCircle, Play, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { localizedErrorMessage } from "../lib/errors";
+import {
+  variableCategoryLabel,
+  variableDescription,
+} from "../lib/variable-catalog";
 import type {
   VariableCatalogEntry,
   VariablePreviewInput,
@@ -20,6 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   copy: [value: string, label?: string];
 }>();
+const { t } = useI18n();
 
 const query = ref("");
 const template = ref(
@@ -29,14 +36,14 @@ const destination = ref("url");
 const result = ref<VariablePreviewResult>();
 const error = ref("");
 const previewing = ref(false);
-const destinationOptions = [
-  { value: "text", label: "纯文本" },
-  { value: "url", label: "完整 URL" },
-  { value: "url_component", label: "URL 参数" },
-  { value: "json", label: "JSON 值" },
-  { value: "header", label: "HTTP Header" },
-  { value: "script_argument", label: "脚本参数" },
-];
+const destinationOptions = computed(() => [
+  { value: "text", label: t("variables.destination.text") },
+  { value: "url", label: t("variables.destination.url") },
+  { value: "url_component", label: t("variables.destination.urlComponent") },
+  { value: "json", label: t("variables.destination.json") },
+  { value: "header", label: t("variables.destination.header") },
+  { value: "script_argument", label: t("variables.destination.scriptArgument") },
+]);
 
 const filtered = computed(() => {
   const needle = query.value.trim().toLocaleLowerCase();
@@ -57,16 +64,16 @@ const groups = computed(() => {
   }
   return [...grouped.entries()];
 });
-const cacheLabel: Record<string, string> = {
-  none: "实时",
-  ttl: "TTL",
-  snapshot: "快照",
-};
-const sensitivityLabel: Record<string, string> = {
-  public: "公开",
-  internal: "内部",
-  secret: "敏感",
-};
+function cacheLabel(state: string) {
+  if (state === "none") return t("variables.cache.live");
+  if (state === "snapshot") return t("variables.cache.snapshot");
+  return state.toUpperCase();
+}
+
+function sensitivityLabel(value: string) {
+  const key = `variables.sensitivity.${value}`;
+  return t(key) === key ? value : t(key);
+}
 
 async function runPreview() {
   if (!template.value.trim() || previewing.value) return;
@@ -80,8 +87,7 @@ async function runPreview() {
     });
   } catch (previewError) {
     result.value = undefined;
-    error.value =
-      previewError instanceof Error ? previewError.message : String(previewError);
+    error.value = localizedErrorMessage(previewError);
   } finally {
     previewing.value = false;
   }
@@ -95,7 +101,7 @@ async function runPreview() {
         <UiSelect
           v-model="destination"
           :options="destinationOptions"
-          label="变量编码目标"
+          :label="$t('variables.encodingTarget')"
         />
         <UiButton
           variant="secondary"
@@ -105,7 +111,7 @@ async function runPreview() {
         >
           <LoaderCircle v-if="previewing" class="spin" :size="15" aria-hidden="true" />
           <Play v-else :size="15" aria-hidden="true" />
-          求值
+          {{ $t("variables.evaluate") }}
         </UiButton>
       </div>
       <textarea
@@ -113,13 +119,17 @@ async function runPreview() {
         class="variable-preview__input"
         rows="3"
         spellcheck="false"
-        aria-label="变量模板"
-        placeholder="输入包含 {variable} 的模板"
+        :aria-label="$t('variables.template')"
+        :placeholder="$t('variables.templatePlaceholder')"
       ></textarea>
       <div v-if="result" class="variable-preview__result">
         <div class="variable-preview__result-heading">
-          <span>求值结果</span>
-          <UiIconButton label="复制求值结果" size="compact" @click="emit('copy', result.output)">
+          <span>{{ $t("variables.result") }}</span>
+          <UiIconButton
+            :label="$t('variables.copyResult')"
+            size="compact"
+            @click="emit('copy', result.output)"
+          >
             <Copy :size="14" />
           </UiIconButton>
         </div>
@@ -127,7 +137,7 @@ async function runPreview() {
         <div v-if="result.traces.length" class="variable-preview__traces">
           <span v-for="trace in result.traces" :key="`${trace.key}-${trace.start}`">
             {{ trace.key }}
-            <small>{{ trace.type }} · {{ cacheLabel[trace.cacheState] ?? trace.cacheState }}</small>
+            <small>{{ trace.type }} · {{ cacheLabel(trace.cacheState) }}</small>
           </span>
         </div>
       </div>
@@ -138,38 +148,50 @@ async function runPreview() {
       <div class="variable-catalog__heading">
         <span>
           <Braces :size="15" aria-hidden="true" />
-          <strong>变量目录</strong>
-          <small>{{ filtered.length }} 个可注册变量</small>
+          <strong>{{ $t("variables.catalog") }}</strong>
+          <small>{{ $t("variables.catalogCount", { count: filtered.length }) }}</small>
         </span>
         <label class="variable-search">
           <Search :size="14" aria-hidden="true" />
-          <UiInput v-model="query" placeholder="筛选变量" aria-label="筛选变量" />
+          <UiInput
+            v-model="query"
+            :placeholder="$t('variables.filter')"
+            :aria-label="$t('variables.filter')"
+          />
         </label>
       </div>
 
       <div class="variable-catalog__groups">
         <section v-for="[category, entries] in groups" :key="category">
-          <h4>{{ category }}</h4>
+          <h4>{{ variableCategoryLabel(entries[0]!) }}</h4>
           <button
             v-for="variable in entries"
             :key="variable.key"
             type="button"
             class="variable-row"
-            :aria-label="`复制变量 ${variable.token}`"
-            @click="emit('copy', variable.token, `已复制 ${variable.token}`)"
+            :aria-label="$t('variables.copyVariable', { token: variable.token })"
+            @click="
+              emit(
+                'copy',
+                variable.token,
+                $t('variables.copiedVariable', { token: variable.token }),
+              )
+            "
           >
             <code>{{ variable.token }}</code>
-            <span>{{ variable.description }}</span>
+            <span>{{ variableDescription(variable) }}</span>
             <small>
               {{ variable.type }}
-              <b>{{ cacheLabel[variable.cachePolicy] ?? variable.cachePolicy }}</b>
-              <b>{{ sensitivityLabel[variable.sensitivity] ?? variable.sensitivity }}</b>
+              <b>{{ cacheLabel(variable.cachePolicy) }}</b>
+              <b>{{ sensitivityLabel(variable.sensitivity) }}</b>
             </small>
             <Copy :size="13" aria-hidden="true" />
           </button>
         </section>
       </div>
-      <p v-if="!filtered.length" class="variable-catalog__empty">没有匹配的变量。</p>
+      <p v-if="!filtered.length" class="variable-catalog__empty">
+        {{ $t("variables.noMatches") }}
+      </p>
     </div>
   </div>
 </template>

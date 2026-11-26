@@ -40,18 +40,18 @@ function profile(runs: TunnelRun[]): TunnelProfile {
 
 describe("tunnel display formatting", () => {
   it.each([
-    ["ONLINE", true, "在线", "live"],
-    ["DEGRADED", true, "链路降级", "warn"],
-    ["ERROR", true, "启动失败", "error"],
-    ["STOPPED", false, "已停用", "idle"],
+    ["ONLINE", true, "Online", "live"],
+    ["DEGRADED", true, "Degraded", "warn"],
+    ["ERROR", true, "Start failed", "error"],
+    ["STOPPED", false, "Disabled", "idle"],
   ] as const)("formats run state %s", (state, enabled, label, tone) => {
     expect(runLabel(state, enabled)).toBe(label);
     expect(runTone(state, enabled)).toBe(tone);
   });
 
   it("keeps health text available without relying on color", () => {
-    expect(healthLabel("HEALTHY")).toBe("健康");
-    expect(healthLabel("DEGRADED")).toBe("异常");
+    expect(healthLabel("HEALTHY")).toBe("Healthy");
+    expect(healthLabel("DEGRADED")).toBe("Unhealthy");
   });
 
   it("shortens long URLs while preserving both endpoints", () => {
@@ -74,6 +74,6 @@ describe("tunnel display formatting", () => {
           run("localhost.run", "STARTING"),
         ]),
       ),
-    ).toBe("3/4 在线");
+    ).toBe("3/4 online");
   });
 });

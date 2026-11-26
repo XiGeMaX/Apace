@@ -36,7 +36,7 @@ func (Cloudflare) Check(ctx context.Context, config domain.Provider) (domain.Cor
 	if path == "" {
 		found, err := exec.LookPath("cloudflared")
 		if err != nil {
-			status.Message = "cloudflared 尚未安装"
+			status.Message = "cloudflared is not installed"
 			return status, nil
 		}
 		path = found
@@ -54,7 +54,7 @@ func (Cloudflare) Check(ctx context.Context, config domain.Provider) (domain.Cor
 	status.Available = true
 	status.Path = path
 	status.Version = firstLine(string(output))
-	status.Message = "cloudflared 可用"
+	status.Message = "cloudflared is available"
 	return status, nil
 }
 
@@ -82,7 +82,7 @@ func (Cloudflare) Start(ctx context.Context, request StartRequest) (Session, err
 			_ = command.Process.Kill()
 		}
 	})
-	s.log("INFO", "cloudflared 已启动")
+	s.log("INFO", "cloudflared started")
 
 	var urlOnce sync.Once
 	if !s.addWorker() {
@@ -114,7 +114,7 @@ func (Cloudflare) Start(ctx context.Context, request StartRequest) (Session, err
 	go func() {
 		err := command.Wait()
 		if err != nil && !errors.Is(s.ctx.Err(), context.Canceled) {
-			s.emit(Event{Type: EventError, Error: fmt.Sprintf("cloudflared 退出: %v", err)})
+			s.emit(Event{Type: EventError, Error: fmt.Sprintf("cloudflared exited: %v", err)})
 		}
 		s.emit(Event{Type: EventExited, Error: errString(err)})
 		s.wg.Done()

@@ -3,9 +3,13 @@ package webui
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/xigemax/apace/internal/domain"
 )
 
 type rpcFixture struct{}
@@ -52,6 +56,39 @@ func TestSameOriginValidation(t *testing.T) {
 	request.Header.Set("Origin", "https://example.com")
 	if isSameOrigin(request) {
 		t.Fatal("cross-origin request was accepted")
+	}
+}
+
+func TestUIErrorMapping(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		status  int
+		code    string
+		message string
+	}{
+		{"not found", fmt.Errorf("lookup: %w", domain.ErrNotFound), http.StatusNotFound, "NOT_FOUND", "resource not found"},
+		{"version conflict", fmt.Errorf("update: %w", domain.ErrVersionConflict), http.StatusConflict, "VERSION_CONFLICT", "resource version does not match"},
+		{"host key mismatch", domain.ErrHostKeyMismatch, http.StatusConflict, "HOST_KEY_MISMATCH", "SSH host key changed"},
+		{"invalid input", fmt.Errorf("field: %w", domain.ErrInvalidInput), http.StatusUnprocessableEntity, "VALIDATION_ERROR", "invalid input"},
+		{"permission denied", domain.ErrPermissionDenied, http.StatusForbidden, "PERMISSION_DENIED", "permission denied"},
+		{"unknown", errors.New("raw backend secret"), http.StatusInternalServerError, "UI_METHOD_FAILED", "operation failed"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			status, code, message := uiError(test.err)
+			if status != test.status || code != test.code || message != test.message {
+				t.Fatalf(
+					"uiError() = (%d, %q, %q), want (%d, %q, %q)",
+					status,
+					code,
+					message,
+					test.status,
+					test.code,
+					test.message,
+				)
+			}
+		})
 	}
 }
 

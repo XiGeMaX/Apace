@@ -29,7 +29,7 @@ describe("static file normalization", () => {
 
   it("rejects hidden files instead of publishing them", () => {
     expect(() => pendingFilesFromFileList([fileAt("site/.env")])).toThrow(
-      "不支持的静态文件路径",
+      "Unsupported static file path",
     );
   });
 

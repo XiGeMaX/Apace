@@ -7,6 +7,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import { useI18n } from "vue-i18n";
 import { trapFocus } from "../lib/focus";
 import { enterSurface, leaveSurface } from "../lib/motion";
 import { useBodyScrollLock } from "../lib/scroll-lock";
@@ -24,8 +25,6 @@ const props = withDefaults(
     busy?: boolean;
   }>(),
   {
-    confirmLabel: "确认",
-    cancelLabel: "取消",
     tone: "danger",
     busy: false,
   },
@@ -35,6 +34,7 @@ const emit = defineEmits<{
   cancel: [];
   confirm: [];
 }>();
+const { t } = useI18n();
 
 const overlay = useTemplateRef<HTMLElement>("overlay");
 const panel = useTemplateRef<HTMLElement>("panel");
@@ -122,7 +122,11 @@ function confirm() {
         >
           <header class="qr-dialog__header">
             <h2 :id="titleId">{{ title }}</h2>
-            <UiIconButton label="关闭确认框" :disabled="busy" @click="cancel">
+            <UiIconButton
+              :label="$t('common.close')"
+              :disabled="busy"
+              @click="cancel"
+            >
               <X :size="18" />
             </UiIconButton>
           </header>
@@ -145,14 +149,14 @@ function confirm() {
               :disabled="busy"
               @click="cancel"
             >
-              {{ cancelLabel }}
+              {{ cancelLabel ?? $t("common.cancel") }}
             </UiButton>
             <UiButton
               :variant="tone"
               :busy="busy"
               @click="confirm"
             >
-              {{ busy ? "正在处理" : confirmLabel }}
+              {{ busy ? $t("common.processing") : confirmLabel ?? $t("common.confirm") }}
             </UiButton>
           </footer>
         </section>

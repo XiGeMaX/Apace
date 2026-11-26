@@ -106,7 +106,7 @@ func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider
 		Version:    release.TagName,
 		SHA256:     hash,
 		Available:  true,
-		Message:    "cloudflared 已安装",
+		Message:    "cloudflared installed",
 		CheckedAt:  time.Now().UTC(),
 	}
 	return status, nil
@@ -140,7 +140,7 @@ func (m CloudflareManager) Rollback(ctx context.Context, provider domain.Provide
 		Version:    versions[1],
 		SHA256:     hash,
 		Available:  true,
-		Message:    "cloudflared 已回滚",
+		Message:    "cloudflared rolled back",
 		CheckedAt:  time.Now().UTC(),
 	}, nil
 }

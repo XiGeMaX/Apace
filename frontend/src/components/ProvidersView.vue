@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, RotateCcw, Settings2, ShieldCheck, UploadCloud } from "lucide-vue-next";
-import { reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { healthLabel, providerMarks, relativeTime } from "../lib/format";
 import type { Provider } from "../types";
 import StatusMark from "./StatusMark.vue";
@@ -20,12 +21,13 @@ const emit = defineEmits<{
   rollback: [id: string];
   save: [id: string, input: Record<string, unknown>];
 }>();
+const { t } = useI18n();
 
 const expanded = ref("");
-const coreModeOptions = [
-  { value: "MANAGED", label: "托管" },
-  { value: "EXTERNAL", label: "本地文件" },
-];
+const coreModeOptions = computed(() => [
+  { value: "MANAGED", label: t("providers.managed") },
+  { value: "EXTERNAL", label: t("providers.localFile") },
+]);
 const form = reactive({
   endpoint: "",
   coreMode: "BUILTIN",
@@ -65,14 +67,25 @@ function save(provider: Provider) {
     sshUser: form.sshUser || undefined,
   });
 }
+
+const providerDescriptionKeys: Record<Provider["id"], string> = {
+  cloudflare: "providers.descriptions.cloudflare",
+  localtunnel: "providers.descriptions.localtunnel",
+  serveo: "providers.descriptions.serveo",
+  "localhost.run": "providers.descriptions.localhostRun",
+};
+
+function providerDescription(provider: Provider) {
+  return t(providerDescriptionKeys[provider.id]);
+}
 </script>
 
 <template>
   <section class="view">
     <header class="view-header">
       <div>
-        <h1 id="active-view-title">服务商</h1>
-        <p>按优先级管理临时隧道连接和 Cloudflare 核心文件。</p>
+        <h1 id="active-view-title">{{ $t("providers.title") }}</h1>
+        <p>{{ $t("providers.subtitle") }}</p>
       </div>
     </header>
 
@@ -85,10 +98,12 @@ function save(provider: Provider) {
             <h2>{{ provider.name }}</h2>
             <StatusMark :label="healthLabel(provider.status)" :tone="tone(provider)" compact />
           </div>
-          <p>{{ provider.description }}</p>
+          <p>{{ providerDescription(provider) }}</p>
           <div class="provider-facts">
-            <span>{{ provider.coreMode === "BUILTIN" ? "内置核心" : "托管核心" }}</span>
-            <span class="machine-value">{{ provider.coreVersion || "未安装" }}</span>
+            <span>
+              {{ provider.coreMode === "BUILTIN" ? $t("providers.builtinCore") : $t("providers.managedCore") }}
+            </span>
+            <span class="machine-value">{{ provider.coreVersion || $t("common.notInstalled") }}</span>
             <span>{{ relativeTime(provider.lastCheckedAt) }}</span>
           </div>
         </div>
@@ -100,7 +115,7 @@ function save(provider: Provider) {
             @click="emit('check', provider.id)"
           >
             <Check :size="15" aria-hidden="true" />
-            检查
+            {{ $t("providers.check") }}
           </UiButton>
           <UiButton
             variant="secondary"
@@ -109,7 +124,7 @@ function save(provider: Provider) {
             @click="expanded = expanded === provider.id ? '' : provider.id"
           >
             <Settings2 :size="15" aria-hidden="true" />
-            配置
+            {{ $t("providers.configure") }}
           </UiButton>
           <UiButton
             v-if="provider.id === 'cloudflare'"
@@ -119,45 +134,51 @@ function save(provider: Provider) {
             @click="emit('install', provider.id)"
           >
             <UploadCloud :size="15" aria-hidden="true" />
-            更新核心
+            {{ $t("providers.updateCore") }}
           </UiButton>
         </div>
 
         <Transition name="reveal">
           <div v-if="expanded === provider.id" class="provider-config">
             <div class="provider-config__head">
-              <h3>连接配置</h3>
-              <span v-if="provider.lastError" class="field-error">{{ provider.lastError }}</span>
+              <h3>{{ $t("providers.connectionSettings") }}</h3>
+              <span v-if="provider.lastError" class="field-error">
+                {{ $t("errors.providerCheckFailed") }}
+              </span>
             </div>
-            <UiField label="服务端点">
+            <UiField :label="$t('providers.endpoint')">
               <UiInput v-model="form.endpoint" type="url" :spellcheck="false" />
             </UiField>
             <template v-if="provider.id === 'cloudflare'">
               <div class="field-grid field-grid--provider-core">
-                <UiField label="核心模式">
+                <UiField :label="$t('providers.coreMode')">
                   <UiSelect
                     v-model="form.coreMode"
                     :options="coreModeOptions"
-                    label="核心模式"
+                    :label="$t('providers.coreMode')"
                   />
                 </UiField>
-                <UiField label="核心路径">
-                  <UiInput v-model="form.corePath" :spellcheck="false" placeholder="自动管理" />
+                <UiField :label="$t('providers.corePath')">
+                  <UiInput
+                    v-model="form.corePath"
+                    :spellcheck="false"
+                    :placeholder="$t('providers.autoManaged')"
+                  />
                 </UiField>
               </div>
               <div class="provider-security-note">
                 <ShieldCheck :size="17" aria-hidden="true" />
-                <span>更新只使用 Cloudflare 官方 Release，并在替换前校验 SHA-256。</span>
+                <span>{{ $t("providers.coreSecurity") }}</span>
               </div>
             </template>
             <div v-else-if="provider.sshHost !== undefined" class="field-grid field-grid--ssh">
-              <UiField label="SSH 主机">
+              <UiField :label="$t('providers.sshHost')">
                 <UiInput v-model="form.sshHost" :spellcheck="false" />
               </UiField>
-              <UiField label="端口">
+              <UiField :label="$t('providers.port')">
                 <UiInput v-model.number="form.sshPort" type="number" min="1" max="65535" />
               </UiField>
-              <UiField label="用户">
+              <UiField :label="$t('providers.user')">
                 <UiInput v-model="form.sshUser" :spellcheck="false" />
               </UiField>
             </div>
@@ -169,11 +190,11 @@ function save(provider: Provider) {
                 @click="emit('rollback', provider.id)"
               >
                 <RotateCcw :size="15" aria-hidden="true" />
-                回滚上一版本
+                {{ $t("providers.rollback") }}
               </UiButton>
               <span v-else></span>
               <UiButton variant="primary" size="compact" @click="save(provider)">
-                保存配置
+                {{ $t("providers.saveConfig") }}
               </UiButton>
             </div>
           </div>
@@ -184,8 +205,8 @@ function save(provider: Provider) {
     <div class="info-band">
       <ShieldCheck :size="18" aria-hidden="true" />
       <div>
-        <strong>SSH 主机指纹固定在本地</strong>
-        <span>主机密钥变化时会阻止连接，需在服务商配置中确认后重置。</span>
+        <strong>{{ $t("providers.fingerprintTitle") }}</strong>
+        <span>{{ $t("providers.fingerprintBody") }}</span>
       </div>
     </div>
   </section>

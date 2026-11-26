@@ -1,3 +1,5 @@
+import { LocalizedError } from "./errors";
+
 export const STATIC_MAX_FILES = 500;
 export const STATIC_MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const STATIC_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
@@ -83,18 +85,24 @@ export function mergePendingFiles(
 
 export function validateFiles(files: PendingStaticFile[]): PendingStaticFile[] {
   if (files.length > STATIC_MAX_FILES) {
-    throw new Error(`静态站点最多包含 ${STATIC_MAX_FILES} 个文件`);
+    throw new LocalizedError("errors.staticTooManyFiles", {
+      count: STATIC_MAX_FILES,
+    });
   }
   let total = 0;
   const seen = new Set<string>();
   for (const file of files) {
-    if (seen.has(file.path)) throw new Error(`文件路径重复：${file.path}`);
+    if (seen.has(file.path)) {
+      throw new LocalizedError("errors.staticDuplicatePath", { path: file.path });
+    }
     seen.add(file.path);
     if (file.size > STATIC_MAX_FILE_BYTES) {
-      throw new Error(`${file.path} 超过 20 MiB 单文件限制`);
+      throw new LocalizedError("errors.staticFileTooLarge", { path: file.path });
     }
     total += file.size;
-    if (total > STATIC_MAX_TOTAL_BYTES) throw new Error("静态站点总大小不能超过 100 MiB");
+    if (total > STATIC_MAX_TOTAL_BYTES) {
+      throw new LocalizedError("errors.staticTotalTooLarge");
+    }
   }
   return [...files].sort((left, right) => left.path.localeCompare(right.path));
 }
@@ -135,7 +143,7 @@ function normalizeCandidates(raw: RawStaticFile[]): PendingStaticFile[] {
     parts.every((segments) => segments.length > 1 && segments[0] === first);
   const normalized = cleaned.map((item, index) => {
     const path = (stripRoot ? parts[index].slice(1) : parts[index]).join("/");
-    if (!path) throw new Error("文件夹中没有可上传的文件");
+    if (!path) throw new LocalizedError("errors.staticNoFiles");
     return { ...item, path: safePath(path) };
   });
   return validateFiles(normalized);
@@ -160,7 +168,7 @@ async function readEntry(entry: FileSystemEntryLike): Promise<RawStaticFile[]> {
 function readFileEntry(entry: FileSystemEntryLike): Promise<File> {
   return new Promise((resolve, reject) => {
     if (!entry.file) {
-      reject(new Error(`无法读取文件：${entry.name}`));
+      reject(new LocalizedError("errors.staticFileUnreadable", { name: entry.name }));
       return;
     }
     entry.file(resolve, reject);
@@ -184,7 +192,7 @@ function cleanRelativePath(value: string): string {
 
 function safePath(value: string): string {
   if (new TextEncoder().encode(value).length > STATIC_MAX_PATH_BYTES) {
-    throw new Error("文件路径过长");
+    throw new LocalizedError("errors.staticPathTooLong");
   }
   const segments = value.split("/");
   if (
@@ -198,7 +206,7 @@ function safePath(value: string): string {
         segment.includes("\0"),
     )
   ) {
-    throw new Error(`不支持的静态文件路径：${value}`);
+    throw new LocalizedError("errors.staticUnsupportedPath", { path: value });
   }
   return segments.join("/");
 }

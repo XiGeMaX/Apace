@@ -322,7 +322,7 @@ func (u *Facade) RestoreData(dataBase64 string) (domain.RestoreInfo, error) {
 	applyCtx, cancel := context.WithTimeout(u.ctx, 10*time.Second)
 	defer cancel()
 	if err := ApplyLocalInterfaces(applyCtx, u.service, u.api); err != nil {
-		info.Warnings = append(info.Warnings, "本机接口设置尚未重新应用："+err.Error())
+		info.Warnings = append(info.Warnings, "local interface settings were not reapplied: "+err.Error())
 	}
 	return info, nil
 }

@@ -2,6 +2,7 @@
 import { RadioTower, Route, ScrollText, Settings2 } from "lucide-vue-next";
 import { computed } from "vue";
 import type { Component } from "vue";
+import { useI18n } from "vue-i18n";
 import type { ViewID } from "../types";
 import UiButton from "../ui/UiButton.vue";
 
@@ -24,20 +25,21 @@ const props = defineProps<{
 const emit = defineEmits<{
   navigate: [view: ViewID];
 }>();
+const { t } = useI18n();
 
 const navItems = computed<NavItem[]>(() => [
   {
     id: "tunnels" as const,
-    label: "隧道",
+    label: t("nav.tunnels"),
     icon: Route,
     badge: props.tunnelCount,
     badgeTone: "live",
   },
-  { id: "providers" as const, label: "服务商", icon: RadioTower },
-  { id: "logs" as const, label: "运行日志", icon: ScrollText },
+  { id: "providers" as const, label: t("nav.providers"), icon: RadioTower },
+  { id: "logs" as const, label: t("nav.logs"), icon: ScrollText },
   {
     id: "settings" as const,
-    label: "设置",
+    label: t("nav.settings"),
     icon: Settings2,
     badge: props.attentionCount,
     badgeTone: "warn",
@@ -51,16 +53,16 @@ const navItems = computed<NavItem[]>(() => [
       <img class="brand-mark" src="/apace-logo.svg" alt="" aria-hidden="true" />
       <div>
         <strong>Apace</strong>
-        <small>快速隧道</small>
+        <small>{{ $t("app.brandTagline") }}</small>
       </div>
     </div>
 
     <div class="sidebar-context">
-      <span class="sidebar-context__label">公网中继</span>
-      <span class="sidebar-context__value">本机控制</span>
+      <span class="sidebar-context__label">{{ $t("app.publicRelay") }}</span>
+      <span class="sidebar-context__value">{{ $t("app.localControl") }}</span>
     </div>
 
-    <nav class="primary-nav" aria-label="主导航">
+    <nav class="primary-nav" :aria-label="$t('app.mainNavigation')">
       <UiButton
         v-for="item in navItems"
         :key="item.id"
@@ -89,7 +91,7 @@ const navItems = computed<NavItem[]>(() => [
     <div class="sidebar-footer">
       <div class="sidebar-status">
         <span class="sidebar-status__dot" :class="{ 'sidebar-status__dot--demo': demoMode }"></span>
-        <span>{{ demoMode ? "演示数据" : "本地后端" }}</span>
+        <span>{{ demoMode ? $t("app.demoData") : $t("app.localBackend") }}</span>
       </div>
       <span class="machine-value">v{{ version }}</span>
     </div>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { localizedErrorMessage } from "../lib/errors";
 import {
   ChevronDown,
   FileText,
@@ -101,6 +103,7 @@ const emit = defineEmits<{
   delete: [id: string];
   copy: [value: string, label?: string];
 }>();
+const { t } = useI18n();
 
 const form = reactive<CreateTunnelInput>(defaultTunnelInput(props.defaultLocalUrl, props.providers));
 const advancedOpen = ref(false);
@@ -121,11 +124,15 @@ let dragDepth = 0;
 let previousFocus: HTMLElement | null = null;
 
 const editing = computed(() => Boolean(props.tunnel));
-const title = computed(() => (editing.value ? "编辑隧道" : "新建隧道"));
+const title = computed(() =>
+  editing.value
+    ? t("tunnels.drawer.editTitle")
+    : t("tunnels.drawer.createTitle"),
+);
 const description = computed(() =>
   sourceMode.value === "HOST"
-    ? "一个主机地址下可创建多个端口入口，之后仍可在主面板继续增删。"
-    : "本地目标与健康规则会随配置保存。",
+    ? t("tunnels.drawer.hostDescription")
+    : t("tunnels.drawer.defaultDescription"),
 );
 const availableProviderIDs = computed(() => providerIDsFromProviders(props.providers));
 const selectedProviderIDs = computed(() =>
@@ -147,20 +154,23 @@ const providerOptions = computed(() =>
     return {
       value: providerId,
       label: providerNames[providerId],
-      detail: provider?.coreMode === "BUILTIN" ? "内置核心" : "托管核心",
+      detail:
+        provider?.coreMode === "BUILTIN"
+          ? t("providers.builtinCore")
+          : t("providers.managedCore"),
     };
   }),
 );
 const sourceItems = computed(() =>
   editing.value
     ? [
-        { value: "LOCAL", label: "本地地址" },
-        { value: "STATIC", label: "静态站点" },
+        { value: "LOCAL", label: t("tunnels.drawer.localTarget") },
+        { value: "STATIC", label: t("tunnels.drawer.staticFiles") },
       ]
     : [
-        { value: "LOCAL", label: "本地地址" },
-        { value: "HOST", label: "主机端口" },
-        { value: "STATIC", label: "静态站点" },
+        { value: "LOCAL", label: t("tunnels.drawer.localTarget") },
+        { value: "HOST", label: t("tunnels.drawer.serviceHost") },
+        { value: "STATIC", label: t("tunnels.drawer.staticFiles") },
       ],
 );
 const hostTarget = computed(() => hostTargetFromAddress(hostAddress.value));
@@ -199,18 +209,20 @@ const canSave = computed(
     sourceReady.value,
 );
 const saveLabel = computed(() => {
-  if (props.saving) return "保存中…";
-  if (props.uploading) return "等待上传完成";
-  if (sourceMode.value !== "HOST") return "保存隧道";
+  if (props.saving) return t("tunnels.drawer.saving");
+  if (props.uploading) return t("tunnels.drawer.waitingUpload");
+  if (sourceMode.value !== "HOST") return t("tunnels.drawer.saveTunnel");
   const count = previewHostPorts.value.length || 1;
-  return count > 1 ? `创建 ${count} 条隧道` : "创建隧道";
+  return count > 1
+    ? t("tunnels.drawer.createCount", { count })
+    : t("tunnels.drawer.createTunnel");
 });
 const routeTargetLabel = computed(() =>
   sourceMode.value === "STATIC"
-    ? "同一静态站点"
+    ? t("tunnels.drawer.routeTargetStatic")
     : sourceMode.value === "HOST"
-      ? "每个端口"
-      : "同一地址",
+      ? t("tunnels.drawer.routeTargetHost")
+      : t("tunnels.drawer.routeTargetLocal"),
 );
 
 watch(
@@ -287,11 +299,13 @@ function submit() {
     const target = hostTarget.value;
     const parsed = parsePortList(hostPortDraft.value);
     if (!target) {
-      hostError.value = "请输入有效的主机地址，例如 localhost 或 https://192.168.1.20";
+      hostError.value = t("tunnels.drawer.invalidHostExample");
       return;
     }
     if (parsed.invalid.length) {
-      hostError.value = `无法识别端口：${parsed.invalid.join("、")}`;
+      hostError.value = t("tunnels.invalidPorts", {
+        ports: parsed.invalid.join(", "),
+      });
       return;
     }
     const ports = previewHostPorts.value;
@@ -314,11 +328,13 @@ function submit() {
 function addHostPorts() {
   const parsed = parsePortList(hostPortDraft.value);
   if (parsed.invalid.length) {
-    hostError.value = `无法识别端口：${parsed.invalid.join("、")}`;
+    hostError.value = t("tunnels.invalidPorts", {
+      ports: parsed.invalid.join(", "),
+    });
     return;
   }
   if (!parsed.ports.length) {
-    hostError.value = "输入端口后再添加，例如 3000 或 3000, 5173";
+    hostError.value = t("tunnels.drawer.addPortsFirst");
     return;
   }
   hostPorts.value = [...new Set([...hostPorts.value, ...parsed.ports])];
@@ -369,14 +385,14 @@ function onFileInput(event: Event) {
 async function stageFiles(files: PendingStaticFile[]) {
   if (!files.length || props.uploading) return;
   if (!hasHTMLEntry(files)) {
-    staticError.value = "静态站点至少需要一个 .html 或 .htm 入口文件";
+    staticError.value = t("tunnels.drawer.staticEntryRequired");
     return;
   }
   try {
     stagedFiles.value = mergePendingFiles(stagedFiles.value, files);
     staticError.value = "";
   } catch (error) {
-    staticError.value = error instanceof Error ? error.message : String(error);
+    staticError.value = localizedErrorMessage(error);
   }
 }
 
@@ -409,7 +425,7 @@ async function onDrop(event: DragEvent) {
   try {
     await stageFiles(await pendingFilesFromDrop(event.dataTransfer));
   } catch (error) {
-    staticError.value = error instanceof Error ? error.message : String(error);
+    staticError.value = localizedErrorMessage(error);
   }
 }
 
@@ -432,7 +448,7 @@ function clearStagedFiles() {
 async function uploadStagedFiles() {
   if (!stagedFiles.value.length || props.uploading) return;
   if (!hasHTMLEntry(stagedFiles.value)) {
-    staticError.value = "静态站点至少需要一个 .html 或 .htm 入口文件";
+    staticError.value = t("tunnels.drawer.staticEntryRequired");
     return;
   }
   staticError.value = "";
@@ -442,7 +458,7 @@ async function uploadStagedFiles() {
     form.staticSiteId = site.id;
     stagedFiles.value = [];
   } catch (error) {
-    staticError.value = error instanceof Error ? error.message : String(error);
+    staticError.value = localizedErrorMessage(error);
   }
 }
 
@@ -474,37 +490,42 @@ function hasDraggedFiles(event: DragEvent) {
               <h2>{{ title }}</h2>
               <p>{{ description }}</p>
             </div>
-            <UiIconButton label="关闭" @click="close">
+            <UiIconButton :label="$t('common.close')" @click="close">
               <X :size="18" />
             </UiIconButton>
           </header>
 
           <form class="drawer__body" @submit.prevent="submit">
             <UiField
-              label="名称"
+              :label="$t('tunnels.drawer.name')"
               :hint="
                 sourceMode === 'HOST'
-                  ? '同一主机创建多个端口时，名称会自动追加端口号。'
+                  ? $t('tunnels.drawer.hostNameHint')
                   : undefined
               "
             >
-              <UiInput v-model="form.name" required placeholder="例如：设计预览" maxlength="80" />
+              <UiInput
+                v-model="form.name"
+                required
+                :placeholder="$t('tunnels.drawer.namePlaceholder')"
+                maxlength="80"
+              />
             </UiField>
 
             <UiField
-              label="创建方式"
+              :label="$t('tunnels.drawer.creationMode')"
               :hint="
                 sourceMode === 'STATIC'
-                  ? '上传 HTML 文件或整个站点文件夹，由 Apace 启动本地 Web 服务。'
+                  ? $t('tunnels.drawer.staticModeHint')
                   : sourceMode === 'HOST'
-                    ? '输入服务所在主机，可一次添加多个端口。'
-                    : '下次打开会恢复最近使用的地址。'
+                    ? $t('tunnels.drawer.hostModeHint')
+                    : $t('tunnels.drawer.localModeHint')
               "
             >
               <UiSegmented
                 v-model="sourceMode"
                 :items="sourceItems"
-                label="选择隧道创建方式"
+                :label="$t('tunnels.drawer.creationModeLabel')"
                 :class="{ 'tunnel-source-switch--three': sourceItems.length === 3 }"
               />
             </UiField>
@@ -516,23 +537,23 @@ function hasDraggedFiles(event: DragEvent) {
             >
               <div class="host-source__heading">
                 <div>
-                  <h3 id="host-source-label">服务主机</h3>
-                  <p>未填写协议时使用 HTTP。创建后可在主面板继续快速增删端口。</p>
+                  <h3 id="host-source-label">{{ $t("tunnels.drawer.serviceHost") }}</h3>
+                  <p>{{ $t("tunnels.drawer.serviceHostBody") }}</p>
                 </div>
                 <span class="host-source__count">
-                  {{ previewHostPorts.length || 1 }} 个入口
+                  {{ $t("tunnels.drawer.entryCount", { count: previewHostPorts.length || 1 }) }}
                 </span>
               </div>
 
-              <UiField label="主机地址">
+              <UiField :label="$t('tunnels.drawer.hostAddress')">
                 <UiInput
                   v-model="hostAddress"
                   required
                   :spellcheck="false"
-                  placeholder="localhost、127.0.0.1 或 https://192.168.1.20"
+                  :placeholder="$t('tunnels.drawer.hostPlaceholder')"
                   @blur="
                     hostAddress.trim() && !hostTarget
-                      ? (hostError = '请输入有效的主机地址，不要包含查询参数或登录信息')
+                      ? (hostError = $t('tunnels.drawer.invalidHost'))
                       : undefined
                   "
                 />
@@ -541,10 +562,10 @@ function hasDraggedFiles(event: DragEvent) {
               <div class="host-port-builder">
                 <div class="host-port-builder__heading">
                   <span>
-                    <strong>端口</strong>
-                    <small>可留空使用主机默认端口；支持逗号或空格分隔多个端口。</small>
+                    <strong>{{ $t("tunnels.drawer.ports") }}</strong>
+                    <small>{{ $t("tunnels.drawer.portsHint") }}</small>
                   </span>
-                  <b>{{ hostPorts.length }} 个已添加</b>
+                  <b>{{ $t("tunnels.drawer.portsAdded", { count: hostPorts.length }) }}</b>
                 </div>
                 <div class="host-port-builder__input">
                   <span aria-hidden="true">:</span>
@@ -552,21 +573,25 @@ function hasDraggedFiles(event: DragEvent) {
                     v-model="hostPortDraft"
                     input-mode="numeric"
                     placeholder="3000, 5173, 8080"
-                    aria-label="输入要创建隧道的端口"
+                    :aria-label="$t('tunnels.drawer.portsInputLabel')"
                     @keydown.enter.prevent="addHostPorts"
                   />
                   <UiButton variant="secondary" @click="addHostPorts">
                     <Plus :size="15" aria-hidden="true" />
-                    添加
+                    {{ $t("common.add") }}
                   </UiButton>
                 </div>
 
-                <div v-if="hostPorts.length" class="host-port-chips" aria-label="待创建端口">
+                <div
+                  v-if="hostPorts.length"
+                  class="host-port-chips"
+                  :aria-label="$t('tunnels.drawer.pendingPorts')"
+                >
                   <span v-for="port in hostPorts" :key="port" class="host-port-chip">
                     <span>{{ port }}</span>
                     <button
                       type="button"
-                      :aria-label="`移除端口 ${port}`"
+                      :aria-label="$t('tunnels.drawer.removePort', { port })"
                       @click="removeHostPort(port)"
                     >
                       <X :size="13" />
@@ -581,23 +606,26 @@ function hasDraggedFiles(event: DragEvent) {
 
               <div v-if="hostTarget" class="host-source__preview">
                 <span>
-                  <small>分组主机</small>
+                  <small>{{ $t("tunnels.drawer.groupedHost") }}</small>
                   <strong class="machine-value">{{ hostTarget.key }}</strong>
                 </span>
                 <span>
-                  <small>创建结果</small>
+                  <small>{{ $t("tunnels.drawer.creationResult") }}</small>
                   <strong>
                     {{
                       previewHostPorts.length
-                        ? previewHostPorts.map((port) => `:${port}`).join("、")
-                        : "默认端口"
+                        ? previewHostPorts.map((port) => `:${port}`).join(", ")
+                        : $t("tunnels.entry.defaultPort")
                     }}
                   </strong>
                 </span>
               </div>
             </section>
 
-            <UiField v-else-if="sourceMode === 'LOCAL'" label="本地穿透地址">
+            <UiField
+              v-else-if="sourceMode === 'LOCAL'"
+              :label="$t('tunnels.drawer.localTarget')"
+            >
               <UiInput v-model="form.localUrl" required type="url" :spellcheck="false" />
             </UiField>
 
@@ -608,15 +636,15 @@ function hasDraggedFiles(event: DragEvent) {
             >
               <div class="static-source__heading">
                 <div>
-                  <h3 id="static-source-label">静态站点文件</h3>
-                  <p>最多 500 个文件，单文件 20 MiB，总计 100 MiB。</p>
+                  <h3 id="static-source-label">{{ $t("tunnels.drawer.staticFiles") }}</h3>
+                  <p>{{ $t("tunnels.drawer.staticLimits") }}</p>
                 </div>
                 <span
                   v-if="activeSite"
                   class="static-source__state"
                   :class="{ 'static-source__state--pending': uploadedSite }"
                 >
-                  {{ uploadedSite ? "待保存" : "已保存" }}
+                  {{ uploadedSite ? $t("tunnels.drawer.pendingSave") : $t("tunnels.drawer.saved") }}
                 </span>
               </div>
 
@@ -632,14 +660,24 @@ function hasDraggedFiles(event: DragEvent) {
                   class="static-drop__signal"
                   role="button"
                   tabindex="0"
-                  :aria-label="activeSite ? '选择替换的静态文件' : '选择静态文件'"
+                  :aria-label="
+                    activeSite
+                      ? $t('tunnels.drawer.chooseReplacementFiles')
+                      : $t('tunnels.drawer.chooseStaticFiles')
+                  "
                   @click="openFilePicker"
                   @keydown="onDropZoneKeydown"
                 >
                   <Upload :size="20" aria-hidden="true" />
                   <span>
-                    <strong>{{ dragActive ? "释放以上传文件" : "拖入 HTML 或站点文件夹" }}</strong>
-                    <small>也可选择文件，或保留当前目录结构选择整个文件夹。</small>
+                    <strong>
+                      {{
+                        dragActive
+                          ? $t("tunnels.drawer.dropActive")
+                          : $t("tunnels.drawer.dropIdle")
+                      }}
+                    </strong>
+                    <small>{{ $t("tunnels.drawer.dropHint") }}</small>
                   </span>
                 </div>
                 <div class="static-drop__actions">
@@ -650,7 +688,7 @@ function hasDraggedFiles(event: DragEvent) {
                     @click="openFilePicker"
                   >
                     <FileText :size="15" aria-hidden="true" />
-                    选择文件
+                    {{ $t("tunnels.drawer.chooseFiles") }}
                   </UiButton>
                   <UiButton
                     size="compact"
@@ -659,7 +697,7 @@ function hasDraggedFiles(event: DragEvent) {
                     @click="openFolderPicker"
                   >
                     <FolderOpen :size="15" aria-hidden="true" />
-                    选择文件夹
+                    {{ $t("tunnels.drawer.chooseFolder") }}
                   </UiButton>
                 </div>
               </div>
@@ -669,6 +707,7 @@ function hasDraggedFiles(event: DragEvent) {
                 class="sr-only"
                 type="file"
                 multiple
+                :aria-label="$t('tunnels.drawer.chooseFiles')"
                 tabindex="-1"
                 @change="onFileInput"
               />
@@ -678,18 +717,26 @@ function hasDraggedFiles(event: DragEvent) {
                 type="file"
                 multiple
                 webkitdirectory
+                :aria-label="$t('tunnels.drawer.chooseFolder')"
                 tabindex="-1"
                 @change="onFileInput"
               />
 
               <div v-if="activeSite" class="static-site-summary">
                 <span>
-                  <small>入口文件</small>
+                  <small>{{ $t("tunnels.drawer.entryFile") }}</small>
                   <code>{{ activeSite.entryPath }}</code>
                 </span>
                 <span>
-                  <small>站点规模</small>
-                  <strong>{{ activeSite.fileCount }} 个文件 · {{ formatFileSize(activeSite.totalSize) }}</strong>
+                  <small>{{ $t("tunnels.drawer.siteSize") }}</small>
+                  <strong>
+                    {{
+                      $t("tunnels.drawer.siteFileCount", {
+                        count: activeSite.fileCount,
+                        size: formatFileSize(activeSite.totalSize),
+                      })
+                    }}
+                  </strong>
                 </span>
               </div>
 
@@ -697,13 +744,13 @@ function hasDraggedFiles(event: DragEvent) {
                 v-if="uploading"
                 class="static-upload-meter"
                 role="progressbar"
-                aria-label="静态站点上传进度"
+                :aria-label="$t('tunnels.drawer.uploadProgress')"
                 aria-valuemin="0"
                 aria-valuemax="100"
                 :aria-valuenow="uploadProgress"
               >
                 <div class="static-upload-meter__label">
-                  <span>正在写入静态站点</span>
+                  <span>{{ $t("tunnels.drawer.writingStaticSite") }}</span>
                   <b>{{ uploadProgress }}%</b>
                 </div>
                 <div class="static-upload-meter__track">
@@ -716,7 +763,11 @@ function hasDraggedFiles(event: DragEvent) {
               <div v-if="visibleFiles.length" class="static-file-ledger">
                 <div class="static-file-ledger__header">
                   <span>
-                    {{ stagedFiles.length ? "待上传" : "站点文件" }}
+                    {{
+                      stagedFiles.length
+                        ? $t("tunnels.drawer.pendingUpload")
+                        : $t("tunnels.drawer.siteFiles")
+                    }}
                     <b>{{ visibleFiles.length }}</b>
                   </span>
                   <span v-if="stagedFiles.length">
@@ -729,7 +780,7 @@ function hasDraggedFiles(event: DragEvent) {
                     :disabled="uploading"
                     @click="clearStagedFiles"
                   >
-                    清空
+                    {{ $t("tunnels.drawer.clear") }}
                   </button>
                 </div>
                 <div class="static-file-ledger__scroll">
@@ -743,7 +794,7 @@ function hasDraggedFiles(event: DragEvent) {
                     <span>{{ formatFileSize(file.size) }}</span>
                     <UiIconButton
                       v-if="stagedFiles.length"
-                      :label="`移除 ${file.path}`"
+                      :label="$t('tunnels.drawer.removeFile', { path: file.path })"
                       size="compact"
                       :disabled="uploading"
                       @click="removeStagedFile(file.path)"
@@ -756,11 +807,11 @@ function hasDraggedFiles(event: DragEvent) {
               </div>
 
               <div v-else-if="!activeSite" class="static-source__empty">
-                尚未添加文件。选择或拖入包含 HTML 入口的站点后，可先预览文件清单再上传。
+                {{ $t("tunnels.drawer.emptyStatic") }}
               </div>
 
               <div v-if="stagedFiles.length" class="static-upload-actions">
-                <span>暂存文件尚未发布，保存隧道前需要先上传。</span>
+                <span>{{ $t("tunnels.drawer.unpublishedHint") }}</span>
                 <UiButton
                   variant="secondary"
                   :disabled="uploading"
@@ -768,20 +819,28 @@ function hasDraggedFiles(event: DragEvent) {
                 >
                   <LoaderCircle v-if="uploading" class="spin" :size="15" aria-hidden="true" />
                   <Upload v-else :size="15" aria-hidden="true" />
-                  {{ activeSite ? "上传替换站点" : "上传并创建站点" }}
+                  {{
+                    activeSite
+                      ? $t("tunnels.drawer.uploadReplacement")
+                      : $t("tunnels.drawer.uploadCreateSite")
+                  }}
                 </UiButton>
               </div>
             </section>
 
             <fieldset class="provider-selection">
-              <legend>服务商路由</legend>
+              <legend>{{ $t("tunnels.drawer.providerRoutes") }}</legend>
               <div class="provider-add-line">
                 <UiSelect
                   v-model="pendingProviderId"
                   :options="providerOptions"
                   :disabled="!providerOptions.length"
-                  label="选择要添加的服务商"
-                  :placeholder="providers.length ? '选择要添加的服务商' : '暂无可用服务商'"
+                  :label="$t('tunnels.drawer.chooseProvider')"
+                  :placeholder="
+                    providers.length
+                      ? $t('tunnels.drawer.chooseProvider')
+                      : $t('tunnels.drawer.noProviders')
+                  "
                 />
                 <UiButton
                   variant="secondary"
@@ -789,7 +848,7 @@ function hasDraggedFiles(event: DragEvent) {
                   @click="addProvider"
                 >
                   <Plus :size="15" aria-hidden="true" />
-                  添加
+                  {{ $t("common.add") }}
                 </UiButton>
               </div>
 
@@ -804,10 +863,16 @@ function hasDraggedFiles(event: DragEvent) {
                   </span>
                   <span class="provider-added-row__copy">
                     <strong>{{ providerNames[provider.id] }}</strong>
-                    <small>{{ provider.coreMode === "BUILTIN" ? "内置核心" : "托管核心" }}</small>
+                    <small>
+                      {{
+                        provider.coreMode === "BUILTIN"
+                          ? $t("providers.builtinCore")
+                          : $t("providers.managedCore")
+                      }}
+                    </small>
                   </span>
                   <UiIconButton
-                    :label="`移除 ${providerNames[provider.id]}`"
+                    :label="$t('tunnels.drawer.removeProvider', { provider: providerNames[provider.id] })"
                     size="compact"
                     @click="removeProvider(provider.id)"
                   >
@@ -816,30 +881,36 @@ function hasDraggedFiles(event: DragEvent) {
                 </div>
               </div>
               <div v-else class="provider-selection__empty">
-                选择服务商并添加。每条服务商路由都会生成独立入口。
+                {{ $t("tunnels.drawer.providerEmpty") }}
               </div>
               <small>
                 {{
                   selectedProviderIDs.length
-                    ? `已添加 ${selectedProviderIDs.length} 条路由，保存后${routeTargetLabel}会创建对应入口`
-                    : "至少添加一条服务商路由后才能保存"
+                    ? $t("tunnels.drawer.routesAdded", {
+                        count: selectedProviderIDs.length,
+                        target: routeTargetLabel,
+                      })
+                    : $t("tunnels.drawer.routeRequired")
                 }}
               </small>
             </fieldset>
 
             <div class="switch-row">
               <span>
-                <strong>自动启动</strong>
-                <small>应用打开后启动此隧道。</small>
+                <strong>{{ $t("tunnels.drawer.autoStart") }}</strong>
+                <small>{{ $t("tunnels.drawer.autoStartHint") }}</small>
               </span>
-              <UiSwitch v-model="form.autoStart" label="自动启动隧道" />
+              <UiSwitch
+                v-model="form.autoStart"
+                :label="$t('tunnels.drawer.autoStartLabel')"
+              />
             </div>
 
             <div class="field-grid">
-              <UiField label="健康路径">
+              <UiField :label="$t('tunnels.drawer.healthPath')">
                 <UiInput v-model="form.healthPath" required :spellcheck="false" />
               </UiField>
-              <UiField label="检查间隔（秒）">
+              <UiField :label="$t('tunnels.drawer.healthInterval')">
                 <UiInput
                   v-model.number="form.healthIntervalSeconds"
                   required
@@ -857,13 +928,13 @@ function hasDraggedFiles(event: DragEvent) {
               @click="advancedOpen = !advancedOpen"
             >
               <ChevronDown :size="16" :class="{ 'rotate-180': advancedOpen }" aria-hidden="true" />
-              <span>高级健康规则</span>
+              <span>{{ $t("tunnels.drawer.advancedHealth") }}</span>
             </UiButton>
 
             <Transition name="reveal">
               <div v-if="advancedOpen" class="advanced-panel">
                 <div class="field-grid">
-                  <UiField label="最小状态码">
+                  <UiField :label="$t('tunnels.drawer.minStatus')">
                     <UiInput
                       v-model.number="form.expectedStatusMin"
                       type="number"
@@ -871,7 +942,7 @@ function hasDraggedFiles(event: DragEvent) {
                       max="599"
                     />
                   </UiField>
-                  <UiField label="最大状态码">
+                  <UiField :label="$t('tunnels.drawer.maxStatus')">
                     <UiInput
                       v-model.number="form.expectedStatusMax"
                       type="number"
@@ -880,7 +951,7 @@ function hasDraggedFiles(event: DragEvent) {
                     />
                   </UiField>
                 </div>
-                <p>连续三次公网失败时会标记为降级，不会自动更换链接。</p>
+                <p>{{ $t("tunnels.drawer.advancedHint") }}</p>
               </div>
             </Transition>
 
@@ -910,11 +981,11 @@ function hasDraggedFiles(event: DragEvent) {
               @click="emit('delete', tunnel.id)"
             >
               <Trash2 :size="16" aria-hidden="true" />
-              删除
+              {{ $t("common.delete") }}
             </UiButton>
             <span v-else></span>
             <div class="drawer__footer-actions button-group">
-              <UiButton variant="secondary" @click="close">取消</UiButton>
+              <UiButton variant="secondary" @click="close">{{ $t("common.cancel") }}</UiButton>
               <UiButton
                 variant="primary"
                 :disabled="saving || uploading || !canSave"

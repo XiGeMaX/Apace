@@ -36,7 +36,7 @@ func (s SSHRunner) Check(ctx context.Context, config domain.Provider) (domain.Co
 	host := config.SSHHost
 	port := config.SSHPort
 	if host == "" {
-		status.Message = "SSH 主机未配置"
+		status.Message = "SSH host is not configured"
 		return status, nil
 	}
 	if port == 0 {
@@ -50,7 +50,7 @@ func (s SSHRunner) Check(ctx context.Context, config domain.Provider) (domain.Co
 	}
 	_ = conn.Close()
 	status.Available = true
-	status.Message = "SSH 端点可达"
+	status.Message = "SSH endpoint is reachable"
 	return status, nil
 }
 
@@ -68,7 +68,7 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		return nil, err
 	}
 	session := newSession(ctx)
-	session.log("INFO", fmt.Sprintf("正在连接 %s:%d", host, port))
+	session.log("INFO", fmt.Sprintf("Connecting to %s:%d", host, port))
 	config := &ssh.ClientConfig{
 		User:            request.Provider.SSHUser,
 		HostKeyCallback: hostKeyCallback(host, port, request.VerifyHostKey),
@@ -90,7 +90,7 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		return nil, fmt.Errorf("SSH handshake: %w", err)
 	}
 	client := ssh.NewClient(clientConn, channels, requests)
-	session.log("INFO", "SSH 已连接")
+	session.log("INFO", "SSH connected")
 
 	listener, err := client.Listen("tcp", "0.0.0.0:80")
 	if err != nil {
@@ -102,7 +102,7 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		_ = listener.Close()
 		_ = client.Close()
 	})
-	session.log("INFO", "SSH 远端转发已创建")
+	session.log("INFO", "SSH remote forwarding created")
 
 	if !session.addWorker() {
 		_ = client.Close()
@@ -131,7 +131,7 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 func (s SSHRunner) readBanner(session *session, client *ssh.Client) {
 	sshSession, err := client.NewSession()
 	if err != nil {
-		session.log("WARN", "无法读取服务端链接输出: "+err.Error())
+		session.log("WARN", "Could not read the server link output: "+err.Error())
 		return
 	}
 	defer sshSession.Close()
@@ -139,7 +139,7 @@ func (s SSHRunner) readBanner(session *session, client *ssh.Client) {
 	stderr, _ := sshSession.StderrPipe()
 	_ = sshSession.RequestPty("xterm-256color", 40, 120, ssh.TerminalModes{})
 	if err := sshSession.Shell(); err != nil {
-		session.log("WARN", "无法启动 SSH 会话: "+err.Error())
+		session.log("WARN", "Could not start the SSH session: "+err.Error())
 		return
 	}
 	lines := make(chan string, 16)
@@ -153,7 +153,7 @@ func (s SSHRunner) readBanner(session *session, client *ssh.Client) {
 		case <-session.ctx.Done():
 			return
 		case <-timeout.C:
-			session.emit(Event{Type: EventError, Error: "SSH 服务端在 30 秒内未返回公网链接"})
+			session.emit(Event{Type: EventError, Error: "SSH server did not return a public link within 30 seconds"})
 			return
 		case line := <-lines:
 			line = strings.TrimSpace(line)
@@ -175,7 +175,7 @@ func (s SSHRunner) acceptForwarded(session *session, listener net.Listener, loca
 		conn, err := listener.Accept()
 		if err != nil {
 			if session.ctx.Err() == nil {
-				session.emit(Event{Type: EventError, Error: "SSH 转发连接结束: " + err.Error()})
+				session.emit(Event{Type: EventError, Error: "SSH forwarding connection ended: " + err.Error()})
 			}
 			return
 		}
@@ -188,7 +188,7 @@ func (s SSHRunner) acceptForwarded(session *session, listener net.Listener, loca
 			defer conn.Close()
 			localConn, err := local.dial(session.ctx)
 			if err != nil {
-				session.log("WARN", "本地地址不可达: "+err.Error())
+				session.log("WARN", "Local target is unreachable: "+err.Error())
 				return
 			}
 			defer localConn.Close()

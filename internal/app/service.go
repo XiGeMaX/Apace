@@ -1770,7 +1770,7 @@ func (s *Service) RestoreData(ctx context.Context, data []byte) (domain.RestoreI
 	warnings := []string{}
 	if restoreErr == nil {
 		if err := s.store.MarkInterruptedRuns(ctx); err != nil {
-			warnings = append(warnings, "恢复后无法清理历史运行状态："+err.Error())
+			warnings = append(warnings, "could not mark historical runs as interrupted: "+err.Error())
 		}
 		if err := s.store.UpdateStaticTunnelURLs(ctx, func(siteID string) (string, error) {
 			siteURL := s.static.SiteURL(siteID)
@@ -1779,7 +1779,7 @@ func (s *Service) RestoreData(ctx context.Context, data []byte) (domain.RestoreI
 			}
 			return siteURL, nil
 		}); err != nil {
-			warnings = append(warnings, "静态站点地址未刷新："+err.Error())
+			warnings = append(warnings, "could not refresh static site addresses: "+err.Error())
 		}
 		s.mu.Lock()
 		s.apiState = "RESTART_REQUIRED"
@@ -1941,7 +1941,7 @@ func (s *Service) autoStartTunnels() {
 			_, _ = s.addTunnelLog(s.ctx, domain.LogEntry{
 				ProviderID: tunnel.ProviderID,
 				Level:      "ERROR",
-				Message:    "自动启动失败: " + err.Error(),
+				Message:    "Auto-start failed: " + err.Error(),
 			})
 		}
 	}

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { CircleCheck, CircleX, Info, X } from "lucide-vue-next";
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { latestToasts } from "../lib/toast";
 import type { ToastMessage } from "../types";
 import UiIconButton from "../ui/UiIconButton.vue";
 
 const props = defineProps<{ messages: ToastMessage[] }>();
 const emit = defineEmits<{ dismiss: [id: number] }>();
+const { t } = useI18n();
 const visibleMessages = computed(() => latestToasts(props.messages));
 </script>
 
@@ -30,7 +32,7 @@ const visibleMessages = computed(() => latestToasts(props.messages));
           <span v-if="message.detail" :title="message.detail">{{ message.detail }}</span>
         </div>
         <UiIconButton
-          label="关闭通知"
+          :label="$t('toasts.dismiss')"
           size="compact"
           @click="emit('dismiss', message.id)"
         >

@@ -2,6 +2,7 @@
 import { Download, X } from "lucide-vue-next";
 import QRCode from "qrcode";
 import { nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { trapFocus } from "../lib/focus";
 import { enterSurface, leaveSurface } from "../lib/motion";
 import UiButton from "../ui/UiButton.vue";
@@ -16,6 +17,7 @@ const emit = defineEmits<{
   close: [];
   copy: [url: string];
 }>();
+const { t } = useI18n();
 
 const image = ref("");
 const panel = ref<HTMLElement>();
@@ -67,29 +69,33 @@ function download() {
           data-motion-panel
           role="dialog"
           aria-modal="true"
-          :aria-label="`${title} 二维码`"
+          :aria-label="$t('qr.dialogLabel', { title })"
         >
           <header class="qr-dialog__header">
             <div>
               <h2>{{ title }}</h2>
-              <p>二维码仅在本机生成，不上传到第三方服务。</p>
+              <p>{{ $t("qr.localOnly") }}</p>
             </div>
-            <UiIconButton label="关闭" @click="close">
+            <UiIconButton :label="$t('common.close')" @click="close">
               <X :size="18" />
             </UiIconButton>
           </header>
           <div class="qr-dialog__code">
-            <img v-if="image" :src="image" :alt="`${title} 公网链接二维码`" />
+            <img
+              v-if="image"
+              :src="image"
+              :alt="$t('qr.imageAlt', { title })"
+            />
             <div class="qr-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
           </div>
           <p class="qr-dialog__url machine-value">{{ url }}</p>
           <footer class="qr-dialog__footer button-group">
             <UiButton variant="secondary" @click="download">
               <Download :size="16" aria-hidden="true" />
-              下载 PNG
+              {{ $t("qr.downloadPng") }}
             </UiButton>
             <UiButton variant="primary" @click="emit('copy', url)">
-              复制链接
+              {{ $t("qr.copyLink") }}
             </UiButton>
           </footer>
         </section>

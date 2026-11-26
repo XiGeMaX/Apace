@@ -46,7 +46,7 @@ func run() error {
 		return wailsApp.Browser.OpenURL(raw)
 	})
 	wailsApp = application.New(application.Options{
-		Name:        "Apace快速隧道",
+		Name:        "Apace Quick Tunnels",
 		Description: "Local-first temporary tunnel control plane",
 		Services: []application.Service{
 			application.NewService(ui),
@@ -62,7 +62,7 @@ func run() error {
 		wailsApp.Event.Emit(name, payload)
 	})
 	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     "Apace快速隧道",
+		Title:     "Apace Quick Tunnels",
 		Width:     1280,
 		Height:    820,
 		MinWidth:  900,

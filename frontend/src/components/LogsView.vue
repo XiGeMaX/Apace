@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Activity, RefreshCw, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   aggregateRunLabel,
   aggregateRunTone,
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   select: [id: string];
   refresh: [id: string];
 }>();
+const { t, d } = useI18n();
 
 const level = ref("ALL");
 const query = ref("");
@@ -44,7 +46,7 @@ const providerSummary = computed(() =>
     ? configuredProviderIDs(selectedTunnel.value)
         .map((providerId) => providerNames[providerId])
         .join(" / ")
-    : "尚未选择隧道",
+    : t("logs.noSelection"),
 );
 const filtered = computed(() =>
   props.logs.filter((entry) => {
@@ -55,14 +57,7 @@ const filtered = computed(() =>
 );
 
 function time(value: string) {
-  return new Intl.DateTimeFormat("zh-CN", {
-    hour12: false,
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(new Date(value));
+  return d(value, "log");
 }
 </script>
 
@@ -70,8 +65,8 @@ function time(value: string) {
   <section class="view">
     <header class="view-header">
       <div>
-        <h1 id="active-view-title">运行日志</h1>
-        <p>连接、链接发现和健康状态变化保留在本地。</p>
+        <h1 id="active-view-title">{{ $t("logs.title") }}</h1>
+        <p>{{ $t("logs.subtitle") }}</p>
       </div>
       <UiButton
         variant="secondary"
@@ -79,7 +74,7 @@ function time(value: string) {
         @click="emit('refresh', selectedId)"
       >
         <RefreshCw :size="16" :class="{ spin: loading }" aria-hidden="true" />
-        刷新日志
+        {{ $t("logs.refresh") }}
       </UiButton>
     </header>
 
@@ -99,20 +94,25 @@ function time(value: string) {
 
     <div class="log-toolbar">
       <label class="compact-select">
-        <span>隧道</span>
+        <span>{{ $t("logs.tunnel") }}</span>
         <UiSelect
           :model-value="selectedId"
           :options="tunnelOptions"
-          label="选择隧道"
-          placeholder="选择隧道"
+          :label="$t('logs.chooseTunnel')"
+          :placeholder="$t('logs.chooseTunnel')"
           @update:model-value="emit('select', String($event))"
         />
       </label>
       <label class="search-field">
         <Search :size="15" aria-hidden="true" />
-        <UiInput v-model="query" type="search" placeholder="搜索日志" aria-label="搜索日志" />
+        <UiInput
+          v-model="query"
+          type="search"
+          :placeholder="$t('logs.search')"
+          :aria-label="$t('logs.search')"
+        />
       </label>
-      <UiSegmented v-model="level" :items="levels" label="日志级别" />
+      <UiSegmented v-model="level" :items="levels" :label="$t('logs.levelLabel')" />
     </div>
 
     <TransitionGroup
@@ -126,13 +126,15 @@ function time(value: string) {
       <div v-for="entry in filtered" :key="entry.id" class="log-line">
         <time class="machine-value" :datetime="entry.createdAt">{{ time(entry.createdAt) }}</time>
         <span class="log-level" :class="`log-level--${entry.level.toLowerCase()}`">{{ entry.level }}</span>
-        <span class="log-provider machine-value">{{ entry.providerId ? providerNames[entry.providerId] : "APP" }}</span>
+        <span class="log-provider machine-value">
+          {{ entry.providerId ? providerNames[entry.providerId] : $t("logs.appProvider") }}
+        </span>
         <p>{{ entry.message }}</p>
       </div>
     </TransitionGroup>
     <div v-else class="empty-state empty-state--compact">
-      <h2>没有匹配的日志</h2>
-      <p>调整筛选条件，或先启动一次隧道。</p>
+      <h2>{{ $t("logs.emptyTitle") }}</h2>
+      <p>{{ $t("logs.emptyBody") }}</p>
     </div>
   </section>
 </template>

@@ -349,12 +349,12 @@ const (
 
 func WebhookEventCatalog() []WebhookEventTypeEntry {
 	return []WebhookEventTypeEntry{
-		{Type: WebhookEventTunnelLogCreated, Description: "隧道产生一条运行日志。"},
-		{Type: WebhookEventTunnelStateChanged, Description: "隧道运行状态发生变化。"},
-		{Type: WebhookEventTunnelHealthChanged, Description: "隧道健康检查产生新结果。"},
-		{Type: WebhookEventTunnelURLChanged, Description: "隧道获得或更换公网地址。"},
-		{Type: WebhookEventTunnelRunEnded, Description: "一次隧道运行结束。"},
-		{Type: WebhookEventWebhookTestRequested, Description: "用户在设置中发送的测试事件。"},
+		{Type: WebhookEventTunnelLogCreated, Description: "A tunnel produced a run log."},
+		{Type: WebhookEventTunnelStateChanged, Description: "Tunnel run state changed."},
+		{Type: WebhookEventTunnelHealthChanged, Description: "Tunnel health check produced a new result."},
+		{Type: WebhookEventTunnelURLChanged, Description: "Tunnel acquired or changed its public URL."},
+		{Type: WebhookEventTunnelRunEnded, Description: "A tunnel run ended."},
+		{Type: WebhookEventWebhookTestRequested, Description: "Test event requested by a user in Settings."},
 	}
 }
 

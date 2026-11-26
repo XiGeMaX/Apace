@@ -110,7 +110,7 @@ func (r *Registry) Register(provider Provider) error {
 		provider.Sensitivity = SensitivityInternal
 	}
 	if provider.Category == "" {
-		provider.Category = "其他"
+		provider.Category = "Other"
 	}
 	if provider.Namespace == "" {
 		provider.Namespace = namespaceFor(provider.Key)

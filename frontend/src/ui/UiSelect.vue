@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, ChevronDown } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 
 export interface SelectOption {
   value: string | number;
@@ -18,7 +19,6 @@ const props = withDefaults(
     disabled?: boolean;
   }>(),
   {
-    placeholder: "请选择",
     disabled: false,
   },
 );
@@ -26,6 +26,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   "update:modelValue": [value: string | number];
 }>();
+const { t } = useI18n();
 
 const trigger = ref<HTMLButtonElement>();
 const panel = ref<HTMLElement>();
@@ -38,6 +39,9 @@ let typeaheadTimer = 0;
 
 const selectedOption = computed(() =>
   props.options.find((option) => option.value === props.modelValue),
+);
+const placeholderText = computed(
+  () => props.placeholder ?? t("common.selectPlaceholder"),
 );
 const selectedIndex = computed(() =>
   props.options.findIndex((option) => option.value === props.modelValue),
@@ -275,7 +279,7 @@ onBeforeUnmount(() => {
         class="ui-select__value"
         :class="{ 'ui-select__value--placeholder': !selectedOption }"
       >
-        {{ selectedOption?.label ?? placeholder }}
+        {{ selectedOption?.label ?? placeholderText }}
       </span>
       <ChevronDown
         class="ui-select__chevron"

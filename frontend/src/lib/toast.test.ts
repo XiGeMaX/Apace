@@ -3,7 +3,7 @@ import type { ToastMessage } from "../types";
 import { latestToasts, MAX_TOASTS } from "./toast";
 
 function message(id: number): ToastMessage {
-  return { id, tone: "info", title: `通知 ${id}` };
+  return { id, tone: "info", title: `Notification ${id}` };
 }
 
 describe("toast queue", () => {

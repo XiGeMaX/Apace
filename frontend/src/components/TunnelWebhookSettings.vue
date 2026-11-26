@@ -17,7 +17,13 @@ import {
   X,
 } from "lucide-vue-next";
 import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { LocalizedError, localizedErrorMessage } from "../lib/errors";
 import { relativeTime } from "../lib/format";
+import {
+  variableCategoryLabel,
+  variableDescription,
+} from "../lib/variable-catalog";
 import type {
   CreateWebhookInput,
   UpdateWebhookInput,
@@ -65,6 +71,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   copy: [value: string, label?: string];
 }>();
+const { t } = useI18n();
 
 interface HeaderRow {
   name: string;
@@ -105,14 +112,16 @@ const variableOptions = computed(() =>
   props.variables.map((variable) => ({
     value: variable.token,
     label: variable.token,
-    detail: `${variable.category} · ${variable.description}`,
+    detail: `${variableCategoryLabel(variable)} · ${variableDescription(variable)}`,
   })),
 );
 const allRuntimeEvents = computed(() =>
   props.events.filter((event) => event.type !== "webhook.test.requested"),
 );
 const editorTitle = computed(() =>
-  editingId.value ? "编辑 Webhook" : "添加 Webhook",
+  editingId.value
+    ? t("webhooks.editorEdit")
+    : t("webhooks.editorCreate"),
 );
 const currentDeliveries = computed(() =>
   deliveries.value.filter((delivery) => delivery.webhookId === deliveriesFor.value),
@@ -160,7 +169,7 @@ async function reload(tunnelId = props.tunnelId) {
     }
   } catch (loadError) {
     if (session === loadSession) {
-      error.value = loadError instanceof Error ? loadError.message : String(loadError);
+      error.value = localizedErrorMessage(loadError);
     }
   } finally {
     if (session === loadSession) loading.value = false;
@@ -245,8 +254,10 @@ function headersInput(): Record<string, string> | undefined {
   for (const row of headerRows.value) {
     const name = row.name.trim();
     if (!name && !row.value) continue;
-    if (!name) throw new Error("HTTP Header 名称不能为空");
-    if (headers[name]) throw new Error(`HTTP Header ${name} 重复`);
+    if (!name) throw new LocalizedError("errors.webhookHeaderNameRequired");
+    if (headers[name]) {
+      throw new LocalizedError("errors.webhookHeaderDuplicate", { name });
+    }
     headers[name] = row.value;
   }
   return Object.keys(headers).length ? headers : undefined;
@@ -256,15 +267,15 @@ async function save() {
   if (saving.value) return;
   error.value = "";
   if (!draft.name.trim()) {
-    error.value = "请输入 Webhook 名称";
+    error.value = t("errors.webhookNameRequired");
     return;
   }
   if (!draft.urlTemplate.trim()) {
-    error.value = "请输入 URL 模板";
+    error.value = t("errors.webhookUrlRequired");
     return;
   }
   if (!selectedEvents.value.length) {
-    error.value = "至少选择一个事件";
+    error.value = t("errors.webhookEventsRequired");
     return;
   }
   saving.value = true;
@@ -273,8 +284,7 @@ async function save() {
     try {
       headers = headersInput();
     } catch (headerError) {
-      error.value =
-        headerError instanceof Error ? headerError.message : String(headerError);
+      error.value = localizedErrorMessage(headerError);
       return;
     }
     if (editingId.value) {
@@ -304,7 +314,7 @@ async function save() {
     closeEditor();
     await reload();
   } catch (saveError) {
-    error.value = saveError instanceof Error ? saveError.message : String(saveError);
+    error.value = localizedErrorMessage(saveError);
   } finally {
     saving.value = false;
   }
@@ -321,7 +331,7 @@ async function toggleState(webhook: Webhook) {
     await props.update(props.tunnelId, webhook.id, { state, version: webhook.version });
     await reload();
   } catch (toggleError) {
-    error.value = toggleError instanceof Error ? toggleError.message : String(toggleError);
+    error.value = localizedErrorMessage(toggleError);
   }
 }
 
@@ -345,7 +355,7 @@ async function confirmDeleteWebhook() {
     await reload();
     pendingDelete.value = undefined;
   } catch (deleteError) {
-    error.value = deleteError instanceof Error ? deleteError.message : String(deleteError);
+    error.value = localizedErrorMessage(deleteError);
   } finally {
     deleting.value = false;
   }
@@ -364,7 +374,7 @@ async function sendTest(webhook: Webhook) {
       await reloadDeliveries(webhook.id);
     }
   } catch (testError) {
-    error.value = testError instanceof Error ? testError.message : String(testError);
+    error.value = localizedErrorMessage(testError);
   } finally {
     testingId.value = "";
   }
@@ -389,8 +399,7 @@ async function reloadDeliveries(webhookId: string) {
       ...deliveries.value.filter((delivery) => delivery.webhookId !== webhookId),
     ];
   } catch (deliveryError) {
-    error.value =
-      deliveryError instanceof Error ? deliveryError.message : String(deliveryError);
+    error.value = localizedErrorMessage(deliveryError);
   } finally {
     deliveryLoading.value = false;
   }
@@ -403,30 +412,43 @@ async function replayDelivery(delivery: WebhookDelivery) {
     await props.replay(props.tunnelId, delivery.webhookId, delivery.id);
     await reloadDeliveries(delivery.webhookId);
   } catch (replayError) {
-    error.value =
-      replayError instanceof Error ? replayError.message : String(replayError);
+    error.value = localizedErrorMessage(replayError);
   } finally {
     replayingId.value = "";
   }
 }
 
 function stateLabel(state: WebhookState) {
-  if (state === "ACTIVE") return "运行中";
-  if (state === "PAUSED") return "已暂停";
-  return "已停用";
+  if (state === "ACTIVE") return t("webhooks.stateActive");
+  if (state === "PAUSED") return t("webhooks.statePaused");
+  return t("webhooks.stateDisabled");
 }
 
 function deliveryLabel(delivery: WebhookDelivery) {
   switch (delivery.state) {
     case "SUCCEEDED":
-      return "成功";
+      return t("webhooks.deliveryState.succeeded");
     case "RETRYING":
-      return "等待重试";
+      return t("webhooks.deliveryState.retrying");
     case "FAILED":
-      return "失败";
+      return t("webhooks.deliveryState.failed");
     default:
-      return "排队中";
+      return t("webhooks.deliveryState.pending");
   }
+}
+
+const eventDescriptionKeys: Record<string, string> = {
+  "tunnel.log.created": "webhooks.eventsCatalog.tunnelLogCreated",
+  "tunnel.state.changed": "webhooks.eventsCatalog.tunnelStateChanged",
+  "tunnel.health.changed": "webhooks.eventsCatalog.tunnelHealthChanged",
+  "tunnel.url.changed": "webhooks.eventsCatalog.tunnelUrlChanged",
+  "tunnel.run.ended": "webhooks.eventsCatalog.tunnelRunEnded",
+  "webhook.test.requested": "webhooks.eventsCatalog.webhookTestRequested",
+};
+
+function eventDescription(eventType: string): string {
+  const key = eventDescriptionKeys[eventType];
+  return key ? t(key) : eventType;
 }
 
 function deliveryTone(delivery: WebhookDelivery) {
@@ -448,8 +470,8 @@ function base64URL(bytes: Uint8Array) {
       <div class="tunnel-webhooks__identity">
         <span class="tunnel-webhooks__glyph"><WebhookIcon :size="17" aria-hidden="true" /></span>
         <div>
-          <h3 id="tunnel-webhooks-title">Webhook</h3>
-          <p>状态、地址、健康、日志和运行结束时向外部端点投递事件。</p>
+          <h3 id="tunnel-webhooks-title">{{ $t("webhooks.title") }}</h3>
+          <p>{{ $t("webhooks.subtitle") }}</p>
         </div>
       </div>
       <UiButton
@@ -459,18 +481,18 @@ function base64URL(bytes: Uint8Array) {
         @click="startCreate"
       >
         <Plus :size="15" aria-hidden="true" />
-        添加
+        {{ $t("webhooks.add") }}
       </UiButton>
     </div>
 
     <div v-if="!settings.enabled" class="tunnel-webhooks__notice">
       <Clock3 :size="16" aria-hidden="true" />
-      <span>全局 Webhook 投递已关闭。可在设置页启用后继续配置订阅。</span>
+      <span>{{ $t("webhooks.globallyDisabled") }}</span>
     </div>
 
     <div v-if="loading" class="tunnel-webhooks__loading">
       <LoaderCircle class="spin" :size="16" aria-hidden="true" />
-      正在读取订阅
+      {{ $t("webhooks.loadingSubscriptions") }}
     </div>
 
     <div v-else-if="webhooks.length" class="webhook-ledger">
@@ -495,12 +517,14 @@ function base64URL(bytes: Uint8Array) {
         <div class="webhook-row__events">
           <span v-for="eventType in webhook.eventTypes" :key="eventType">{{ eventType }}</span>
         </div>
-        <p v-if="webhook.lastError" class="webhook-row__error">{{ webhook.lastError }}</p>
+        <p v-if="webhook.lastError" class="webhook-row__error">
+          {{ $t("errors.webhookDeliveryFailed") }}
+        </p>
         <div class="webhook-row__actions button-group">
           <UiSelect
             v-model="testEvent[webhook.id]"
             :options="events.map((event) => ({ value: event.type, label: event.type }))"
-            label="测试事件类型"
+            :label="$t('webhooks.testEventType')"
             class="webhook-test-select"
           />
           <UiButton
@@ -516,14 +540,18 @@ function base64URL(bytes: Uint8Array) {
               aria-hidden="true"
             />
             <Send v-else :size="14" aria-hidden="true" />
-            测试
+            {{ $t("common.test") }}
           </UiButton>
           <UiButton
             variant="inline"
             size="compact"
             @click="toggleState(webhook)"
           >
-            {{ webhook.state === "ACTIVE" ? "暂停" : "启用" }}
+            {{
+              webhook.state === "ACTIVE"
+                ? $t("webhooks.pause")
+                : $t("webhooks.enable")
+            }}
           </UiButton>
           <UiButton
             variant="inline"
@@ -531,18 +559,22 @@ function base64URL(bytes: Uint8Array) {
             @click="toggleDeliveries(webhook)"
           >
             <RefreshCw :size="14" aria-hidden="true" />
-            投递
+            {{ $t("webhooks.deliveries") }}
             <ChevronDown
               :size="14"
               :class="{ 'rotate-180': deliveriesFor === webhook.id }"
               aria-hidden="true"
             />
           </UiButton>
-          <UiIconButton label="编辑 Webhook" size="compact" @click="editWebhook(webhook)">
+          <UiIconButton
+            :label="$t('webhooks.edit')"
+            size="compact"
+            @click="editWebhook(webhook)"
+          >
             <Pencil :size="14" />
           </UiIconButton>
           <UiIconButton
-            label="删除 Webhook"
+            :label="$t('webhooks.delete')"
             size="compact"
             tone="danger"
             @click="deleteWebhook(webhook)"
@@ -553,12 +585,12 @@ function base64URL(bytes: Uint8Array) {
 
         <div v-if="deliveriesFor === webhook.id" class="webhook-deliveries">
           <div class="webhook-deliveries__heading">
-            <span>最近投递</span>
-            <small>同一 webhook-id 重试保持不变；手动重放会生成新事件。</small>
+            <span>{{ $t("webhooks.recentDeliveries") }}</span>
+            <small>{{ $t("webhooks.deliveryIdHint") }}</small>
           </div>
           <div v-if="deliveryLoading" class="tunnel-webhooks__loading">
             <LoaderCircle class="spin" :size="14" aria-hidden="true" />
-            正在读取投递记录
+            {{ $t("webhooks.loadingDeliveries") }}
           </div>
           <template v-else>
             <div
@@ -572,7 +604,7 @@ function base64URL(bytes: Uint8Array) {
               <span>
                 <code>{{ delivery.eventType }}</code>
                 <small>
-                  {{ delivery.attemptCount }} 次尝试
+                  {{ $t("webhooks.attempts", { count: delivery.attemptCount }) }}
                   <template v-if="delivery.responseStatus">
                     · HTTP {{ delivery.responseStatus }}
                   </template>
@@ -580,7 +612,7 @@ function base64URL(bytes: Uint8Array) {
               </span>
               <span class="webhook-delivery-row__time">{{ relativeTime(delivery.createdAt) }}</span>
               <UiIconButton
-                label="重放投递"
+                :label="$t('webhooks.replayDelivery')"
                 size="compact"
                 :disabled="replayingId === delivery.id"
                 @click="replayDelivery(delivery)"
@@ -598,7 +630,7 @@ function base64URL(bytes: Uint8Array) {
             v-if="!deliveryLoading && !currentDeliveries.length"
             class="webhook-deliveries__empty"
           >
-            尚无投递记录。发送一次测试事件即可验证端点。
+            {{ $t("webhooks.noDeliveries") }}
           </p>
         </div>
       </article>
@@ -606,26 +638,30 @@ function base64URL(bytes: Uint8Array) {
     <div v-else-if="!loading" class="tunnel-webhooks__empty">
       <WebhookIcon :size="18" aria-hidden="true" />
       <span>
-        <strong>尚未配置 Webhook</strong>
-        <small>添加订阅后，隧道事件会在满足筛选条件时异步投递。</small>
+        <strong>{{ $t("webhooks.emptyTitle") }}</strong>
+        <small>{{ $t("webhooks.emptyBody") }}</small>
       </span>
     </div>
 
     <div v-if="revealedSecret" class="webhook-secret">
       <KeyRound :size="17" aria-hidden="true" />
       <div>
-        <strong>{{ revealedSecret.name }} 的签名密钥</strong>
+        <strong>{{ $t("webhooks.secretTitle", { name: revealedSecret.name }) }}</strong>
         <code>{{ revealedSecret.secret }}</code>
-        <small>此密钥只显示一次。请在端点侧安全保存，用于验证 Standard Webhooks 签名。</small>
+        <small>{{ $t("webhooks.secretBody") }}</small>
       </div>
       <UiIconButton
-        label="复制签名密钥"
+        :label="$t('webhooks.copySecret')"
         size="compact"
-        @click="emit('copy', revealedSecret.secret, '签名密钥已复制')"
+        @click="emit('copy', revealedSecret.secret, $t('webhooks.secretCopied'))"
       >
         <Copy :size="14" />
       </UiIconButton>
-      <UiIconButton label="关闭密钥提示" size="compact" @click="revealedSecret = undefined">
+      <UiIconButton
+        :label="$t('webhooks.dismissSecret')"
+        size="compact"
+        @click="revealedSecret = undefined"
+      >
         <X :size="14" />
       </UiIconButton>
     </div>
@@ -634,38 +670,52 @@ function base64URL(bytes: Uint8Array) {
       <div class="webhook-editor__heading">
         <div>
           <h4>{{ editorTitle }}</h4>
-          <p>URL、正文与 Header 在入队时求值并冻结，重试不会重新读取变量。</p>
+          <p>{{ $t("webhooks.editorBody") }}</p>
         </div>
-        <UiIconButton label="关闭编辑器" size="compact" @click="closeEditor">
+        <UiIconButton
+          :label="$t('webhooks.closeEditor')"
+          size="compact"
+          @click="closeEditor"
+        >
           <X :size="15" />
         </UiIconButton>
       </div>
 
       <div class="field-grid">
-        <UiField label="名称">
-          <UiInput v-model="draft.name" maxlength="80" placeholder="例如：发布通知" />
+        <UiField :label="$t('webhooks.name')">
+          <UiInput
+            v-model="draft.name"
+            maxlength="80"
+            :placeholder="$t('webhooks.namePlaceholder')"
+          />
         </UiField>
-        <UiField label="状态" hint="DISABLED 只能由系统在连续失败后设置。">
+        <UiField
+          :label="$t('webhooks.status')"
+          :hint="$t('webhooks.statusHint')"
+        >
           <UiSelect
             v-model="draft.state"
             :options="[
-              { value: 'ACTIVE', label: '运行中' },
-              { value: 'PAUSED', label: '已暂停' },
+              { value: 'ACTIVE', label: $t('webhooks.stateActive') },
+              { value: 'PAUSED', label: $t('webhooks.statePaused') },
             ]"
-            label="Webhook 状态"
+            :label="$t('webhooks.webhookState')"
           />
         </UiField>
       </div>
 
-      <UiField label="URL 模板" hint="支持 {tunnel.url}、{event.type}、{system.time.utc} 等已注册变量。">
+      <UiField
+        :label="$t('webhooks.urlTemplate')"
+        :hint="$t('webhooks.urlTemplateHint')"
+      >
         <UiInput v-model="draft.urlTemplate" :spellcheck="false" />
       </UiField>
       <div class="webhook-variable-insert">
         <UiSelect
           v-model="urlVariable"
           :options="variableOptions"
-          label="插入 URL 变量"
-          placeholder="选择 URL 变量"
+          :label="$t('webhooks.insertUrlVariable')"
+          :placeholder="$t('webhooks.chooseUrlVariable')"
         />
         <UiButton
           variant="secondary"
@@ -674,28 +724,28 @@ function base64URL(bytes: Uint8Array) {
           @click="insertVariable('url')"
         >
           <Braces :size="14" aria-hidden="true" />
-          插入
+          {{ $t("webhooks.insert") }}
         </UiButton>
       </div>
 
       <UiField
-        label="JSON 正文模板"
-        hint="留空时发送完整事件信封。JSON 结构花括号需使用双花括号转义，求值后必须是有效 JSON。"
+        :label="$t('webhooks.bodyTemplate')"
+        :hint="$t('webhooks.bodyTemplateHint')"
       >
         <textarea
           v-model="draft.bodyTemplate"
           class="webhook-template"
           rows="8"
           spellcheck="false"
-          aria-label="Webhook JSON 正文模板"
+          :aria-label="$t('webhooks.bodyTemplateLabel')"
         ></textarea>
       </UiField>
       <div class="webhook-variable-insert">
         <UiSelect
           v-model="bodyVariable"
           :options="variableOptions"
-          label="插入正文变量"
-          placeholder="选择正文变量"
+          :label="$t('webhooks.insertBodyVariable')"
+          :placeholder="$t('webhooks.chooseBodyVariable')"
         />
         <UiButton
           variant="secondary"
@@ -704,12 +754,12 @@ function base64URL(bytes: Uint8Array) {
           @click="insertVariable('body')"
         >
           <Braces :size="14" aria-hidden="true" />
-          插入
+          {{ $t("webhooks.insert") }}
         </UiButton>
       </div>
 
       <fieldset class="webhook-events">
-        <legend>订阅事件</legend>
+        <legend>{{ $t("webhooks.events") }}</legend>
         <label v-for="event in events" :key="event.type">
           <input
             type="checkbox"
@@ -718,7 +768,7 @@ function base64URL(bytes: Uint8Array) {
           />
           <span>
             <code>{{ event.type }}</code>
-            <small>{{ event.description }}</small>
+            <small>{{ eventDescription(event.type) }}</small>
           </span>
         </label>
       </fieldset>
@@ -726,18 +776,30 @@ function base64URL(bytes: Uint8Array) {
       <div class="webhook-headers">
         <div class="webhook-headers__heading">
           <span>
-            <strong>HTTP Header</strong>
-            <small>Authorization、Cookie、Token 等敏感值保存后会遮蔽显示。</small>
+            <strong>{{ $t("webhooks.httpHeaders") }}</strong>
+            <small>{{ $t("webhooks.headersHint") }}</small>
           </span>
           <UiButton variant="inline" size="compact" @click="addHeader">
             <Plus :size="14" aria-hidden="true" />
-            添加
+            {{ $t("common.add") }}
           </UiButton>
         </div>
         <div v-for="(header, index) in headerRows" :key="index" class="webhook-header-row">
-          <UiInput v-model="header.name" placeholder="Header 名称" :spellcheck="false" />
-          <UiInput v-model="header.value" placeholder="值，可包含 {变量}" :spellcheck="false" />
-          <UiIconButton label="移除 Header" size="compact" @click="removeHeader(index)">
+          <UiInput
+            v-model="header.name"
+            :placeholder="$t('webhooks.headerName')"
+            :spellcheck="false"
+          />
+          <UiInput
+            v-model="header.value"
+            :placeholder="$t('webhooks.headerValue')"
+            :spellcheck="false"
+          />
+          <UiIconButton
+            :label="$t('webhooks.removeHeader')"
+            size="compact"
+            @click="removeHeader(index)"
+          >
             <X :size="14" />
           </UiIconButton>
         </div>
@@ -745,34 +807,58 @@ function base64URL(bytes: Uint8Array) {
 
       <div class="switch-row webhook-private-switch">
         <span>
-          <strong>允许私有网络目标</strong>
-          <small>仅对可信内网端点启用。公网目标仍建议使用 HTTPS。</small>
+          <strong>{{ $t("webhooks.privateTargets") }}</strong>
+          <small>{{ $t("webhooks.privateTargetsHint") }}</small>
         </span>
-        <UiSwitch v-model="draft.allowPrivateTargets" label="允许私有网络 Webhook 目标" />
+        <UiSwitch
+          v-model="draft.allowPrivateTargets"
+          :label="$t('webhooks.privateTargetsLabel')"
+        />
       </div>
 
       <div class="webhook-signing">
         <div>
           <ShieldCheck :size="16" aria-hidden="true" />
           <span>
-            <strong>签名密钥 {{ editingId ? "轮换" : "生成" }}</strong>
-            <small>{{ editingId ? "留空保留当前密钥。" : "创建后立即显示一次。" }}</small>
+            <strong>
+              {{
+                $t("webhooks.signingSecret")
+              }}
+              {{
+                editingId
+                  ? $t("webhooks.rotateSecret")
+                  : $t("webhooks.generateSecret")
+              }}
+            </strong>
+            <small>
+              {{
+                editingId
+                  ? $t("webhooks.keepSecret")
+                  : $t("webhooks.showSecretOnce")
+              }}
+            </small>
           </span>
         </div>
         <UiButton variant="inline" size="compact" @click="rotateSecret">
           <KeyRound :size="14" aria-hidden="true" />
-          {{ draft.signingSecret ? "重新生成" : "生成新密钥" }}
+          {{
+            draft.signingSecret
+              ? $t("webhooks.regenerateSecret")
+              : $t("webhooks.generateNewSecret")
+          }}
         </UiButton>
       </div>
       <code v-if="draft.signingSecret" class="webhook-new-secret">{{ draft.signingSecret }}</code>
 
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <div class="webhook-editor__actions button-group">
-        <UiButton variant="secondary" :disabled="saving" @click="closeEditor">取消</UiButton>
+        <UiButton variant="secondary" :disabled="saving" @click="closeEditor">
+          {{ $t("common.cancel") }}
+        </UiButton>
         <UiButton variant="primary" :disabled="saving" @click="save">
           <LoaderCircle v-if="saving" class="spin" :size="15" aria-hidden="true" />
           <WebhookIcon v-else :size="15" aria-hidden="true" />
-          {{ saving ? "保存中" : "保存 Webhook" }}
+          {{ saving ? $t("webhooks.saving") : $t("webhooks.save") }}
         </UiButton>
       </div>
     </div>
@@ -780,9 +866,9 @@ function base64URL(bytes: Uint8Array) {
 
   <UiConfirmDialog
     :open="Boolean(pendingDelete)"
-    :title="`删除 Webhook“${pendingDelete?.name ?? ''}”？`"
-    description="Webhook 配置和投递记录将一并删除，且无法撤销。"
-    confirm-label="删除 Webhook"
+    :title="$t('webhooks.deleteTitle', { name: pendingDelete?.name ?? '' })"
+    :description="$t('webhooks.deleteDescription')"
+    :confirm-label="$t('webhooks.delete')"
     :busy="deleting"
     @cancel="cancelDeleteWebhook"
     @confirm="confirmDeleteWebhook"

@@ -1,3 +1,4 @@
+import { currentLocale, t } from "../i18n";
 import type { HealthState, Provider, ProviderId, RunState, TunnelProfile, TunnelRun } from "../types";
 
 export const providerOrder: ProviderId[] = [
@@ -22,22 +23,22 @@ export const providerMarks: Record<ProviderId, string> = {
 };
 
 export function runLabel(state?: RunState, enabled = true): string {
-  if (!enabled) return "已停用";
+  if (!enabled) return t("runState.disabled");
   switch (state) {
     case "STARTING":
-      return "建立中";
+      return t("runState.starting");
     case "ONLINE":
-      return "在线";
+      return t("runState.online");
     case "DEGRADED":
-      return "链路降级";
+      return t("runState.degraded");
     case "STOPPING":
-      return "停止中";
+      return t("runState.stopping");
     case "ERROR":
-      return "启动失败";
+      return t("runState.error");
     case "INTERRUPTED":
-      return "已中断";
+      return t("runState.interrupted");
     default:
-      return "已停止";
+      return t("runState.stopped");
   }
 }
 
@@ -84,7 +85,7 @@ export function activeTunnelRuns(tunnel: TunnelProfile): TunnelRun[] {
 }
 
 export function aggregateRunLabel(tunnel: TunnelProfile): string {
-  if (!tunnel.isEnabled) return "已停用";
+  if (!tunnel.isEnabled) return t("runState.disabled");
   const runs = latestRunMap(tunnel);
   const total = configuredProviderIDs(tunnel).length;
   const active = [...runs.values()].filter(isRunActive);
@@ -93,18 +94,33 @@ export function aggregateRunLabel(tunnel: TunnelProfile): string {
   const starting = active.filter((run) => run.state === "STARTING").length;
   const errors = [...runs.values()].filter((run) => run.state === "ERROR").length;
   if (active.length === 0) {
-    if (errors > 0) return total > 1 ? `${errors}/${total} 启动失败` : "启动失败";
-    return total > 1 ? `${total} 路待启动` : "待启动";
+    if (errors > 0) {
+      return total > 1
+        ? t("runState.routesError", { failed: errors, total })
+        : t("runState.error");
+    }
+    return total > 1
+      ? t("runState.routesWaiting", { count: total })
+      : t("runState.waiting");
   }
   if (online + degraded === total) {
-    return total === 1 ? (degraded ? "链路降级" : "在线") : `${online}/${total} 在线`;
+    return total === 1
+      ? degraded
+        ? t("runState.degraded")
+        : t("runState.online")
+      : t("runState.routesOnline", { online, total });
   }
   if (starting > 0) {
-    if (online + degraded > 0) return `${online + degraded}/${total} 在线`;
-    return `${starting}/${total} 建立中`;
+    if (online + degraded > 0) {
+      return t("runState.routesOnline", { online: online + degraded, total });
+    }
+    return t("runState.routesStarting", {
+      ready: starting,
+      total,
+    });
   }
-  if (degraded > 0) return `${degraded}/${total} 降级`;
-  return `${active.length}/${total} 在线`;
+  if (degraded > 0) return t("runState.routesDegraded", { degraded, total });
+  return t("runState.routesOnline", { online: active.length, total });
 }
 
 export function aggregateRunTone(
@@ -124,35 +140,44 @@ export function aggregateRunTone(
 }
 
 export function routeRunLabel(run?: TunnelRun, enabled = true): string {
-  if (!enabled) return "已停用";
-  if (!run || run.state === "STOPPED" || run.state === "INTERRUPTED") return "等待启动";
+  if (!enabled) return t("runState.disabled");
+  if (!run || run.state === "STOPPED" || run.state === "INTERRUPTED") {
+    return t("runState.waiting");
+  }
   return runLabel(run.state, enabled);
 }
 
 export function healthLabel(state?: HealthState): string {
   switch (state) {
     case "HEALTHY":
-      return "健康";
+      return t("healthState.healthy");
     case "USABLE":
-      return "可用";
+      return t("healthState.usable");
     case "DEGRADED":
-      return "异常";
+      return t("healthState.degraded");
     case "STOPPED":
-      return "已停止";
+      return t("healthState.stopped");
     default:
-      return "待检测";
+      return t("healthState.unknown");
   }
 }
 
 export function relativeTime(value?: string): string {
-  if (!value) return "尚未检查";
+  if (!value) return t("time.notChecked");
   const timestamp = new Date(value).getTime();
-  if (!Number.isFinite(timestamp)) return "尚未检查";
+  if (!Number.isFinite(timestamp)) return t("time.notChecked");
   const delta = Math.max(0, Date.now() - timestamp);
-  if (delta < 10_000) return "刚刚";
-  if (delta < 60_000) return `${Math.floor(delta / 1000)} 秒前`;
-  if (delta < 3_600_000) return `${Math.floor(delta / 60_000)} 分钟前`;
-  return `${Math.floor(delta / 3_600_000)} 小时前`;
+  if (delta < 10_000) return t("time.justNow");
+  const formatter = new Intl.RelativeTimeFormat(currentLocale(), {
+    numeric: "auto",
+  });
+  if (delta < 60_000) {
+    return formatter.format(-Math.floor(delta / 1000), "second");
+  }
+  if (delta < 3_600_000) {
+    return formatter.format(-Math.floor(delta / 60_000), "minute");
+  }
+  return formatter.format(-Math.floor(delta / 3_600_000), "hour");
 }
 
 export function displayUrl(value: string, max = 48): string {

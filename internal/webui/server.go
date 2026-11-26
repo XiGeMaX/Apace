@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/xigemax/apace/internal/app"
+	"github.com/xigemax/apace/internal/domain"
 	"github.com/xigemax/apace/internal/uiapi"
 )
 
@@ -150,13 +151,11 @@ func (s *Server) handleRPC(writer http.ResponseWriter, request *http.Request) {
 
 	result, err := callMethod(s.facade, payload.Method, payload.Args)
 	if err != nil {
-		status := http.StatusBadRequest
-		code := "UI_METHOD_FAILED"
-		if errors.Is(err, errUnknownMethod) {
-			status = http.StatusNotFound
-			code = "METHOD_NOT_FOUND"
+		status, code, message := uiError(err)
+		if status >= http.StatusInternalServerError {
+			s.logger.Error("UI RPC failed", "method", payload.Method, "error", err)
 		}
-		writeError(writer, status, code, err.Error())
+		writeError(writer, status, code, message)
 		return
 	}
 	writeJSON(writer, http.StatusOK, rpcResponse{Result: result})
@@ -351,6 +350,29 @@ type errorResponse struct {
 }
 
 var errUnknownMethod = errors.New("method is not available")
+
+func uiError(err error) (int, string, string) {
+	switch {
+	case errors.Is(err, errUnknownMethod):
+		return http.StatusNotFound, "METHOD_NOT_FOUND", "method is not available"
+	case errors.Is(err, domain.ErrNotFound):
+		return http.StatusNotFound, "NOT_FOUND", "resource not found"
+	case errors.Is(err, domain.ErrVersionConflict):
+		return http.StatusConflict, "VERSION_CONFLICT", "resource version does not match"
+	case errors.Is(err, domain.ErrHostKeyMismatch):
+		return http.StatusConflict, "HOST_KEY_MISMATCH", "SSH host key changed"
+	case errors.Is(err, domain.ErrConflict):
+		return http.StatusConflict, "CONFLICT", "resource conflict"
+	case errors.Is(err, domain.ErrInvalidInput):
+		return http.StatusUnprocessableEntity, "VALIDATION_ERROR", "invalid input"
+	case errors.Is(err, domain.ErrPermissionDenied):
+		return http.StatusForbidden, "PERMISSION_DENIED", "permission denied"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return http.StatusGatewayTimeout, "OPERATION_TIMEOUT", "operation timed out"
+	default:
+		return http.StatusInternalServerError, "UI_METHOD_FAILED", "operation failed"
+	}
+}
 
 var uiMethods = map[string]struct{}{
 	"AddStaticSiteFile":            {},
