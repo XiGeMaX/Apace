@@ -13,16 +13,24 @@ import {
   MonitorSmartphone,
   RadioTower,
   RefreshCw,
+  RotateCcw,
   Shield,
   ShieldAlert,
   TimerReset,
   Webhook,
   X,
 } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useBodyScrollLock } from "../lib/scroll-lock";
 import { relativeTime } from "../lib/format";
 import { trapFocus } from "../lib/focus";
 import { enterSurface, leaveSurface } from "../lib/motion";
+import {
+  RESTORE_ACCEPT,
+  validateRestoreFileName,
+  validateRestoreFileSize,
+} from "../lib/restore-file";
+import { formatFileSize } from "../lib/static-files";
 import {
   mcpEndpoint,
   mcpPermissionCopy,
@@ -32,6 +40,7 @@ import type {
   APISettings,
   MCPSettings,
   MCPPermission,
+  RestoreInfo,
   VariableCatalogEntry,
   VariablePreviewInput,
   VariablePreviewResult,
@@ -64,6 +73,8 @@ const props = defineProps<{
   mcpBusy: boolean;
   webhookBusy: boolean;
   backupBusy: boolean;
+  restoreBusy: boolean;
+  restoreData: (file: File) => Promise<RestoreInfo | undefined>;
   previewVariable: (input: VariablePreviewInput) => Promise<VariablePreviewResult>;
 }>();
 
@@ -99,9 +110,26 @@ const riskChecked = ref(false);
 const riskWaiting = ref(false);
 const pendingEnable = ref<boolean>();
 const riskPanel = ref<HTMLElement>();
+const restoreOpen = ref(false);
+const restoreFile = ref<File>();
+const restoreConfirmed = ref(false);
+const restoreError = ref("");
+const restorePanel = ref<HTMLElement>();
+const restoreInput = ref<HTMLInputElement>();
 let previousFocus: HTMLElement | null = null;
-let previousOverflow = "";
 let previousShellInert = false;
+let restorePreviousFocus: HTMLElement | null = null;
+let restorePreviousShellInert = false;
+const settingsSections = [
+  { id: "settings-interface", label: "本机接口", icon: Braces },
+  { id: "settings-webhooks", label: "Webhook", icon: Webhook },
+  { id: "settings-storage", label: "本地数据", icon: HardDrive },
+  { id: "settings-application", label: "应用", icon: Info },
+];
+const activeSettingsSection = ref(settingsSections[0].id);
+let sectionObserver: IntersectionObserver | undefined;
+
+useBodyScrollLock(() => riskOpen.value || restoreOpen.value);
 
 watch(
   () => props.api,
@@ -139,23 +167,52 @@ watch(riskOpen, async (open) => {
   const shell = document.querySelector<HTMLElement>(".app-shell");
   if (open) {
     previousFocus = document.activeElement as HTMLElement | null;
-    previousOverflow = document.body.style.overflow;
     previousShellInert = shell?.inert ?? false;
-    document.body.style.overflow = "hidden";
     if (shell) shell.inert = true;
     await nextTick();
     riskPanel.value?.querySelector<HTMLButtonElement>("button")?.focus();
     return;
   }
-  document.body.style.overflow = previousOverflow;
   if (shell) shell.inert = previousShellInert;
   window.setTimeout(() => previousFocus?.focus(), 0);
 });
 
-onBeforeUnmount(() => {
-  document.body.style.overflow = previousOverflow;
+watch(restoreOpen, async (open) => {
   const shell = document.querySelector<HTMLElement>(".app-shell");
-  if (shell) shell.inert = previousShellInert;
+  if (open) {
+    restorePreviousFocus = document.activeElement as HTMLElement | null;
+    restorePreviousShellInert = shell?.inert ?? false;
+    if (shell) shell.inert = true;
+    await nextTick();
+    restorePanel.value?.querySelector<HTMLButtonElement>("button")?.focus();
+    return;
+  }
+  if (shell) shell.inert = restorePreviousShellInert;
+  window.setTimeout(() => restorePreviousFocus?.focus(), 0);
+});
+
+onMounted(() => {
+  const root = document.querySelector<HTMLElement>(".app-main");
+  if (!root || !("IntersectionObserver" in window)) return;
+  sectionObserver = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
+      if (visible?.target.id) activeSettingsSection.value = visible.target.id;
+    },
+    { root, rootMargin: "-12% 0px -68% 0px", threshold: [0.05, 0.25, 0.5] },
+  );
+  for (const section of settingsSections) {
+    const element = document.getElementById(section.id);
+    if (element) sectionObserver.observe(element);
+  }
+});
+
+onBeforeUnmount(() => {
+  sectionObserver?.disconnect();
+  const shell = document.querySelector<HTMLElement>(".app-shell");
+  if (shell) shell.inert = previousShellInert || restorePreviousShellInert;
 });
 
 const baseURL = computed(() => `http://${apiListen.value}/api/v1`);
@@ -281,13 +338,73 @@ function setWebhookEnabled(value: boolean) {
 function saveWebhookSettings() {
   emit("updateWebhooks", webhookSettings());
 }
+
+function scrollToSettingsSection(id: string) {
+  activeSettingsSection.value = id;
+  document.getElementById(id)?.scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+    block: "start",
+  });
+}
+
+function openRestorePicker() {
+  restoreError.value = "";
+  restoreInput.value?.click();
+}
+
+function selectRestoreFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    validateRestoreFileName(file.name);
+    validateRestoreFileSize(file.size);
+    restoreFile.value = file;
+    restoreConfirmed.value = false;
+    restoreError.value = "";
+    restoreOpen.value = true;
+  } catch (error) {
+    restoreError.value = error instanceof Error ? error.message : String(error);
+  }
+}
+
+async function confirmRestore() {
+  const file = restoreFile.value;
+  if (!file || props.restoreBusy) return;
+  restoreError.value = "";
+  try {
+    await props.restoreData(file);
+    closeRestoreDialog(true);
+  } catch (error) {
+    restoreError.value = error instanceof Error ? error.message : String(error);
+  }
+}
+
+function closeRestoreDialog(force = false) {
+  if (props.restoreBusy && !force) return;
+  restoreOpen.value = false;
+  restoreFile.value = undefined;
+  restoreConfirmed.value = false;
+  restoreError.value = "";
+}
 </script>
 
 <template>
   <section class="view">
+    <input
+      ref="restoreInput"
+      class="sr-only"
+      type="file"
+      :accept="RESTORE_ACCEPT"
+      tabindex="-1"
+      @change="selectRestoreFile"
+    />
     <header class="view-header">
       <div>
-        <h1>设置</h1>
+        <h1 id="active-view-title">设置</h1>
         <p>控制本机接口、MCP 权限、数据位置和运行边界。</p>
       </div>
       <StatusMark
@@ -296,7 +413,26 @@ function saveWebhookSettings() {
       />
     </header>
 
-    <div class="settings-section settings-section--interface">
+    <div class="settings-layout">
+      <nav class="settings-index" aria-label="设置分区">
+        <span class="settings-index__label">设置分区</span>
+        <UiButton
+          v-for="section in settingsSections"
+          :key="section.id"
+          variant="text"
+          class="settings-index__item"
+          :title="section.label"
+          :class="{ 'settings-index__item--active': activeSettingsSection === section.id }"
+          :aria-current="activeSettingsSection === section.id ? 'location' : undefined"
+          @click="scrollToSettingsSection(section.id)"
+        >
+          <component :is="section.icon" :size="15" aria-hidden="true" />
+          <span class="settings-index__item-label">{{ section.label }}</span>
+        </UiButton>
+      </nav>
+
+      <div class="settings-content">
+    <div id="settings-interface" class="settings-section settings-section--interface">
       <div class="section-heading">
         <div>
           <h2>本机接口</h2>
@@ -534,7 +670,7 @@ function saveWebhookSettings() {
       </div>
     </div>
 
-    <div class="settings-section settings-section--webhooks">
+    <div id="settings-webhooks" class="settings-section settings-section--webhooks">
       <div class="section-heading">
         <div>
           <h2>Webhook 投递</h2>
@@ -657,22 +793,42 @@ function saveWebhookSettings() {
       </div>
     </div>
 
-    <div class="settings-section">
+    <div id="settings-storage" class="settings-section">
       <div class="section-heading">
         <div>
           <h2>本地数据</h2>
           <p>隧道、运行记录、日志和接口配置统一保存在本机。</p>
         </div>
-        <UiButton
-          variant="secondary"
-          size="compact"
-          :disabled="backupBusy"
-          @click="emit('backup')"
-        >
-          <Database :size="15" :class="{ spin: backupBusy }" aria-hidden="true" />
-          备份数据
-        </UiButton>
+        <div class="section-heading__actions button-group">
+          <UiButton
+            variant="secondary"
+            size="compact"
+            :busy="backupBusy"
+            :disabled="restoreBusy"
+            @click="emit('backup')"
+          >
+            <Database :size="15" aria-hidden="true" />
+            {{ backupBusy ? "正在备份" : "备份数据" }}
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="compact"
+            :busy="restoreBusy"
+            :disabled="backupBusy"
+            @click="openRestorePicker"
+          >
+            <RotateCcw :size="15" aria-hidden="true" />
+            {{ restoreBusy ? "正在恢复" : "恢复数据" }}
+          </UiButton>
+        </div>
       </div>
+      <p
+        v-if="restoreError && !restoreOpen"
+        class="field-error section-action-error"
+        role="alert"
+      >
+        {{ restoreError }}
+      </p>
       <div class="setting-row">
         <div class="setting-row__icon"><HardDrive :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
@@ -699,7 +855,7 @@ function saveWebhookSettings() {
       </div>
     </div>
 
-    <div class="settings-section">
+    <div id="settings-application" class="settings-section">
       <div class="section-heading">
         <div>
           <h2>应用</h2>
@@ -729,6 +885,8 @@ function saveWebhookSettings() {
           macOS 版本未经公证，Windows 版本未经代码签名。系统可能显示 Gatekeeper 或
           SmartScreen 提示；下载后可使用发布页提供的 SHA-256 文件核验产物。
         </p>
+      </div>
+    </div>
       </div>
     </div>
   </section>
@@ -779,11 +937,12 @@ function saveWebhookSettings() {
               <UiButton
                 variant="secondary"
                 size="compact"
-                :disabled="backupBusy"
+                :busy="backupBusy"
+                :disabled="restoreBusy"
                 @click="emit('backup')"
               >
-                <Database :size="15" :class="{ spin: backupBusy }" aria-hidden="true" />
-                立即备份
+                <Database :size="15" aria-hidden="true" />
+                {{ backupBusy ? "正在备份" : "立即备份" }}
               </UiButton>
             </div>
 
@@ -795,7 +954,7 @@ function saveWebhookSettings() {
             <p v-if="mcp.lastError" class="field-error">{{ mcp.lastError }}</p>
           </div>
 
-          <footer class="qr-dialog__footer">
+          <footer class="qr-dialog__footer button-group">
             <UiButton variant="secondary" :disabled="mcpBusy" @click="closeRiskDialog()">
               取消
             </UiButton>
@@ -806,6 +965,89 @@ function saveWebhookSettings() {
             >
               <ShieldAlert :size="16" aria-hidden="true" />
               {{ mcpBusy ? "正在保存" : "确认完全权限" }}
+            </UiButton>
+          </footer>
+        </section>
+      </div>
+    </Transition>
+
+    <Transition :css="false" @enter="enterSurface" @leave="leaveSurface">
+      <div
+        v-if="restoreOpen"
+        class="overlay"
+        @click.self="closeRestoreDialog()"
+        @keydown.esc="closeRestoreDialog()"
+        @keydown.tab="trapFocus($event, restorePanel)"
+      >
+        <section
+          ref="restorePanel"
+          class="qr-dialog restore-dialog"
+          data-motion-panel
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="restore-data-title"
+          :aria-busy="restoreBusy"
+        >
+          <header class="qr-dialog__header">
+            <div>
+              <h2 id="restore-data-title">恢复本地数据</h2>
+              <p>用所选 SQLite 备份替换当前隧道、运行记录、Webhook 和接口配置。</p>
+            </div>
+            <UiIconButton
+              label="关闭"
+              :disabled="restoreBusy"
+              @click="closeRestoreDialog()"
+            >
+              <X :size="18" />
+            </UiIconButton>
+          </header>
+
+          <div class="restore-dialog__body">
+            <div class="restore-file">
+              <span class="restore-file__icon">
+                <Database :size="20" aria-hidden="true" />
+              </span>
+              <div>
+                <strong>{{ restoreFile?.name }}</strong>
+                <span>{{ restoreFile ? formatFileSize(restoreFile.size) : "SQLite 备份" }}</span>
+              </div>
+            </div>
+
+            <div class="restore-warning">
+              <ShieldAlert :size="20" aria-hidden="true" />
+              <div>
+                <strong>当前数据将被替换</strong>
+                <p>恢复前会自动创建一份安全快照。核心文件、API/MCP Token 和静态站点文件不会被覆盖。</p>
+                <p>跨安装恢复后，依赖原 Webhook 密钥的签名配置可能无法解密，界面会显示相应提示。</p>
+              </div>
+            </div>
+
+            <label class="risk-confirm restore-confirm">
+              <input v-model="restoreConfirmed" type="checkbox" :disabled="restoreBusy" />
+              <span>我了解当前本地数据会被所选备份替换。</span>
+            </label>
+
+            <p v-if="restoreError" class="field-error restore-dialog__error" role="alert">
+              {{ restoreError }}
+            </p>
+          </div>
+
+          <footer class="qr-dialog__footer button-group">
+            <UiButton
+              variant="secondary"
+              :disabled="restoreBusy"
+              @click="closeRestoreDialog()"
+            >
+              取消
+            </UiButton>
+            <UiButton
+              variant="danger"
+              :busy="restoreBusy"
+              :disabled="!restoreConfirmed || !restoreFile"
+              @click="confirmRestore"
+            >
+              <RotateCcw :size="16" aria-hidden="true" />
+              {{ restoreBusy ? "正在恢复" : "确认恢复" }}
             </UiButton>
           </footer>
         </section>

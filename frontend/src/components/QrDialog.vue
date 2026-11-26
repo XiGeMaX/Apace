@@ -83,7 +83,7 @@ function download() {
             <div class="qr-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
           </div>
           <p class="qr-dialog__url machine-value">{{ url }}</p>
-          <footer class="qr-dialog__footer">
+          <footer class="qr-dialog__footer button-group">
             <UiButton variant="secondary" @click="download">
               <Download :size="16" aria-hidden="true" />
               下载 PNG

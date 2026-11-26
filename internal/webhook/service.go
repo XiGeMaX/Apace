@@ -112,10 +112,13 @@ func (s *Service) Start(ctx context.Context) {
 }
 
 func (s *Service) Close() {
-	if s.cancel != nil {
-		s.cancel()
+	cancel := s.cancel
+	if cancel == nil {
+		return
 	}
+	cancel()
 	s.bg.Wait()
+	s.cancel = nil
 }
 
 func DefaultSettings() domain.WebhookSettings {

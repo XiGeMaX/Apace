@@ -11,6 +11,7 @@ import {
   hasHTMLEntry,
   type PendingStaticFile,
 } from "../lib/static-files";
+import { validateRestoreFile } from "../lib/restore-file";
 import { latestToasts } from "../lib/toast";
 import type {
   APISettings,
@@ -23,6 +24,7 @@ import type {
   MCPSettings,
   MCPPermission,
   Provider,
+  RestoreInfo,
   StaticSite,
   ToastMessage,
   TunnelProfile,
@@ -452,7 +454,9 @@ export const useAppStore = defineStore("app", () => {
     mcp.value = snapshot.mcp;
     webhookSettings.value = snapshot.webhooks;
     webhookEvents.value = snapshot.webhookEvents ?? [];
-    if (!selectedTunnelId.value && tunnels.value[0]) {
+    if (tunnels.value.length === 0) {
+      selectedTunnelId.value = "";
+    } else if (!tunnels.value.some((tunnel) => tunnel.id === selectedTunnelId.value)) {
       selectedTunnelId.value = tunnels.value[0].id;
     }
   }
@@ -1335,6 +1339,62 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
+  async function restoreData(file: File): Promise<RestoreInfo | undefined> {
+    markBusy("restore", true);
+    try {
+      await validateRestoreFile(file);
+      let info: RestoreInfo;
+      if (demoMode.value) {
+        await new Promise((resolve) => window.setTimeout(resolve, 760));
+        const timestamp = new Date();
+        info = {
+          restoredAt: timestamp.toISOString(),
+          sourceSize: file.size,
+          schemaVersion: 4,
+          safetyBackup: {
+            path: `/demo/Apace/backups/apace-pre-restore-${timestamp
+              .toISOString()
+              .replace(/[:.]/g, "-")}.db`,
+            createdAt: timestamp.toISOString(),
+            size: 842_752,
+          },
+        };
+      } else {
+        info = await backend.restoreData(await fileToBase64(file));
+      }
+
+      if (!demoMode.value) {
+        try {
+          applySnapshot(await backend.snapshot());
+          variables.value = await backend.listVariables();
+          lastLocalURL.value = await backend.lastLocalURL();
+          apiToken.value = "";
+          mcpToken.value = "";
+          logs.value = {};
+        } catch (error) {
+          info.warnings = [
+            ...(info.warnings ?? []),
+            `数据已恢复，但界面刷新失败：${errorMessage(error)}`,
+          ];
+        }
+      }
+
+      const restoredAt = new Date(info.restoredAt).toLocaleString("zh-CN", {
+        hour12: false,
+      });
+      notify("success", "数据恢复完成", `${restoredAt} · 安全快照 ${info.safetyBackup.path}`);
+      if (info.warnings?.length) {
+        notify("info", "恢复提示", info.warnings.join("；"));
+      }
+      return info;
+    } catch (error) {
+      notify("error", "恢复数据失败", errorMessage(error));
+      throw error;
+    } finally {
+      markBusy("restore", false);
+    }
+  }
+
   async function rotateToken() {
     markBusy("token", true);
     try {
@@ -1506,6 +1566,7 @@ export const useAppStore = defineStore("app", () => {
     replayWebhookDelivery,
     previewVariable,
     backupData,
+    restoreData,
     rotateToken,
     revealToken,
     rotateMCPToken,

@@ -250,6 +250,14 @@ export interface BackupInfo {
   size: number;
 }
 
+export interface RestoreInfo {
+  restoredAt: string;
+  sourceSize: number;
+  schemaVersion: number;
+  safetyBackup: BackupInfo;
+  warnings?: string[];
+}
+
 export interface AppSnapshot {
   version: string;
   providers: Provider[];

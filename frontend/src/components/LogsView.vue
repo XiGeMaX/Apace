@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { RefreshCw, Search } from "lucide-vue-next";
+import { Activity, RefreshCw, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
-import { providerNames } from "../lib/format";
+import {
+  aggregateRunLabel,
+  aggregateRunTone,
+  configuredProviderIDs,
+  providerNames,
+} from "../lib/format";
 import type { LogEntry, TunnelProfile } from "../types";
+import StatusMark from "./StatusMark.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiInput from "../ui/UiInput.vue";
 import UiSegmented from "../ui/UiSegmented.vue";
@@ -30,6 +36,16 @@ const tunnelOptions = computed(() =>
     detail: tunnel.localUrl,
   })),
 );
+const selectedTunnel = computed(() =>
+  props.tunnels.find((tunnel) => tunnel.id === props.selectedId),
+);
+const providerSummary = computed(() =>
+  selectedTunnel.value
+    ? configuredProviderIDs(selectedTunnel.value)
+        .map((providerId) => providerNames[providerId])
+        .join(" / ")
+    : "尚未选择隧道",
+);
 const filtered = computed(() =>
   props.logs.filter((entry) => {
     const levelMatch = level.value === "ALL" || entry.level === level.value;
@@ -54,7 +70,7 @@ function time(value: string) {
   <section class="view">
     <header class="view-header">
       <div>
-        <h1>运行日志</h1>
+        <h1 id="active-view-title">运行日志</h1>
         <p>连接、链接发现和健康状态变化保留在本地。</p>
       </div>
       <UiButton
@@ -66,6 +82,20 @@ function time(value: string) {
         刷新日志
       </UiButton>
     </header>
+
+    <div v-if="selectedTunnel" class="log-context">
+      <span class="log-context__glyph" aria-hidden="true"><Activity :size="18" /></span>
+      <div class="log-context__identity">
+        <strong>{{ selectedTunnel.name }}</strong>
+        <code>{{ selectedTunnel.localUrl }}</code>
+      </div>
+      <span class="log-context__providers">{{ providerSummary }}</span>
+      <StatusMark
+        :label="aggregateRunLabel(selectedTunnel)"
+        :tone="aggregateRunTone(selectedTunnel)"
+        compact
+      />
+    </div>
 
     <div class="log-toolbar">
       <label class="compact-select">
@@ -85,14 +115,21 @@ function time(value: string) {
       <UiSegmented v-model="level" :items="levels" label="日志级别" />
     </div>
 
-    <div v-if="filtered.length" class="log-table" role="log" aria-live="polite">
+    <TransitionGroup
+      v-if="filtered.length"
+      tag="div"
+      name="log-stream"
+      class="log-table"
+      role="log"
+      aria-live="polite"
+    >
       <div v-for="entry in filtered" :key="entry.id" class="log-line">
         <time class="machine-value" :datetime="entry.createdAt">{{ time(entry.createdAt) }}</time>
         <span class="log-level" :class="`log-level--${entry.level.toLowerCase()}`">{{ entry.level }}</span>
         <span class="log-provider machine-value">{{ entry.providerId ? providerNames[entry.providerId] : "APP" }}</span>
         <p>{{ entry.message }}</p>
       </div>
-    </div>
+    </TransitionGroup>
     <div v-else class="empty-state empty-state--compact">
       <h2>没有匹配的日志</h2>
       <p>调整筛选条件，或先启动一次隧道。</p>

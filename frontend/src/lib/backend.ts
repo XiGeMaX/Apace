@@ -12,6 +12,7 @@ import type {
   MCPSettings,
   MCPPermission,
   Provider,
+  RestoreInfo,
   StaticSite,
   StaticSiteDraft,
   TunnelProfile,
@@ -180,4 +181,5 @@ export const backend = {
   replayWebhookDelivery: (tunnelId: string, webhookId: string, deliveryId: string) =>
     call<WebhookDelivery>("ReplayWebhookDelivery", tunnelId, webhookId, deliveryId),
   backupData: () => call<BackupInfo>("BackupData"),
+  restoreData: (dataBase64: string) => call<RestoreInfo>("RestoreData", dataBase64),
 };

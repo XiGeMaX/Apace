@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -49,6 +51,7 @@ type Service struct {
 	webhookEvents chan domain.WebhookEvent
 
 	mu             sync.RWMutex
+	restoreMu      sync.Mutex
 	bg             sync.WaitGroup
 	events         EventSink
 	runners        map[domain.ProviderID]provider.Runner
@@ -1651,6 +1654,99 @@ func (s *Service) SetMCPState(state, lastError string) {
 }
 
 func (s *Service) BackupData(ctx context.Context) (domain.BackupInfo, error) {
+	return s.createBackup(ctx, "apace")
+}
+
+func (s *Service) RestoreData(ctx context.Context, data []byte) (domain.RestoreInfo, error) {
+	s.restoreMu.Lock()
+	defer s.restoreMu.Unlock()
+
+	if len(data) == 0 {
+		return domain.RestoreInfo{}, fmt.Errorf("%w: backup file is empty", domain.ErrInvalidInput)
+	}
+	if len(data) > 40<<20 {
+		return domain.RestoreInfo{}, fmt.Errorf("%w: backup file exceeds 40 MiB", domain.ErrInvalidInput)
+	}
+	s.mu.RLock()
+	closing := s.closing
+	s.mu.RUnlock()
+	if closing {
+		return domain.RestoreInfo{}, fmt.Errorf("%w: application is shutting down", domain.ErrConflict)
+	}
+
+	tempFile, err := os.CreateTemp(s.paths.DataDir, ".apace-restore-*.db")
+	if err != nil {
+		return domain.RestoreInfo{}, fmt.Errorf("creating restore workspace: %w", err)
+	}
+	tempPath := tempFile.Name()
+	defer os.Remove(tempPath)
+	if err := tempFile.Chmod(0o600); err != nil {
+		_ = tempFile.Close()
+		return domain.RestoreInfo{}, fmt.Errorf("securing restore workspace: %w", err)
+	}
+	if _, err := io.Copy(tempFile, bytes.NewReader(data)); err != nil {
+		_ = tempFile.Close()
+		return domain.RestoreInfo{}, fmt.Errorf("writing restore workspace: %w", err)
+	}
+	if err := tempFile.Sync(); err != nil {
+		_ = tempFile.Close()
+		return domain.RestoreInfo{}, fmt.Errorf("flushing restore workspace: %w", err)
+	}
+	if err := tempFile.Close(); err != nil {
+		return domain.RestoreInfo{}, fmt.Errorf("closing restore workspace: %w", err)
+	}
+
+	schemaVersion, err := s.store.ValidateRestoreFile(ctx, tempPath)
+	if err != nil {
+		return domain.RestoreInfo{}, err
+	}
+	if err := s.stopAllTunnels(ctx); err != nil {
+		return domain.RestoreInfo{}, fmt.Errorf("stopping active tunnels before restore: %w", err)
+	}
+	safetyBackup, err := s.createBackup(ctx, "apace-pre-restore")
+	if err != nil {
+		return domain.RestoreInfo{}, fmt.Errorf("creating pre-restore backup: %w", err)
+	}
+
+	s.webhooks.Close()
+	restoreErr := s.store.RestoreFrom(ctx, tempPath)
+	warnings := []string{}
+	if restoreErr == nil {
+		if err := s.store.MarkInterruptedRuns(ctx); err != nil {
+			warnings = append(warnings, "恢复后无法清理历史运行状态："+err.Error())
+		}
+		if err := s.store.UpdateStaticTunnelURLs(ctx, func(siteID string) (string, error) {
+			siteURL := s.static.SiteURL(siteID)
+			if siteURL == "" {
+				return "", fmt.Errorf("%w: static site files are unavailable", domain.ErrNotFound)
+			}
+			return siteURL, nil
+		}); err != nil {
+			warnings = append(warnings, "静态站点地址未刷新："+err.Error())
+		}
+		s.mu.Lock()
+		s.apiState = "RESTART_REQUIRED"
+		s.apiError = ""
+		s.mcpState = "RESTART_REQUIRED"
+		s.mcpError = ""
+		s.mu.Unlock()
+	}
+	if s.ctx.Err() == nil {
+		s.webhooks.Start(s.ctx)
+	}
+	if restoreErr != nil {
+		return domain.RestoreInfo{}, fmt.Errorf("restoring database: %w", restoreErr)
+	}
+	return domain.RestoreInfo{
+		RestoredAt:    time.Now().UTC(),
+		SourceSize:    int64(len(data)),
+		SchemaVersion: schemaVersion,
+		SafetyBackup:  safetyBackup,
+		Warnings:      warnings,
+	}, nil
+}
+
+func (s *Service) createBackup(ctx context.Context, prefix string) (domain.BackupInfo, error) {
 	backupDir := filepath.Join(s.paths.DataDir, "backups")
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return domain.BackupInfo{}, fmt.Errorf("creating backup directory: %w", err)
@@ -1659,7 +1755,7 @@ func (s *Service) BackupData(ctx context.Context) (domain.BackupInfo, error) {
 		return domain.BackupInfo{}, fmt.Errorf("securing backup directory: %w", err)
 	}
 	now := time.Now().UTC()
-	backupPath := filepath.Join(backupDir, "apace-"+now.Format("20060102-150405.000000000")+".db")
+	backupPath := filepath.Join(backupDir, prefix+"-"+now.Format("20060102-150405.000000000")+".db")
 	if err := s.store.BackupTo(ctx, backupPath); err != nil {
 		return domain.BackupInfo{}, err
 	}
@@ -1673,6 +1769,21 @@ func (s *Service) BackupData(ctx context.Context) (domain.BackupInfo, error) {
 		return domain.BackupInfo{}, fmt.Errorf("reading database backup: %w", err)
 	}
 	return domain.BackupInfo{Path: backupPath, CreatedAt: now, Size: info.Size()}, nil
+}
+
+func (s *Service) stopAllTunnels(ctx context.Context) error {
+	tunnels, err := s.store.Tunnels(ctx)
+	if err != nil {
+		return err
+	}
+	for _, tunnel := range tunnels {
+		if hasActiveRun(tunnel) {
+			if err := s.StopTunnel(ctx, tunnel.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) RotateAPIToken(ctx context.Context) (domain.APISettings, error) {

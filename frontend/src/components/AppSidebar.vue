@@ -1,24 +1,48 @@
 <script setup lang="ts">
 import { RadioTower, Route, ScrollText, Settings2 } from "lucide-vue-next";
+import { computed } from "vue";
+import type { Component } from "vue";
 import type { ViewID } from "../types";
 import UiButton from "../ui/UiButton.vue";
 
-defineProps<{
+interface NavItem {
+  id: ViewID;
+  label: string;
+  icon: Component;
+  badge?: number;
+  badgeTone?: "live" | "warn";
+}
+
+const props = defineProps<{
   active: ViewID;
   version: string;
   demoMode: boolean;
+  tunnelCount: number;
+  attentionCount: number;
 }>();
 
 const emit = defineEmits<{
   navigate: [view: ViewID];
 }>();
 
-const navItems = [
-  { id: "tunnels" as const, label: "隧道", icon: Route },
+const navItems = computed<NavItem[]>(() => [
+  {
+    id: "tunnels" as const,
+    label: "隧道",
+    icon: Route,
+    badge: props.tunnelCount,
+    badgeTone: "live",
+  },
   { id: "providers" as const, label: "服务商", icon: RadioTower },
   { id: "logs" as const, label: "运行日志", icon: ScrollText },
-  { id: "settings" as const, label: "设置", icon: Settings2 },
-];
+  {
+    id: "settings" as const,
+    label: "设置",
+    icon: Settings2,
+    badge: props.attentionCount,
+    badgeTone: "warn",
+  },
+]);
 </script>
 
 <template>
@@ -35,6 +59,11 @@ const navItems = [
       </div>
     </div>
 
+    <div class="sidebar-context">
+      <span class="sidebar-context__label">公网中继</span>
+      <span class="sidebar-context__value">本机控制</span>
+    </div>
+
     <nav class="primary-nav" aria-label="主导航">
       <UiButton
         v-for="item in navItems"
@@ -49,7 +78,15 @@ const navItems = [
         @click="emit('navigate', item.id)"
       >
         <component :is="item.icon" :size="17" :stroke-width="1.8" aria-hidden="true" />
-        <span>{{ item.label }}</span>
+        <span class="nav-item__label">{{ item.label }}</span>
+        <span
+          v-if="item.badge"
+          class="nav-item__badge"
+          :class="`nav-item__badge--${item.badgeTone}`"
+          aria-hidden="true"
+        >
+          {{ item.badge }}
+        </span>
       </UiButton>
     </nav>
 

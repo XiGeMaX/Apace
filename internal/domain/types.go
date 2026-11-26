@@ -282,6 +282,14 @@ type BackupInfo struct {
 	Size      int64     `json:"size"`
 }
 
+type RestoreInfo struct {
+	RestoredAt    time.Time  `json:"restoredAt"`
+	SourceSize    int64      `json:"sourceSize"`
+	SchemaVersion int64      `json:"schemaVersion"`
+	SafetyBackup  BackupInfo `json:"safetyBackup"`
+	Warnings      []string   `json:"warnings,omitempty"`
+}
+
 type VariableCatalogEntry struct {
 	Key         string `json:"key"`
 	Token       string `json:"token"`

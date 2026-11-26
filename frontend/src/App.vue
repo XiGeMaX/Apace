@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useAppStore } from "./stores/app";
+import { useBodyScrollLock } from "./lib/scroll-lock";
 import { providerNames } from "./lib/format";
 import type { PendingStaticFile } from "./lib/static-files";
 import type {
@@ -18,6 +19,8 @@ import SettingsView from "./components/SettingsView.vue";
 import ToastStack from "./components/ToastStack.vue";
 import TunnelDrawer from "./components/TunnelDrawer.vue";
 import TunnelList from "./components/TunnelList.vue";
+import WorkspaceStage from "./components/WorkspaceStage.vue";
+import UiConfirmDialog from "./ui/UiConfirmDialog.vue";
 
 const store = useAppStore();
 const drawerOpen = ref(false);
@@ -25,6 +28,8 @@ const editingTunnel = ref<TunnelProfile>();
 const qrTunnel = ref<TunnelProfile>();
 const qrRun = ref<TunnelRun>();
 const pendingStaticSiteId = ref("");
+const pendingDeleteTunnel = ref<TunnelProfile>();
+const deletingTunnel = ref(false);
 let drawerSession = 0;
 
 const drawerSaving = computed(() =>
@@ -36,8 +41,13 @@ const qrTitle = computed(() =>
     ? `${qrTunnel.value.name} · ${providerNames[qrRun.value.providerId]}`
     : "隧道",
 );
-const overlayOpen = computed(() => drawerOpen.value || Boolean(qrTunnel.value));
-let previousBodyOverflow = "";
+const overlayOpen = computed(
+  () =>
+    drawerOpen.value ||
+    Boolean(qrTunnel.value) ||
+    Boolean(pendingDeleteTunnel.value),
+);
+useBodyScrollLock(() => overlayOpen.value);
 
 onMounted(() => {
   void store.init();
@@ -51,19 +61,6 @@ watch(
     }
   },
 );
-
-watch(overlayOpen, (open) => {
-  if (open) {
-    previousBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return;
-  }
-  document.body.style.overflow = previousBodyOverflow;
-});
-
-onBeforeUnmount(() => {
-  document.body.style.overflow = previousBodyOverflow;
-});
 
 function navigate(view: ViewID) {
   store.activeView = view;
@@ -107,16 +104,31 @@ async function saveTunnel(inputs: CreateTunnelInput[]) {
   }
 }
 
-async function deleteTunnel(id: string) {
+function deleteTunnel(id: string) {
   const tunnel = store.tunnels.find((item) => item.id === id);
-  if (!tunnel || !window.confirm(`删除“${tunnel.name}”？该操作不可撤销。`)) return;
+  if (!tunnel) return;
+  pendingDeleteTunnel.value = tunnel;
+}
+
+function cancelDeleteTunnel() {
+  if (deletingTunnel.value) return;
+  pendingDeleteTunnel.value = undefined;
+}
+
+async function confirmDeleteTunnel() {
+  const tunnel = pendingDeleteTunnel.value;
+  if (!tunnel || deletingTunnel.value) return;
+  deletingTunnel.value = true;
   try {
-    await store.deleteTunnel(id);
+    await store.deleteTunnel(tunnel.id);
     discardPendingStaticSite();
     drawerOpen.value = false;
     editingTunnel.value = undefined;
+    pendingDeleteTunnel.value = undefined;
   } catch {
     // Keep the drawer open so the user can retry or correct the active tunnel.
+  } finally {
+    deletingTunnel.value = false;
   }
 }
 
@@ -138,6 +150,7 @@ async function uploadStaticFiles(files: PendingStaticFile[]): Promise<StaticSite
 function closeDrawer() {
   drawerSession += 1;
   discardPendingStaticSite();
+  pendingDeleteTunnel.value = undefined;
   drawerOpen.value = false;
   editingTunnel.value = undefined;
 }
@@ -190,15 +203,17 @@ async function copyMCPToken() {
 
 <template>
   <a class="skip-link" href="#main-content">跳到主要内容</a>
-  <div class="app-shell" :inert="drawerOpen || Boolean(qrTunnel)">
+  <div class="app-shell" :inert="overlayOpen">
     <AppSidebar
       :active="store.activeView"
       :version="store.version"
       :demo-mode="store.demoMode"
+      :tunnel-count="store.activeCount"
+      :attention-count="store.attentionCount"
       @navigate="navigate"
     />
 
-    <main id="main-content" class="app-main" tabindex="-1">
+    <WorkspaceStage :view-id="store.activeView" labelled-by="active-view-title">
       <div v-if="store.loading" class="loading-ledger" aria-live="polite" aria-label="正在载入隧道">
         <div class="loading-ledger__header"></div>
         <div v-for="index in 3" :key="index" class="loading-ledger__row">
@@ -209,85 +224,86 @@ async function copyMCPToken() {
       </div>
 
       <template v-else>
-        <Transition name="view-swap" mode="out-in">
-          <div :key="store.activeView" class="view-stage">
-            <TunnelList
-              v-if="store.activeView === 'tunnels'"
-              :tunnels="store.tunnels"
-              :providers="store.providers"
-              :busy="store.busy"
-              :active-count="store.activeCount"
-              :route-online-count="store.routeOnlineCount"
-              :attention-count="store.attentionCount"
-              :create-tunnels="store.createTunnels"
-              @create="openCreate"
-              @edit="openEdit"
-              @qr="showQR"
-              @logs="showLogs"
-              @copy="(url) => store.copyText(url, '公网链接已复制')"
-              @start="(id) => store.startTunnel(id)"
-              @stop="(id) => store.stopTunnel(id)"
-              @toggle-enabled="(id, enabled) => store.setTunnelEnabled(id, enabled)"
-              @refresh="(id) => store.refreshTunnel(id)"
-              @health="(id, runId) => store.checkHealth(id, runId)"
-              @remove="deleteTunnel"
-            />
+        <TunnelList
+          v-if="store.activeView === 'tunnels'"
+          :tunnels="store.tunnels"
+          :providers="store.providers"
+          :busy="store.busy"
+          :active-count="store.activeCount"
+          :route-online-count="store.routeOnlineCount"
+          :attention-count="store.attentionCount"
+          :create-tunnels="store.createTunnels"
+          @create="openCreate"
+          @edit="openEdit"
+          @qr="showQR"
+          @logs="showLogs"
+          @copy="(url) => store.copyText(url, '公网链接已复制')"
+          @start="(id) => store.startTunnel(id)"
+          @stop="(id) => store.stopTunnel(id)"
+          @toggle-enabled="(id, enabled) => store.setTunnelEnabled(id, enabled)"
+          @refresh="(id) => store.refreshTunnel(id)"
+          @health="(id, runId) => store.checkHealth(id, runId)"
+          @remove="deleteTunnel"
+        />
 
-            <ProvidersView
-              v-else-if="store.activeView === 'providers'"
-              :providers="store.providers"
-              :busy="store.busy"
-              @check="(id) => store.checkProvider(id)"
-              @install="(id) => store.installProviderCore(id)"
-              @rollback="(id) => store.rollbackProviderCore(id)"
-              @save="(id, input) => store.updateProvider(id, input)"
-            />
+        <ProvidersView
+          v-else-if="store.activeView === 'providers'"
+          :providers="store.providers"
+          :busy="store.busy"
+          @check="(id) => store.checkProvider(id)"
+          @install="(id) => store.installProviderCore(id)"
+          @rollback="(id) => store.rollbackProviderCore(id)"
+          @save="(id, input) => store.updateProvider(id, input)"
+        />
 
-            <LogsView
-              v-else-if="store.activeView === 'logs'"
-              :tunnels="store.tunnels"
-              :selected-id="store.selectedTunnelId"
-              :logs="store.logs[store.selectedTunnelId] ?? []"
-              @select="(id) => store.loadLogs(id)"
-              @refresh="(id) => store.loadLogs(id)"
-            />
+        <LogsView
+          v-else-if="store.activeView === 'logs'"
+          :tunnels="store.tunnels"
+          :selected-id="store.selectedTunnelId"
+          :logs="store.logs[store.selectedTunnelId] ?? []"
+          @select="(id) => store.loadLogs(id)"
+          @refresh="(id) => store.loadLogs(id)"
+        />
 
-            <SettingsView
-              v-else
-              :version="store.version"
-              :lastLocalURL="store.lastLocalURL"
-              :api="store.api"
-              :mcp="store.mcp"
-              :webhooks="store.webhookSettings"
-              :webhook-events="store.webhookEvents"
-              :variables="store.variables"
-              :token="store.apiToken"
-              :mcp-token="store.mcpToken"
-              :demo-mode="store.demoMode"
-              :api-busy="Boolean(store.busy.api)"
-              :token-busy="Boolean(store.busy.token)"
-              :mcp-token-busy="Boolean(store.busy['mcp-token'])"
-              :mcp-busy="Boolean(store.busy.mcp)"
-              :webhook-busy="Boolean(store.busy.webhooks)"
-              :backup-busy="Boolean(store.busy.backup)"
-              :preview-variable="store.previewVariable"
-              @update-api="(enabled, listen) => store.updateAPI(enabled, listen)"
-              @update-mcp="(enabled, permission, acknowledgeRisk) => store.updateMCP(enabled, permission, acknowledgeRisk)"
-              @update-webhooks="store.updateWebhookSettings"
-              @rotate="store.rotateToken"
-              @reveal="store.revealToken"
-              @rotate-mcp="store.rotateMCPToken"
-              @reveal-mcp="store.revealMCPToken"
-              @copy-token="copyAPIToken"
-              @copy-mcp-token="copyMCPToken"
-              @copy="(value, label) => store.copyText(value, label)"
-              @open="(url) => store.openExternal(url)"
-              @backup="store.backupData"
-            />
-          </div>
-        </Transition>
+        <SettingsView
+          v-else
+          :version="store.version"
+          :lastLocalURL="store.lastLocalURL"
+          :api="store.api"
+          :mcp="store.mcp"
+          :webhooks="store.webhookSettings"
+          :webhook-events="store.webhookEvents"
+          :variables="store.variables"
+          :token="store.apiToken"
+          :mcp-token="store.mcpToken"
+          :demo-mode="store.demoMode"
+          :api-busy="Boolean(store.busy.api)"
+          :token-busy="Boolean(store.busy.token)"
+          :mcp-token-busy="Boolean(store.busy['mcp-token'])"
+          :mcp-busy="Boolean(store.busy.mcp)"
+          :webhook-busy="Boolean(store.busy.webhooks)"
+          :backup-busy="Boolean(store.busy.backup)"
+          :restore-busy="Boolean(store.busy.restore)"
+          :restore-data="store.restoreData"
+          :preview-variable="store.previewVariable"
+          @update-api="(enabled, listen) => store.updateAPI(enabled, listen)"
+          @update-mcp="
+            (enabled, permission, acknowledgeRisk) =>
+              store.updateMCP(enabled, permission, acknowledgeRisk)
+          "
+          @update-webhooks="store.updateWebhookSettings"
+          @rotate="store.rotateToken"
+          @reveal="store.revealToken"
+          @rotate-mcp="store.rotateMCPToken"
+          @reveal-mcp="store.revealMCPToken"
+          @copy-token="copyAPIToken"
+          @copy-mcp-token="copyMCPToken"
+          @copy="(value, label) => store.copyText(value, label)"
+          @open="(url) => store.openExternal(url)"
+          @backup="store.backupData"
+        />
       </template>
-    </main>
+    </WorkspaceStage>
   </div>
 
   <TunnelDrawer
@@ -323,6 +339,16 @@ async function copyMCPToken() {
     :url="qrURL"
     @close="qrTunnel = undefined; qrRun = undefined"
     @copy="(url) => store.copyText(url, '公网链接已复制')"
+  />
+
+  <UiConfirmDialog
+    :open="Boolean(pendingDeleteTunnel)"
+    :title="`删除隧道“${pendingDeleteTunnel?.name ?? ''}”？`"
+    description="隧道配置、运行状态和相关记录将一并删除，且无法撤销。"
+    confirm-label="删除隧道"
+    :busy="deletingTunnel"
+    @cancel="cancelDeleteTunnel"
+    @confirm="confirmDeleteTunnel"
   />
 
   <ToastStack :messages="store.toasts" @dismiss="store.dismissToast" />

@@ -288,6 +288,26 @@ func (u *Facade) BackupData() (domain.BackupInfo, error) {
 	return u.service.BackupData(u.ctx)
 }
 
+func (u *Facade) RestoreData(dataBase64 string) (domain.RestoreInfo, error) {
+	if len(dataBase64) > 54<<20 {
+		return domain.RestoreInfo{}, fmt.Errorf("%w: backup file exceeds 40 MiB", domain.ErrInvalidInput)
+	}
+	data, err := base64.StdEncoding.DecodeString(dataBase64)
+	if err != nil {
+		return domain.RestoreInfo{}, fmt.Errorf("%w: backup file encoding is invalid", domain.ErrInvalidInput)
+	}
+	info, err := u.service.RestoreData(u.ctx, data)
+	if err != nil {
+		return domain.RestoreInfo{}, err
+	}
+	applyCtx, cancel := context.WithTimeout(u.ctx, 10*time.Second)
+	defer cancel()
+	if err := ApplyLocalInterfaces(applyCtx, u.service, u.api); err != nil {
+		info.Warnings = append(info.Warnings, "本机接口设置尚未重新应用："+err.Error())
+	}
+	return info, nil
+}
+
 func (u *Facade) RotateAPIToken() (domain.APISettings, error) {
 	return u.service.RotateAPIToken(u.ctx)
 }

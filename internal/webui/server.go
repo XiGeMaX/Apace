@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	rpcBodyLimit   = 32 << 20
+	rpcBodyLimit   = 64 << 20
 	eventHeartbeat = 16 * time.Second
 )
 
@@ -389,6 +389,7 @@ var uiMethods = map[string]struct{}{
 	"RefreshTunnelLink":      {},
 	"ReplayWebhookDelivery":  {},
 	"ResetHostKey":           {},
+	"RestoreData":            {},
 	"RevealAPIToken":         {},
 	"RevealMCPToken":         {},
 	"RollbackProviderCore":   {},

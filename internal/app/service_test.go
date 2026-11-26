@@ -205,6 +205,116 @@ func TestBackupDataCreatesReadableSnapshot(t *testing.T) {
 	}
 }
 
+func TestRestoreDataReplacesDatabaseAndCreatesSafetySnapshot(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	source := newTestService(t)
+	defer source.Close()
+
+	if _, err := source.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "恢复来源",
+		LocalURL:              "http://127.0.0.1:8091",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := source.BackupData(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(backup.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	target := newTestService(t)
+	defer target.Close()
+	if _, err := target.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "恢复前数据",
+		LocalURL:              "http://127.0.0.1:8092",
+		ProviderID:            domain.ProviderServeo,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := target.RestoreData(ctx, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.RestoredAt.IsZero() || info.SourceSize != int64(len(data)) || info.SchemaVersion < 1 {
+		t.Fatalf("restore info = %+v, want populated metadata", info)
+	}
+	if info.SafetyBackup.Path == "" || info.SafetyBackup.Size <= 0 {
+		t.Fatalf("safety backup = %+v, want a readable snapshot", info.SafetyBackup)
+	}
+
+	snapshot, err := target.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tunnels) != 1 || snapshot.Tunnels[0].Name != "恢复来源" {
+		t.Fatalf("tunnels after restore = %+v, want only restored source tunnel", snapshot.Tunnels)
+	}
+
+	safetyDB, err := sql.Open("sqlite", info.SafetyBackup.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer safetyDB.Close()
+	var safetyTunnel string
+	if err := safetyDB.QueryRow(`SELECT name FROM tunnel_profiles LIMIT 1`).Scan(&safetyTunnel); err != nil {
+		t.Fatal(err)
+	}
+	if safetyTunnel != "恢复前数据" {
+		t.Fatalf("safety backup tunnel = %q, want 恢复前数据", safetyTunnel)
+	}
+}
+
+func TestRestoreDataRejectsInvalidFileWithoutChangingCurrentDatabase(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	if _, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "保留当前数据",
+		LocalURL:              "http://127.0.0.1:8093",
+		ProviderID:            domain.ProviderLocaltunnel,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := service.RestoreData(ctx, []byte("not a sqlite database")); !errors.Is(
+		err,
+		domain.ErrInvalidInput,
+	) {
+		t.Fatalf("invalid restore error = %v, want invalid input", err)
+	}
+	if _, err := service.RestoreData(ctx, nil); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("empty restore error = %v, want invalid input", err)
+	}
+
+	snapshot, err := service.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tunnels) != 1 || snapshot.Tunnels[0].Name != "保留当前数据" {
+		t.Fatalf("tunnels after rejected restore = %+v, want current data intact", snapshot.Tunnels)
+	}
+}
+
 func TestStartTunnelStartsProvidersConcurrentlyAndToleratesPartialFailure(t *testing.T) {
 	service := newTestService(t)
 	defer service.Close()

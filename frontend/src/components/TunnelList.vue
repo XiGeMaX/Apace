@@ -6,6 +6,9 @@ import {
   configuredProviderIDs,
   isRunActive,
   latestRunMap,
+  providerNames,
+  routeRunLabel,
+  runTone,
 } from "../lib/format";
 import {
   defaultHostTunnelName,
@@ -77,6 +80,12 @@ interface StandaloneGroup {
   tunnel: TunnelProfile;
 }
 
+interface RouteSignal {
+  key: string;
+  tone: "live" | "warn" | "error" | "idle";
+  label: string;
+}
+
 type TunnelGroup = HostGroup | StandaloneGroup;
 
 const ordered = computed(() =>
@@ -127,6 +136,28 @@ const groups = computed<TunnelGroup[]>(() => {
   });
 
   return [...hosts, ...standalone].sort((left, right) => groupRank(left) - groupRank(right));
+});
+
+const routeSignals = computed<RouteSignal[]>(() =>
+  ordered.value.flatMap((tunnel) => {
+    const runs = latestRunMap(tunnel);
+    return configuredProviderIDs(tunnel).map((providerId) => {
+      const run = runs.get(providerId);
+      const label = routeRunLabel(run, tunnel.isEnabled);
+      return {
+        key: `${tunnel.id}:${providerId}`,
+        tone: runTone(run?.state, tunnel.isEnabled),
+        label: `${tunnel.name} · ${providerNames[providerId]} · ${label}`,
+      };
+    });
+  }),
+);
+
+const routeSignalSummary = computed(() => {
+  const degraded = routeSignals.value.filter(
+    (signal) => signal.tone === "warn" || signal.tone === "error",
+  ).length;
+  return `${routeSignals.value.length} 条路由，${props.routeOnlineCount} 条在线，${degraded} 条需要关注`;
 });
 
 const expandedHostKeys = ref<string[]>([]);
@@ -318,8 +349,8 @@ async function addHostPorts(group: HostGroup) {
 <template>
   <section class="view view--tunnels">
     <header class="view-header">
-      <div>
-        <h1>隧道</h1>
+      <div class="view-header__copy">
+        <h1 id="active-view-title">隧道</h1>
         <p v-if="tunnels.length">
           {{ activeCount }} 组地址在线
           <template v-if="routeOnlineCount">· {{ routeOnlineCount }} 条路由</template>
@@ -327,13 +358,41 @@ async function addHostPorts(group: HostGroup) {
         </p>
         <p v-else>连接本地服务，获得一个可分享的临时入口。</p>
       </div>
-      <UiButton variant="primary" @click="emit('create')">
-        <Plus class="button-plus" :size="16" aria-hidden="true" />
-        新建隧道
-      </UiButton>
+      <div class="view-header__actions">
+        <StatusMark
+          v-if="tunnels.length"
+          :label="attentionCount ? `${attentionCount} 组需处理` : '全部稳定'"
+          :tone="attentionCount ? 'warn' : 'live'"
+          compact
+        />
+        <UiButton variant="primary" @click="emit('create')">
+          <Plus class="button-plus" :size="16" aria-hidden="true" />
+          新建隧道
+        </UiButton>
+      </div>
     </header>
 
     <div v-if="groups.length" class="tunnel-ledger">
+      <div class="signal-deck" role="img" :aria-label="routeSignalSummary">
+        <div class="signal-deck__heading">
+          <strong>路由信号</strong>
+          <span class="machine-value">{{ routeOnlineCount }}/{{ routeSignals.length }} 在线</span>
+        </div>
+        <div class="signal-deck__track" aria-hidden="true">
+          <span
+            v-for="signal in routeSignals"
+            :key="signal.key"
+            :class="`signal-deck__tick signal-deck__tick--${signal.tone}`"
+            :title="signal.label"
+          ></span>
+        </div>
+        <div class="signal-deck__legend" aria-hidden="true">
+          <span><i class="signal-deck__key signal-deck__key--live"></i>在线</span>
+          <span><i class="signal-deck__key signal-deck__key--warn"></i>关注</span>
+          <span><i class="signal-deck__key signal-deck__key--idle"></i>待机</span>
+        </div>
+      </div>
+
       <template v-for="group in groups" :key="group.key">
         <article
           v-if="group.kind === 'host'"

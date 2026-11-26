@@ -71,7 +71,7 @@ function save(provider: Provider) {
   <section class="view">
     <header class="view-header">
       <div>
-        <h1>服务商</h1>
+        <h1 id="active-view-title">服务商</h1>
         <p>按优先级管理临时隧道连接和 Cloudflare 核心文件。</p>
       </div>
     </header>
@@ -92,7 +92,7 @@ function save(provider: Provider) {
             <span>{{ relativeTime(provider.lastCheckedAt) }}</span>
           </div>
         </div>
-        <div class="provider-actions">
+        <div class="provider-actions button-group">
           <UiButton
             variant="secondary"
             size="compact"
@@ -161,7 +161,7 @@ function save(provider: Provider) {
                 <UiInput v-model="form.sshUser" :spellcheck="false" />
               </UiField>
             </div>
-            <div class="provider-config__actions">
+            <div class="provider-config__actions button-group">
               <UiButton
                 v-if="provider.id === 'cloudflare'"
                 variant="text"

@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -17,7 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"github.com/xigemax/apace/internal/domain"
-	_ "modernc.org/sqlite"
+	sqliteDriver "modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
@@ -26,6 +29,10 @@ var migrations embed.FS
 type Store struct {
 	db    *sql.DB
 	runMu sync.Mutex
+}
+
+type restoreDriver interface {
+	NewRestore(string) (*sqliteDriver.Backup, error)
 }
 
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -50,19 +57,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		}
 	}
 
-	migrationFS, err := fs.Sub(migrations, "migrations")
-	if err != nil {
+	if err := migrate(ctx, db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("opening embedded migrations: %w", err)
-	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrationFS)
-	if err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("configuring migrations: %w", err)
-	}
-	if _, err := provider.Up(ctx); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("running migrations: %w", err)
+		return nil, err
 	}
 
 	store := &Store{db: db}
@@ -71,6 +68,21 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	return store, nil
+}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	migrationFS, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return fmt.Errorf("opening embedded migrations: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrationFS)
+	if err != nil {
+		return fmt.Errorf("configuring migrations: %w", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		return fmt.Errorf("running migrations: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) Close() error {
@@ -1113,6 +1125,178 @@ func (s *Store) BackupTo(ctx context.Context, path string) error {
 		return fmt.Errorf("creating database backup: %w", err)
 	}
 	return nil
+}
+
+func (s *Store) SchemaVersion(ctx context.Context) (int64, error) {
+	return schemaVersion(ctx, s.db)
+}
+
+func (s *Store) ValidateRestoreFile(ctx context.Context, path string) (int64, error) {
+	if err := validateSQLiteHeader(path); err != nil {
+		return 0, err
+	}
+	db, err := sql.Open("sqlite", sqliteFileURI(path, "rw"))
+	if err != nil {
+		return 0, fmt.Errorf("%w: opening backup database: %v", domain.ErrInvalidInput, err)
+	}
+	defer db.Close()
+
+	if err := checkSQLiteIntegrity(ctx, db); err != nil {
+		return 0, err
+	}
+	sourceVersion, err := schemaVersion(ctx, db)
+	if err != nil {
+		return 0, fmt.Errorf("%w: reading backup schema version: %v", domain.ErrInvalidInput, err)
+	}
+	currentVersion, err := s.SchemaVersion(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("reading current schema version: %w", err)
+	}
+	if sourceVersion > currentVersion {
+		return 0, fmt.Errorf(
+			"%w: backup schema version %d is newer than supported version %d",
+			domain.ErrInvalidInput,
+			sourceVersion,
+			currentVersion,
+		)
+	}
+	if sourceVersion < currentVersion {
+		if err := migrate(ctx, db); err != nil {
+			return 0, fmt.Errorf("%w: upgrading backup database: %v", domain.ErrInvalidInput, err)
+		}
+	}
+	if err := checkRestoreDatabase(ctx, db); err != nil {
+		return 0, err
+	}
+	return currentVersion, nil
+}
+
+func (s *Store) RestoreFrom(ctx context.Context, path string) error {
+	if _, err := s.ValidateRestoreFile(ctx, path); err != nil {
+		return err
+	}
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("opening restore connection: %w", err)
+	}
+	defer conn.Close()
+
+	if err := conn.Raw(func(driverConn any) error {
+		restorer, ok := driverConn.(restoreDriver)
+		if !ok {
+			return errors.New("sqlite driver does not support online restore")
+		}
+		backup, err := restorer.NewRestore(sqliteFileURI(path, "ro"))
+		if err != nil {
+			return fmt.Errorf("starting database restore: %w", err)
+		}
+		for {
+			if err := ctx.Err(); err != nil {
+				_ = backup.Finish()
+				return err
+			}
+			more, stepErr := backup.Step(64)
+			if stepErr != nil {
+				_ = backup.Finish()
+				return fmt.Errorf("copying database pages: %w", stepErr)
+			}
+			if !more {
+				return backup.Finish()
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	if err := checkSQLiteIntegrity(ctx, s.db); err != nil {
+		return fmt.Errorf("verifying restored database: %w", err)
+	}
+	return nil
+}
+
+func validateSQLiteHeader(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("%w: opening backup file: %v", domain.ErrInvalidInput, err)
+	}
+	defer file.Close()
+
+	var header [16]byte
+	if _, err := io.ReadFull(file, header[:]); err != nil {
+		return fmt.Errorf("%w: backup file is too small", domain.ErrInvalidInput)
+	}
+	if string(header[:]) != "SQLite format 3\x00" {
+		return fmt.Errorf("%w: file is not a SQLite database", domain.ErrInvalidInput)
+	}
+	return nil
+}
+
+func checkSQLiteIntegrity(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, `PRAGMA integrity_check`)
+	if err != nil {
+		return fmt.Errorf("%w: checking SQLite integrity: %v", domain.ErrInvalidInput, err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var result string
+		if err := rows.Scan(&result); err != nil {
+			return fmt.Errorf("%w: reading SQLite integrity result: %v", domain.ErrInvalidInput, err)
+		}
+		if result != "ok" {
+			return fmt.Errorf("%w: SQLite integrity check failed: %s", domain.ErrInvalidInput, result)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("%w: checking SQLite integrity: %v", domain.ErrInvalidInput, err)
+	}
+	return nil
+}
+
+func checkRestoreDatabase(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return fmt.Errorf("%w: checking backup relationships: %v", domain.ErrInvalidInput, err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		return fmt.Errorf("%w: backup contains broken relationships", domain.ErrInvalidInput)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("%w: checking backup relationships: %v", domain.ErrInvalidInput, err)
+	}
+
+	var providers int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM providers`).Scan(&providers); err != nil {
+		return fmt.Errorf("%w: backup is missing Apace data: %v", domain.ErrInvalidInput, err)
+	}
+	if providers == 0 {
+		return fmt.Errorf("%w: backup contains no provider configuration", domain.ErrInvalidInput)
+	}
+	return checkSQLiteIntegrity(ctx, db)
+}
+
+func schemaVersion(ctx context.Context, db *sql.DB) (int64, error) {
+	var version int64
+	err := db.QueryRowContext(
+		ctx,
+		`SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied = 1`,
+	).Scan(&version)
+	if err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
+func sqliteFileURI(path, mode string) string {
+	absolute, err := filepath.Abs(path)
+	if err == nil {
+		path = absolute
+	}
+	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+	query := uri.Query()
+	query.Set("mode", mode)
+	uri.RawQuery = query.Encode()
+	return uri.String()
 }
 
 func (s *Store) CreateOperation(ctx context.Context, op domain.AsyncOperation) error {

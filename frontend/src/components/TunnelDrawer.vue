@@ -913,7 +913,7 @@ function hasDraggedFiles(event: DragEvent) {
               删除
             </UiButton>
             <span v-else></span>
-            <div class="drawer__footer-actions">
+            <div class="drawer__footer-actions button-group">
               <UiButton variant="secondary" @click="close">取消</UiButton>
               <UiButton
                 variant="primary"

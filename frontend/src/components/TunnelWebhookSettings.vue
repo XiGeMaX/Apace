@@ -31,6 +31,7 @@ import type {
   WebhookState,
 } from "../types";
 import UiButton from "../ui/UiButton.vue";
+import UiConfirmDialog from "../ui/UiConfirmDialog.vue";
 import UiField from "../ui/UiField.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiInput from "../ui/UiInput.vue";
@@ -82,6 +83,8 @@ const deliveries = ref<WebhookDelivery[]>([]);
 const deliveryLoading = ref(false);
 const replayingId = ref("");
 const revealedSecret = ref<{ name: string; secret: string }>();
+const pendingDelete = ref<Webhook>();
+const deleting = ref(false);
 const urlVariable = ref("");
 const bodyVariable = ref("");
 const testEvent = ref<Record<string, string>>({});
@@ -138,6 +141,7 @@ watch(
     deliveriesFor.value = "";
     deliveries.value = [];
     revealedSecret.value = undefined;
+    pendingDelete.value = undefined;
   },
 );
 
@@ -321,15 +325,29 @@ async function toggleState(webhook: Webhook) {
   }
 }
 
-async function deleteWebhook(webhook: Webhook) {
-  if (!window.confirm(`删除 Webhook“${webhook.name}”？投递记录也会一并删除。`)) return;
+function deleteWebhook(webhook: Webhook) {
+  pendingDelete.value = webhook;
+}
+
+function cancelDeleteWebhook() {
+  if (deleting.value) return;
+  pendingDelete.value = undefined;
+}
+
+async function confirmDeleteWebhook() {
+  const webhook = pendingDelete.value;
+  if (!webhook || deleting.value) return;
+  deleting.value = true;
   try {
     await props.remove(props.tunnelId, webhook.id);
     if (deliveriesFor.value === webhook.id) deliveriesFor.value = "";
     if (editingId.value === webhook.id) closeEditor();
     await reload();
+    pendingDelete.value = undefined;
   } catch (deleteError) {
     error.value = deleteError instanceof Error ? deleteError.message : String(deleteError);
+  } finally {
+    deleting.value = false;
   }
 }
 
@@ -478,7 +496,7 @@ function base64URL(bytes: Uint8Array) {
           <span v-for="eventType in webhook.eventTypes" :key="eventType">{{ eventType }}</span>
         </div>
         <p v-if="webhook.lastError" class="webhook-row__error">{{ webhook.lastError }}</p>
-        <div class="webhook-row__actions">
+        <div class="webhook-row__actions button-group">
           <UiSelect
             v-model="testEvent[webhook.id]"
             :options="events.map((event) => ({ value: event.type, label: event.type }))"
@@ -749,7 +767,7 @@ function base64URL(bytes: Uint8Array) {
       <code v-if="draft.signingSecret" class="webhook-new-secret">{{ draft.signingSecret }}</code>
 
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-      <div class="webhook-editor__actions">
+      <div class="webhook-editor__actions button-group">
         <UiButton variant="secondary" :disabled="saving" @click="closeEditor">取消</UiButton>
         <UiButton variant="primary" :disabled="saving" @click="save">
           <LoaderCircle v-if="saving" class="spin" :size="15" aria-hidden="true" />
@@ -759,4 +777,14 @@ function base64URL(bytes: Uint8Array) {
       </div>
     </div>
   </section>
+
+  <UiConfirmDialog
+    :open="Boolean(pendingDelete)"
+    :title="`删除 Webhook“${pendingDelete?.name ?? ''}”？`"
+    description="Webhook 配置和投递记录将一并删除，且无法撤销。"
+    confirm-label="删除 Webhook"
+    :busy="deleting"
+    @cancel="cancelDeleteWebhook"
+    @confirm="confirmDeleteWebhook"
+  />
 </template>
