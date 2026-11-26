@@ -78,6 +78,20 @@ func TestMCPSettingsDefaultsAndRiskAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestSnapshotUsesEmptyCollections(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t)
+	defer service.Close()
+
+	snapshot, err := service.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Providers == nil || snapshot.Tunnels == nil {
+		t.Fatalf("snapshot collections must be initialized: %+v", snapshot)
+	}
+}
+
 func TestRESTAndMCPTokensAreIndependent(t *testing.T) {
 	t.Setenv("APACE_API_TOKEN", "")
 	t.Setenv("APACE_MCP_TOKEN", "")

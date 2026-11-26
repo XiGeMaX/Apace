@@ -48,6 +48,7 @@ Cloudflare Quick Tunnel is the default and first-priority provider.
 
 - Go 1.26 or newer.
 - Node.js 20 or newer and pnpm 10 or newer.
+- Docker 20.10 or newer with Docker Compose v2 for the containerized web app.
 - Native Wails v3 prerequisites for desktop builds:
   - macOS: Xcode Command Line Tools.
   - Windows: WebView2 and the Microsoft C toolchain required by Wails.
@@ -62,6 +63,67 @@ go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
 The checked-in Make targets build the application directly with `go build`.
 Platform installers should be produced on their native operating system.
+
+## Docker
+
+The container build uses the browser UI rather than the native Wails window. It
+contains the real Go service, embedded Vue assets, SQLite persistence, tunnel
+providers, REST API, and MCP endpoint. No host-level Go, Node.js, database, or
+cloudflared install is required.
+
+Start the complete application:
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
+
+Open `http://127.0.0.1:8080/`. The Compose file publishes the port to host
+loopback by default and stores application data in the `apace-data` named
+volume.
+
+Useful container commands:
+
+```bash
+make docker-up       # build and start in the background
+make docker-logs     # follow application logs
+make docker-verify   # validate the Compose configuration
+make docker-down     # stop and remove the container, retaining data
+```
+
+Public npm packages need no registry credentials. For a private registry, keep
+credentials outside the build context and pass the config as a BuildKit secret:
+
+```bash
+NPMRC_PATH="$HOME/.npmrc" \
+  docker compose -f compose.yaml -f compose.npm.yaml up --build -d
+```
+
+REST and MCP remain disabled until enabled under Settings. When enabled in the
+containerized app, use the same public origin:
+
+```text
+http://127.0.0.1:8080/api/v1
+http://127.0.0.1:8080/mcp
+```
+
+The web server proxies those paths to the loopback-only internal listeners, so
+only port `8080` needs to be published. Keep the Compose port bound to
+`127.0.0.1` unless an authenticated reverse proxy protects the UI.
+
+The browser UI is intentionally available only on loopback in the supplied
+Compose stack. Tunnel targets running on the host should use
+`http://host.docker.internal:<port>` from inside the container. Services bound
+strictly to the host's `127.0.0.1` interface may need to listen on an interface
+reachable from Docker.
+
+Application data paths inside the container are rooted at `APACE_DATA_DIR`
+(`/data` in the image). To back up the complete volume:
+
+```bash
+docker run --rm -v apace_apace-data:/data -v "$PWD":/backup \
+  alpine:3.22 tar czf /backup/apace-data.tar.gz -C /data .
+```
 
 ## Development
 
@@ -91,6 +153,7 @@ make vet           # go vet
 make openapi       # Redocly lint for api/openapi.yaml
 make build-desktop
 make verify        # test + race + vet
+make docker-up     # build and run the browser app in Docker
 ```
 
 Frontend material, radius, shared component, and motion conventions are documented
@@ -265,6 +328,9 @@ support `Idempotency-Key`; tunnel and provider updates use the returned
 - Windows: `%APPDATA%\Apace\`
 - Linux: `${XDG_DATA_HOME:-$HOME/.local/share}/Apace/`
 
+Set `APACE_DATA_DIR` to override this location for standalone or container
+deployments.
+
 The data directory contains:
 
 ```text
@@ -320,6 +386,7 @@ protection globally.
 
 ```text
 cmd/apace-desktop/       Wails v3 desktop entry point
+cmd/apace-web/           browser entry point used by Docker
 internal/app/            shared application service and lifecycle
 internal/api/http/       REST and MCP server, middleware, and handlers
 internal/provider/       Cloudflare, localtunnel, and SSH providers

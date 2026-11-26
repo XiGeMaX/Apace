@@ -1,4 +1,4 @@
-import { Call } from "@wailsio/runtime";
+import { Call, Events } from "@wailsio/runtime";
 import type {
   APISettings,
   AppSnapshot,
@@ -31,18 +31,95 @@ function hasDesktopBridge(): boolean {
   return typeof window !== "undefined" && Boolean(window._wails?.environment);
 }
 
+type BackendMode = "desktop" | "web" | "unavailable";
+
+const desktopService = "github.com/xigemax/apace/internal/uiapi.Facade";
+
+let backendMode: BackendMode = hasDesktopBridge() ? "desktop" : "unavailable";
+let webEventSource: EventSource | undefined;
+const webListeners = new Map<string, Set<() => void>>();
+const webEventNames = new Set<string>();
+
+async function initialize(): Promise<boolean> {
+  if (backendMode === "desktop" || backendMode === "web") return true;
+  try {
+    const response = await fetch("/ui-api/info", {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return false;
+    const payload = (await response.json()) as { transport?: string };
+    if (payload.transport !== "web") return false;
+    backendMode = "web";
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {
-  if (!hasDesktopBridge()) {
+  if (backendMode === "desktop") {
+    return (await Call.ByName(`${desktopService}.${method}`, ...args)) as T;
+  }
+  if (backendMode !== "web") {
     throw new Error("桌面桥接不可用");
   }
-  return (await Call.ByName(`main.ApaceUI.${method}`, ...args)) as T;
+  const response = await fetch("/ui-api/rpc", {
+    method: "POST",
+    cache: "no-store",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-Apace-UI": "1",
+    },
+    body: JSON.stringify({ method, args }),
+  });
+  const payload = (await response.json().catch(() => undefined)) as
+    | { result?: T; error?: { code?: string; message?: string } }
+    | undefined;
+  if (!response.ok) {
+    throw new Error(payload?.error?.message ?? `后端请求失败（HTTP ${response.status}）`);
+  }
+  return payload?.result as T;
+}
+
+export function onBackendEvent(name: string, listener: () => void) {
+  if (backendMode === "desktop") {
+    Events.On(name, listener);
+    return;
+  }
+  if (backendMode !== "web") return;
+
+  let listeners = webListeners.get(name);
+  if (!listeners) {
+    listeners = new Set();
+    webListeners.set(name, listeners);
+  }
+  listeners.add(listener);
+
+  webEventSource ??= new EventSource("/ui-api/events");
+  if (!webEventNames.has(name)) {
+    webEventNames.add(name);
+    webEventSource.addEventListener(name, () => {
+      for (const callback of webListeners.get(name) ?? []) callback();
+    });
+  }
 }
 
 export const backend = {
-  available: hasDesktopBridge(),
+  get available() {
+    return backendMode !== "unavailable";
+  },
+  initialize,
   snapshot: () => call<AppSnapshot>("Snapshot"),
   lastLocalURL: () => call<string>("LastLocalURL"),
-  openExternalURL: (url: string) => call<void>("OpenExternalURL", url),
+  openExternalURL: async (url: string) => {
+    if (backendMode === "web") {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    await call<void>("OpenExternalURL", url);
+  },
   listProviders: () => call<Provider[]>("ListProviders"),
   checkProvider: (id: string) => call<CoreStatus>("CheckProvider", id),
   updateProvider: (id: string, input: Record<string, unknown>) => call<Provider>("UpdateProvider", id, input),

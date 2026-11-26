@@ -1,7 +1,6 @@
-import { Events } from "@wailsio/runtime";
 import { defineStore } from "pinia";
 import { computed, ref, toRaw } from "vue";
-import { backend } from "../lib/backend";
+import { backend, onBackendEvent } from "../lib/backend";
 import {
   activeTunnelRuns,
   configuredProviderIDs,
@@ -447,14 +446,14 @@ export const useAppStore = defineStore("app", () => {
 
   function applySnapshot(snapshot: AppSnapshot) {
     version.value = snapshot.version;
-    providers.value = snapshot.providers;
-    tunnels.value = snapshot.tunnels;
+    providers.value = snapshot.providers ?? [];
+    tunnels.value = snapshot.tunnels ?? [];
     api.value = snapshot.api;
     mcp.value = snapshot.mcp;
     webhookSettings.value = snapshot.webhooks;
-    webhookEvents.value = snapshot.webhookEvents;
-    if (!selectedTunnelId.value && snapshot.tunnels[0]) {
-      selectedTunnelId.value = snapshot.tunnels[0].id;
+    webhookEvents.value = snapshot.webhookEvents ?? [];
+    if (!selectedTunnelId.value && tunnels.value[0]) {
+      selectedTunnelId.value = tunnels.value[0].id;
     }
   }
 
@@ -476,7 +475,8 @@ export const useAppStore = defineStore("app", () => {
   async function init() {
     loading.value = true;
     try {
-      if (backend.available) {
+      if (await backend.initialize()) {
+        demoMode.value = false;
         applySnapshot(await backend.snapshot());
         variables.value = await backend.listVariables();
         lastLocalURL.value = await backend.lastLocalURL();
@@ -505,14 +505,14 @@ export const useAppStore = defineStore("app", () => {
       "webhook:settings",
       "webhook:changed",
     ]) {
-      Events.On(name, refreshSoon);
+      onBackendEvent(name, refreshSoon);
     }
     for (const name of ["webhook:queued", "webhook:delivery"]) {
-      Events.On(name, () => {
+      onBackendEvent(name, () => {
         webhookRevision.value += 1;
       });
     }
-    Events.On("tunnel:log", () => {
+    onBackendEvent("tunnel:log", () => {
       const tunnel = selectedTunnel.value;
       if (tunnel) void loadLogs(tunnel.id);
     });

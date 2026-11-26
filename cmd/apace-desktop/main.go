@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -15,7 +12,7 @@ import (
 	httpapi "github.com/xigemax/apace/internal/api/http"
 	"github.com/xigemax/apace/internal/app"
 	"github.com/xigemax/apace/internal/config"
-	"github.com/xigemax/apace/internal/domain"
+	"github.com/xigemax/apace/internal/uiapi"
 	"github.com/xigemax/apace/internal/version"
 )
 
@@ -38,8 +35,12 @@ func run() error {
 		return err
 	}
 
-	ui := &ApaceUI{ctx: ctx, service: service, api: httpapi.NewManager(service, slog.Default())}
-	wailsApp := application.New(application.Options{
+	apiManager := httpapi.NewManager(service, slog.Default())
+	var wailsApp *application.App
+	ui := uiapi.New(ctx, service, apiManager, func(raw string) error {
+		return wailsApp.Browser.OpenURL(raw)
+	})
+	wailsApp = application.New(application.Options{
 		Name:        "Apace快速隧道",
 		Description: "Local-first temporary tunnel control plane",
 		Services: []application.Service{
@@ -52,7 +53,6 @@ func run() error {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
-	ui.app = wailsApp
 	service.SetEventSink(func(name string, payload any) {
 		wailsApp.Event.Emit(name, payload)
 	})
@@ -66,7 +66,7 @@ func run() error {
 	})
 
 	go func() {
-		if applyErr := ui.applyLocalInterfaces(ctx); applyErr != nil {
+		if applyErr := uiapi.ApplyLocalInterfaces(ctx, service, apiManager); applyErr != nil {
 			slog.Error("starting desktop local interfaces failed", "error", applyErr)
 		}
 	}()
@@ -77,35 +77,9 @@ func run() error {
 			cancel()
 			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer shutdownCancel()
-			_ = ui.api.Shutdown(shutdownCtx)
+			_ = apiManager.Shutdown(shutdownCtx)
 			_ = service.Close()
 		})
 	})
 	return wailsApp.Run()
-}
-
-type ApaceUI struct {
-	ctx     context.Context
-	app     *application.App
-	service *app.Service
-	api     *httpapi.Manager
-}
-
-func (u *ApaceUI) Snapshot() (domain.AppSnapshot, error) {
-	return u.service.Snapshot(u.ctx)
-}
-
-func (u *ApaceUI) LastLocalURL() string {
-	return u.service.LastLocalURL(u.ctx)
-}
-
-func (u *ApaceUI) OpenExternalURL(raw string) error {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return fmt.Errorf("unsupported URL")
-	}
-	if u.app == nil {
-		return errors.New("application is not ready")
-	}
-	return u.app.Browser.OpenURL(parsed.String())
 }

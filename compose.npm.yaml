@@ -1,0 +1,9 @@
+services:
+  app:
+    build:
+      secrets:
+        - npmrc
+
+secrets:
+  npmrc:
+    file: ${NPMRC_PATH:?Set NPMRC_PATH to your npm config file}

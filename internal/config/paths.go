@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 type Paths struct {
@@ -19,6 +20,9 @@ type Paths struct {
 }
 
 func DefaultPaths() (Paths, error) {
+	if dataDir := strings.TrimSpace(os.Getenv("APACE_DATA_DIR")); dataDir != "" {
+		return PathsFromDataDir(dataDir)
+	}
 	root, err := dataRoot()
 	if err != nil {
 		return Paths{}, err

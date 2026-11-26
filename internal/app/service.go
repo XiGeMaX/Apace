@@ -246,9 +246,15 @@ func (s *Service) Snapshot(ctx context.Context) (domain.AppSnapshot, error) {
 	if err != nil {
 		return domain.AppSnapshot{}, err
 	}
+	if providers == nil {
+		providers = []domain.Provider{}
+	}
 	tunnels, err := s.store.Tunnels(ctx)
 	if err != nil {
 		return domain.AppSnapshot{}, err
+	}
+	if tunnels == nil {
+		tunnels = []domain.TunnelProfile{}
 	}
 	apiSettings, err := s.GetAPISettings(ctx)
 	if err != nil {
