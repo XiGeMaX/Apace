@@ -108,6 +108,11 @@ export interface MCPSettings {
   riskAcknowledgedAt?: string;
 }
 
+export interface LocalInterfaceSettings {
+  api: APISettings;
+  mcp: MCPSettings;
+}
+
 export interface VariableCatalogEntry {
   key: string;
   token: string;

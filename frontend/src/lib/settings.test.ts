@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  apiBaseURL,
   formatBackupSize,
+  interfaceBaseURL,
   mcpEndpoint,
   mcpPermissionCopy,
   needsFullPermissionRisk,
@@ -18,11 +20,19 @@ describe("MCP settings", () => {
     expect(mcpPermissionCopy.BASIC.summary).toContain("最近一月");
     expect(mcpPermissionCopy.ADVANCED.summary).toContain("添加记录");
     expect(mcpPermissionCopy.FULL.summary).toContain("全部资源");
-    expect(mcpPermissionCopy.FULL.detail).toContain("API/MCP 开关及 Token 轮换仍仅在桌面设置中操作");
+    expect(mcpPermissionCopy.FULL.detail).toContain("监听地址及 Token 轮换仍只能在应用设置中操作");
   });
 
   it("builds the MCP endpoint from the shared listen address", () => {
+    expect(interfaceBaseURL(" 127.0.0.1:17890 ")).toBe("http://127.0.0.1:17890");
+    expect(apiBaseURL("127.0.0.1:17890")).toBe("http://127.0.0.1:17890/api/v1");
     expect(mcpEndpoint("127.0.0.1:17890")).toBe("http://127.0.0.1:17890/mcp");
+  });
+
+  it("does not expose endpoints while listening is disabled", () => {
+    expect(interfaceBaseURL("")).toBe("");
+    expect(apiBaseURL("   ")).toBe("");
+    expect(mcpEndpoint("")).toBe("");
   });
 
   it("formats backup sizes for compact display", () => {

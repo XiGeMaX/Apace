@@ -59,6 +59,9 @@ func TestUIMethodAllowlist(t *testing.T) {
 	if !allowedUIMethod("Snapshot") {
 		t.Fatal("Snapshot should be available to the browser UI")
 	}
+	if !allowedUIMethod("UpdateLocalInterfaceSettings") {
+		t.Fatal("UpdateLocalInterfaceSettings should be available to the browser UI")
+	}
 	for _, name := range []string{"Shutdown", "SetURLHandler", "ApplyLocalInterfaces"} {
 		if allowedUIMethod(name) {
 			t.Fatalf("%s should not be exposed to the browser UI", name)

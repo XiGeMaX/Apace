@@ -48,11 +48,7 @@ const navItems = computed<NavItem[]>(() => [
 <template>
   <aside class="app-sidebar">
     <div class="brand-lockup">
-      <div class="brand-mark" aria-hidden="true">
-        <span></span>
-        <span></span>
-        <span></span>
-      </div>
+      <img class="brand-mark" src="/apace-logo.svg" alt="" aria-hidden="true" />
       <div>
         <strong>Apace</strong>
         <small>快速隧道</small>

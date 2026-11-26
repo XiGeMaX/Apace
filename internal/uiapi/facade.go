@@ -196,6 +196,25 @@ func (u *Facade) UpdateAPISettings(enabled bool, listen string) (domain.APISetti
 	return u.service.GetAPISettings(u.ctx)
 }
 
+func (u *Facade) UpdateLocalInterfaceSettings(
+	listen string,
+) (domain.LocalInterfaceSettings, error) {
+	if _, err := u.service.UpdateLocalInterfaceSettings(u.ctx, listen); err != nil {
+		return domain.LocalInterfaceSettings{}, err
+	}
+	applyCtx, cancel := context.WithTimeout(u.ctx, 10*time.Second)
+	defer cancel()
+	if err := ApplyLocalInterfaces(applyCtx, u.service, u.api); err != nil {
+		u.service.SetAPIState("ERROR", err.Error())
+		u.service.SetMCPState("ERROR", err.Error())
+		return domain.LocalInterfaceSettings{}, fmt.Errorf(
+			"applying local interface settings: %w",
+			err,
+		)
+	}
+	return u.service.GetLocalInterfaceSettings(u.ctx)
+}
+
 func (u *Facade) GetMCPSettings() (domain.MCPSettings, error) {
 	return u.service.GetMCPSettings(u.ctx)
 }

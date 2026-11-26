@@ -1,0 +1,12 @@
+<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title>apace-logo</title>
+  <desc id="description">Three signal columns form a compact route ledger, with the live center column in teal.</desc>
+  <g id="tile">
+    <rect width="1024" height="1024" rx="220" fill="#102a32"/>
+  </g>
+  <g id="signal-ledger">
+    <rect x="262" y="342" width="120" height="352" rx="60" fill="#f0f6f3"/>
+    <rect x="452" y="242" width="120" height="540" rx="60" fill="#087f75"/>
+    <rect x="642" y="312" width="120" height="408" rx="60" fill="#f0f6f3"/>
+  </g>
+</svg>

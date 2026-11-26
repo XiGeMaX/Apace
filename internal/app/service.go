@@ -1639,6 +1639,63 @@ func (s *Service) UpdateMCPSettings(
 	return s.GetMCPSettings(ctx)
 }
 
+func (s *Service) GetLocalInterfaceSettings(
+	ctx context.Context,
+) (domain.LocalInterfaceSettings, error) {
+	apiSettings, err := s.GetAPISettings(ctx)
+	if err != nil {
+		return domain.LocalInterfaceSettings{}, err
+	}
+	mcpSettings, err := s.GetMCPSettings(ctx)
+	if err != nil {
+		return domain.LocalInterfaceSettings{}, err
+	}
+	return domain.LocalInterfaceSettings{API: apiSettings, MCP: mcpSettings}, nil
+}
+
+func (s *Service) UpdateLocalInterfaceSettings(
+	ctx context.Context,
+	listen string,
+) (domain.LocalInterfaceSettings, error) {
+	listen = strings.TrimSpace(listen)
+	enabled := listen != ""
+	if enabled {
+		if err := validateLoopbackListen(listen); err != nil {
+			return domain.LocalInterfaceSettings{}, fmt.Errorf(
+				"%w: invalid local interface listen address",
+				domain.ErrInvalidInput,
+			)
+		}
+	}
+
+	currentMCP, err := s.GetMCPSettings(ctx)
+	if err != nil {
+		return domain.LocalInterfaceSettings{}, err
+	}
+	if enabled &&
+		currentMCP.Permission == domain.MCPPermissionFull &&
+		currentMCP.RiskAcknowledgedAt == nil {
+		return domain.LocalInterfaceSettings{}, fmt.Errorf(
+			"%w: full MCP access requires a recorded risk acknowledgement",
+			domain.ErrInvalidInput,
+		)
+	}
+	if err := s.store.SetSettings(ctx, map[string]any{
+		"apiEnabled": enabled,
+		"apiListen":  listen,
+		"mcpEnabled": enabled,
+	}); err != nil {
+		return domain.LocalInterfaceSettings{}, err
+	}
+	s.mu.Lock()
+	s.apiState = "RESTART_REQUIRED"
+	s.apiError = ""
+	s.mcpState = "RESTART_REQUIRED"
+	s.mcpError = ""
+	s.mu.Unlock()
+	return s.GetLocalInterfaceSettings(ctx)
+}
+
 func (s *Service) SetAPIState(state, lastError string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

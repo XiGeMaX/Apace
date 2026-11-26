@@ -1092,6 +1092,35 @@ ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = ex
 	return err
 }
 
+func (s *Store) SetSettings(ctx context.Context, values map[string]any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("starting settings transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for key, value := range values {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return fmt.Errorf("encoding setting %s: %w", key, err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO app_settings(key, value_json, updated_at) VALUES (?, ?, ?)
+ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+			key, string(raw), now,
+		); err != nil {
+			return fmt.Errorf("writing setting %s: %w", key, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing settings transaction: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) HostKey(ctx context.Context, providerID domain.ProviderID) (string, bool, error) {
 	var fingerprint string
 	err := s.db.QueryRowContext(ctx, `SELECT fingerprint FROM provider_host_keys WHERE provider_id = ?`, providerID).Scan(&fingerprint)

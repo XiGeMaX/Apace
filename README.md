@@ -1,192 +1,237 @@
-# Apace快速隧道
+<div align="center">
+  <img src="docs/images/tunnels.png" alt="Apace 快速隧道控制台" width="100%" />
+  <h1>Apace 快速隧道</h1>
+  <p><strong>把本机服务变成多条可观测的临时公网链接。</strong></p>
+  <p>一个持久化隧道配置，同时管理 Cloudflare Quick Tunnel、localtunnel、Serveo 和 localhost.run。</p>
+  <p>
+    <a href="https://github.com/xigemax/apace/releases"><img src="https://img.shields.io/github/v/release/xigemax/apace?display_name=tag&sort=semver&style=flat-square" alt="GitHub Release" /></a>
+    <a href="https://github.com/xigemax/apace/pkgs/container/apace"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fxigemax%2Fapace-2496ED?logo=docker&logoColor=white&style=flat-square" alt="GHCR Image" /></a>
+    <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white&style=flat-square" alt="Go 1.26" />
+    <img src="https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white&style=flat-square" alt="Vue 3.5" />
+    <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-314C45?style=flat-square" alt="MCP Streamable HTTP" />
+  </p>
+  <p>
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#界面预览">界面预览</a> ·
+    <a href="#核心能力">核心能力</a> ·
+    <a href="#rest-api-与-mcp">REST API 与 MCP</a> ·
+    <a href="#数据备份与恢复">数据与备份</a> ·
+    <a href="#开发与构建">开发</a>
+  </p>
+</div>
 
-Apace is a local-first desktop tunnel manager for temporary HTTP links on
-macOS, Windows, and Linux. It supports Cloudflare Quick Tunnel,
-localtunnel, Serveo, and localhost.run behind one persistent tunnel profile.
-One local address can run all four providers simultaneously, producing up to
-four independent public routes while Cloudflare remains the primary route.
+> [!NOTE]
+> Apace 面向开发者和本机运维场景。Cloudflare Quick Tunnel、localtunnel、Serveo 和 localhost.run 都提供临时链接，不承诺 SLA；链接失效时应检查服务商状态和运行日志，Apace 不会仅因为进程还活着就把链路标记为健康。
 
-The Vue interface is built for repeated operational use: create or edit a
-tunnel, start and stop it, refresh the public URL, change providers, inspect
-health and logs, copy the link, and generate or download a QR code locally.
-Cloudflare Quick Tunnel is the default and first-priority provider.
+## 为什么使用 Apace
 
-## Features
+本地开发时，给同事演示页面、接第三方回调、临时调试移动端或验证 Webhook，通常都要重新寻找隧道命令、复制不断变化的公网地址，并判断链接是真的可访问还是只启动了一个进程。
 
-- Vue 3 + TypeScript desktop interface embedded in a Go/Wails v3 application.
-- Embedded Go HTTP service for optional local REST and MCP integrations.
-- SQLite persistence for tunnel profiles, provider configuration, runs, logs,
-  API/MCP/Webhook settings, webhook subscriptions and deliveries, operations,
-  and idempotency records.
-- Cloudflare Quick Tunnel with managed `cloudflared` install, update, external
-  file selection, and rollback.
-- Built-in Go clients for localtunnel, Serveo, and localhost.run.
-- Concurrent multi-provider routes for one local target, with independent URLs,
-  run states, health checks, copy actions, and QR codes for each provider.
-- HTML static hosting from a selected file set or folder. Files are uploaded by
-  button or drag and drop, published to an internal loopback web server, and
-  exposed through the same four-provider route model. Each site receives its own
-  loopback port so TCP-based providers can forward the site without relying on a
-  shared path prefix.
-- Local and public health checks with a health score, latency, last-check time,
-  and a `DEGRADED` state after three consecutive public failures.
-- Versioned `/api/v1` REST API with Bearer-token authentication, OpenAPI 3.1,
-  cursor pagination, optimistic versions, and idempotent writes.
-- Streamable HTTP MCP endpoint at `/mcp` with server-side Basic, Advanced, and
-  Full permission enforcement, an independent Bearer token, and auditable
-  recent-data limits.
-- Runtime variable registry with `{variable}` templates for system, service,
-  tunnel, health, and event values, including context-aware JSON, URL, Header,
-  and script-argument encoding.
-- Per-tunnel webhooks for log, state, URL, health, and run-ended events, with
-  event filters, frozen retry snapshots, HMAC signatures, delivery history,
-  manual replay, and SSRF protection.
-- Explicit support for unsigned Windows builds and unsigned, non-notarized
-  macOS builds.
+Apace 把这些重复操作集中在一个界面中：
 
-## Requirements
+- **一个配置对应多个公网入口**：同一个本地目标可以同时运行四个服务商，每个服务商拥有独立的链接、运行状态、健康分数和二维码。
+- **配置持久化，链接随时替换**：名称、本地地址、健康检查路径、检查间隔和服务商集合保存在本地 SQLite 中。
+- **健康判断覆盖整条链路**：同时检查本地目标和公网入口，区分“进程在线”和“公网真的可用”。
+- **数据默认留在本机**：隧道、运行记录、日志、Token、静态站点和 Webhook 密钥均保存在本地数据目录。
+- **桌面与浏览器两种入口**：原生 Wails 桌面应用，或通过 Docker 运行自带 UI、REST API 和 MCP 的浏览器版本。
+- **可为自动化提供接口**：版本化 REST API、Streamable HTTP MCP、Webhook 投递和运行时变量模板共用同一套应用服务。
 
-- Go 1.26 or newer.
-- Node.js 20 or newer and pnpm 10 or newer.
-- Docker 20.10 or newer with Docker Compose v2 for the containerized web app.
-- Native Wails v3 prerequisites for desktop builds:
-  - macOS: Xcode Command Line Tools.
-  - Windows: WebView2 and the Microsoft C toolchain required by Wails.
-  - Linux: GTK 4, WebKitGTK 6.0, and the distribution build dependencies
-    required by Wails.
+## 快速开始
 
-Install the Wails v3 CLI only if you plan to use its packaging commands:
+### 单文件 Docker Compose 部署
 
-```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+无需克隆仓库或安装 Go、Node.js、SQLite，也无需在宿主机单独安装 `cloudflared`。新建 `compose.yaml`，粘贴以下内容：
+
+```yaml
+name: apace
+
+services:
+  apace:
+    container_name: apace
+    image: ghcr.io/xigemax/apace:latest
+    user: "0:0"
+    init: true
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      APACE_DATA_DIR: /data
+      APACE_WEB_LISTEN: 0.0.0.0:8080
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
 ```
 
-The checked-in Make targets build the application directly with `go build`.
-Platform installers should be produced on their native operating system.
+启动并查看日志：
 
-## Docker
+```bash
+docker compose up -d
+docker compose logs -f apace
+```
 
-The container build uses the browser UI rather than the native Wails window. It
-contains the real Go service, embedded Vue assets, SQLite persistence, tunnel
-providers, REST API, and MCP endpoint. No host-level Go, Node.js, database, or
-cloudflared install is required.
+打开 [http://127.0.0.1:8080/](http://127.0.0.1:8080/) 即可使用。停止容器但保留数据：
 
-Start the complete application:
+```bash
+docker compose down
+```
+
+升级镜像：
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+示例中的 `user: "0:0"` 用于兼容绑定目录 `./data`，避免宿主机目录权限导致容器无法写入。若需要更严格的权限，可预先将 `data` 交给镜像默认 UID `10001` 并删除该行：
+
+```bash
+mkdir -p data
+sudo chown -R 10001:10001 data
+```
+
+> [!CAUTION]
+> Web 控制台本身没有登录页。`8080:8080` 会监听所有主机网卡，只应部署在受信任网络中，并在需要时配合防火墙或带认证的反向代理。仅本机使用时可把端口改为 `"127.0.0.1:8080:8080"`。
+
+### 容器访问宿主机服务
+
+容器内的 `127.0.0.1` 指向 Apace 容器自身，不是宿主机。宿主机端口为 `3000` 时，在 Apace 中填写：
+
+```text
+http://host.docker.internal:3000
+```
+
+Compose 示例中的 `extra_hosts` 同时兼容 Linux；Docker Desktop 通常已经内置这个主机名。若宿主机服务只监听 `127.0.0.1`，需要让它监听容器可访问的接口，或通过宿主机反向代理暴露。
+
+### 从源码构建容器
+
+仓库内已有使用构建上下文和命名卷的 `compose.yaml`：
 
 ```bash
 cp .env.example .env
 docker compose up --build -d
 ```
 
-Open `http://127.0.0.1:8080/`. The Compose file publishes the port to host
-loopback by default and stores application data in the `apace-data` named
-volume.
+浏览器入口仍然是 `http://127.0.0.1:8080/`，数据保存在 Docker 命名卷 `apace_apace-data` 中。这个流程适合开发或在本地构建镜像；日常部署优先使用上面的单文件示例。
 
-Useful container commands:
+## 界面预览
 
-```bash
-make docker-up       # build and start in the background
-make docker-logs     # follow application logs
-make docker-verify   # validate the Compose configuration
-make docker-down     # stop and remove the container, retaining data
-```
+主界面把服务商路由、链接、健康分数和操作集中在同一个工作区：
 
-Public npm packages need no registry credentials. For a private registry, keep
-credentials outside the build context and pass the config as a BuildKit secret:
+<div align="center">
+  <img src="docs/images/tunnels.png" alt="Apace 隧道工作区" width="100%" />
+</div>
 
-```bash
-NPMRC_PATH="$HOME/.npmrc" \
-  docker compose -f compose.yaml -f compose.npm.yaml up --build -d
-```
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/providers.png" alt="服务商管理" width="100%" />
+      <br />
+      <sub>服务商、核心状态与 SSH 主机指纹</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/settings.png" alt="REST API 与 MCP 设置" width="100%" />
+      <br />
+      <sub>本机 REST API、MCP 权限与 Token</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/logs.png" alt="运行日志" width="100%" />
+      <br />
+      <sub>按隧道、级别和关键字筛选运行日志</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/mobile.png" alt="移动端布局" width="280" />
+      <br />
+      <sub>窄屏下仍可创建、查看和控制隧道</sub>
+    </td>
+  </tr>
+</table>
 
-REST and MCP remain disabled until enabled under Settings. When enabled in the
-containerized app, use the same public origin:
+## 核心能力
+
+### 多服务商路由
+
+一条隧道配置可以只使用一个服务商，也可以同时启用全部四个服务商。所有路由共享本地目标和健康检查配置，但公网地址、运行状态、日志、复制操作和二维码彼此独立。
+
+| 优先级 | 服务商 | 核心模式 | 典型公网域名 | 说明 |
+| --- | --- | --- | --- | --- |
+| 1 | Cloudflare Quick Tunnel | 托管或本地文件 | `*.trycloudflare.com` | 官方临时隧道，默认首选；支持检查、安装、更新、选择外部 `cloudflared` 和回滚上一版本。 |
+| 2 | localtunnel | 内置 | `*.loca.lt`、`*.localtunnel.me` | 内置 Go 客户端，直接向 localtunnel 公共服务申请隧道。 |
+| 3 | Serveo | 内置 SSH | `*.serveo.net` | 内置 SSH 客户端，通过 `serveo.net` 建立远端转发。 |
+| 4 | localhost.run | 内置 SSH | `*.localhost.run`、`*.lhr.life` | 内置 SSH 客户端，通过 `localhost.run` 建立远端转发。 |
+
+服务商核心有三种模式：
+
+| 模式 | 适用对象 | 行为 |
+| --- | --- | --- |
+| `BUILTIN` | localtunnel、Serveo、localhost.run | 运行在 Apace 进程内，不依赖额外二进制。 |
+| `MANAGED` | Cloudflare | 从 Cloudflare 官方 Release 下载，校验 SHA-256 后保存到数据目录，可更新和回滚。 |
+| `EXTERNAL` | Cloudflare | 使用指定的本地 `cloudflared` 可执行文件路径。 |
+
+启用多个服务商后，可以单独启动缺失的路由、停止全部路由、刷新全部链接或调整服务商集合。发起新的运行前可指定用于当前展示的主服务商，API 返回时仍会按 Cloudflare、localtunnel、Serveo、localhost.run 的优先级规范化顺序。
+
+### 健康分数与降级
+
+每次检查都会请求本地目标和公网链接，并记录 HTTP 状态、延迟、检查时间和错误：
+
+| 检查项 | 分值 |
+| --- | ---: |
+| 运行会话仍存活 | 30 |
+| 本地目标可达且状态码符合预期 | 25 |
+| 公网入口可达且状态码符合预期 | 35 |
+| 公网延迟不超过 800 ms | 10 |
+
+| 健康状态 | 分数 | 含义 |
+| --- | --- | --- |
+| `HEALTHY` | 85-100 | 本地和公网链路均正常，且公网响应较快。 |
+| `USABLE` | 60-84 | 链路可用，但存在延迟或部分检查失败。 |
+| `DEGRADED` | 0-59 | 公网链路不可用或连续失败，需要人工处理。 |
+
+公网检查连续失败三次后，运行状态会进入 `DEGRADED`。Apace 不会静默重连、自动换服务商或把旧链接当作健康链接；这样可以明确区分“后台进程存在”和“用户真的打得开”。
+
+### 静态 HTML 发布
+
+除了转发本机 HTTP 服务，还可以直接上传静态文件或文件夹：
+
+- 必须至少包含一个 `.html` 文件。
+- 优先使用根目录 `index.html`；不存在时选择层级最浅的 HTML 文件作为入口。
+- 每个静态站点由 Apace 内置的独立 loopback HTTP 服务提供，因此 TCP 型服务商也能直接转发，不依赖共享路径前缀。
+- 文件数量和大小限制为：最多 500 个文件、单文件 20 MiB、总计 100 MiB、相对路径最多 1024 字节。
+- 静态站点保存在数据目录的 `static/` 中，删除前必须先解除隧道引用。
+
+### 日志与运行记录
+
+- 按隧道和服务商保留结构化运行日志，可按 `INFO`、`WARN`、`ERROR` 和关键词筛选。
+- 每次运行分别记录 `STARTING`、`ONLINE`、`DEGRADED`、`ERROR`、`INTERRUPTED` 等状态。
+- 应用异常退出后，未正常结束的运行会在下次启动时标记为 `INTERRUPTED`。
+- 运行历史保留天数可在设置中调整；默认是 30 天。
+
+## REST API 与 MCP
+
+REST 与 MCP 默认关闭，必须在 **设置 > 本机接口** 中手动启用。两者共用一个仅限 loopback 的监听地址，默认是 `127.0.0.1:17890`，但使用相互独立的 Bearer Token。
+
+| 入口 | 默认地址 | Token 来源 | 默认 Token 文件 |
+| --- | --- | --- | --- |
+| REST API | `http://127.0.0.1:17890/api/v1` | `APACE_API_TOKEN` | `api-token` |
+| MCP | `http://127.0.0.1:17890/mcp` | 独立 MCP Token | `mcp-token` |
+
+在 Docker 浏览器版中，Web 服务会把这两个路径代理到内部 loopback 监听器，因此只需要发布 `8080`：
 
 ```text
 http://127.0.0.1:8080/api/v1
 http://127.0.0.1:8080/mcp
 ```
 
-The web server proxies those paths to the loopback-only internal listeners, so
-only port `8080` needs to be published. Keep the Compose port bound to
-`127.0.0.1` unless an authenticated reverse proxy protects the UI.
-
-The browser UI is intentionally available only on loopback in the supplied
-Compose stack. Tunnel targets running on the host should use
-`http://host.docker.internal:<port>` from inside the container. Services bound
-strictly to the host's `127.0.0.1` interface may need to listen on an interface
-reachable from Docker.
-
-Application data paths inside the container are rooted at `APACE_DATA_DIR`
-(`/data` in the image). To back up the complete volume:
-
-```bash
-docker run --rm -v apace_apace-data:/data -v "$PWD":/backup \
-  alpine:3.22 tar czf /backup/apace-data.tar.gz -C /data .
-```
-
-## Development
-
-```bash
-pnpm --dir frontend install
-make frontend
-make test
-make build-desktop
-```
-
-Run the desktop application:
-
-```bash
-./bin/apace-desktop
-```
-
-`make dev` starts only the Vite interface at `http://127.0.0.1:5173/`. The
-browser preview uses explicit demo data because Wails bindings are unavailable
-outside the desktop runtime.
-
-Useful commands:
-
-```bash
-make test          # frontend build, Go tests, Vitest
-make test-race     # Go race detector
-make vet           # go vet
-make openapi       # Redocly lint for api/openapi.yaml
-make build-desktop
-make verify        # test + race + vet
-make docker-up     # build and run the browser app in Docker
-```
-
-Frontend material, radius, shared component, and motion conventions are documented
-in [docs/UI_SYSTEM.md](docs/UI_SYSTEM.md). The visual source of truth remains
-[DESIGN.md](DESIGN.md).
-
-Runtime template behavior and the full variable catalog are documented in
-[docs/RUNTIME_VARIABLES.md](docs/RUNTIME_VARIABLES.md). Webhook events,
-signatures, retries, SSRF policy, testing, and replay are documented in
-[docs/WEBHOOKS.md](docs/WEBHOOKS.md).
-
-## Local REST API and MCP
-
-Open the desktop app, go to Settings, and enable REST API or MCP. The embedded
-HTTP service listens on a loopback address and uses the same SQLite application
-service as the desktop interface. REST and MCP use the same listener but
-separate Bearer tokens.
-
-The active address is shown in Settings. REST and MCP remain disabled until
-enabled there, and both accept only loopback listen addresses.
-
-REST and MCP tokens are resolved independently:
-
-| Protocol | Environment override | Default file |
-| --- | --- | --- |
-| REST | `APACE_API_TOKEN` | `api-token` |
-| MCP | `APACE_MCP_TOKEN` | `mcp-token` |
-
-When Apace creates either token file, it uses mode `0600` on POSIX systems. The
-app never writes token values to logs. Rotate either token independently from
-Settings.
-
-Public endpoints:
+公开的 REST 元数据端点：
 
 ```text
 GET /api/v1/health
@@ -194,65 +239,33 @@ GET /api/v1/openapi.json
 GET /api/v1/docs
 ```
 
-Other endpoints require:
+其他 REST 资源需要：
 
 ```http
-Authorization: Bearer <token>
+Authorization: Bearer <rest-token>
 ```
 
-Example:
+示例：
 
 ```bash
-TOKEN="<rest-token-from-settings>"
-
 curl -sS http://127.0.0.1:17890/api/v1/health
+
 curl -sS \
-  -H "Authorization: Bearer $TOKEN" \
-  http://127.0.0.1:17890/api/v1/providers
-curl -sS \
-  -H "Authorization: Bearer $TOKEN" \
+  -H "Authorization: Bearer $APACE_API_TOKEN" \
   http://127.0.0.1:17890/api/v1/tunnels
 ```
 
-Create one profile with all four providers:
+REST API 提供 OpenAPI 3.1 契约、游标分页、乐观版本控制和 `Idempotency-Key` 写入幂等。静态站点上传使用 multipart，因此不会被当作可重放写入。
 
-```bash
-curl -sS \
-  -X POST http://127.0.0.1:17890/api/v1/tunnels \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: create-four-route-preview" \
-  --data '{
-    "name": "四路预览",
-    "localUrl": "http://127.0.0.1:5173",
-    "providerId": "cloudflare",
-    "providerIds": ["serveo", "localhost.run", "cloudflare", "localtunnel"],
-    "autoStart": false,
-    "healthPath": "/",
-    "healthIntervalSeconds": 30
-  }'
-```
+### MCP 接入
 
-The API returns `providerIds` in Cloudflare-first canonical order and
-`providerRuns` as the latest independent run for each configured provider.
-Existing clients can continue sending only `providerId`.
-
-### MCP access
-
-Enable MCP in Settings and select a permission level. The endpoint uses
-Streamable HTTP with JSON responses:
-
-```text
-http://127.0.0.1:17890/mcp
-```
-
-Use the MCP token, not the REST token:
+启用 MCP 后，可以在支持 Streamable HTTP 的客户端中配置：
 
 ```json
 {
   "mcpServers": {
     "apace": {
-      "url": "http://127.0.0.1:17890/mcp",
+      "url": "http://127.0.0.1:8080/mcp",
       "headers": {
         "Authorization": "Bearer <mcp-token>"
       }
@@ -261,160 +274,269 @@ Use the MCP token, not the REST token:
 }
 ```
 
-| Permission | Data access | Allowed operations |
+桌面版将 URL 换成 `http://127.0.0.1:17890/mcp`。
+
+| 权限 | 数据范围 | 操作范围 |
 | --- | --- | --- |
-| Basic | Tunnels, runs, logs, and webhooks from the last 30 days; current provider configuration | Read-only |
-| Advanced | Tunnels, runs, logs, and webhooks from the last 30 days; current provider configuration | Read, create tunnels, start tunnels without replacing active runs, and run tunnel health checks |
-| Full | All history and configuration data | All resource management exposed by MCP, including tunnels, providers, static sites, webhooks, delivery settings, runtime variables, provider cores, and backups |
+| 基础 | 最近 30 天的隧道、运行、日志和 Webhook；当前服务商配置 | 只读。 |
+| 进阶 | 与基础相同的最近 30 天数据 | 可创建或启动隧道、执行健康检查；不能停止或替换活动运行，也不能修改或删除已有配置。 |
+| 完全 | 全部历史数据和配置 | 可管理 MCP 暴露的隧道、服务商、核心、静态站点、Webhook、投递设置、运行时变量和备份。 |
 
-Basic and Advanced access are enforced in SQLite queries and in every MCP tool
-handler. Lowering the permission immediately blocks previously issued tool
-calls from continuing with the old level. Selecting Full requires an explicit
-risk acknowledgement in the desktop Settings screen. The MCP token is rejected
-by `/api/v1`, and the REST token is rejected by `/mcp`.
+切换到完全权限需要显式确认风险；监听地址、权限切换和 Token 轮换始终只能在应用界面中完成。REST Token 不能用于 MCP，MCP Token 也不能用于 REST。
 
-Before enabling Full access, create a data backup from the confirmation
-dialog. MCP clients with Full access can manage all resource data and
-resource-management tools exposed by MCP. API/MCP enablement, MCP permissions,
-and REST/MCP token rotation remain desktop-only settings. Review the connected
-client and its task permissions before use.
+完整契约见 [api/openapi.yaml](api/openapi.yaml)。
 
-### Static HTML tunnels
+## Webhook 与运行时变量
 
-First publish a static site with multipart form data. The optional `paths`
-fields map to `files` by index and preserve nested relative paths:
+每条隧道可以配置多个 Webhook 订阅，根据事件异步通知外部系统：
 
-```bash
-curl -sS \
-  -X POST http://127.0.0.1:17890/api/v1/static-sites \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "files=@./dist/index.html" \
-  -F "files=@./dist/assets/app.css" \
-  -F "paths=index.html" \
-  -F "paths=assets/app.css"
-```
+| 事件 | 触发时机 |
+| --- | --- |
+| `tunnel.log.created` | 产生结构化运行日志。 |
+| `tunnel.state.changed` | 运行状态变化。 |
+| `tunnel.health.changed` | 完成一次健康检查。 |
+| `tunnel.url.changed` | 获得或替换公网地址。 |
+| `tunnel.run.ended` | 一次运行结束。 |
+| `webhook.test.requested` | 从设置界面发送测试事件。 |
 
-Then create a static tunnel from the returned site ID:
+投递能力包括：
 
-```bash
-curl -sS \
-  -X POST http://127.0.0.1:17890/api/v1/tunnels \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: publish-static-preview" \
-  --data '{
-    "name": "静态预览",
-    "sourceType": "STATIC",
-    "staticSiteId": "019ab8c6-5e20-7a61-9db4-0ac5ba6d0a58",
-    "providerId": "cloudflare",
-    "providerIds": ["cloudflare", "localtunnel", "serveo", "localhost.run"],
-    "autoStart": false,
-    "healthPath": "/",
-    "healthIntervalSeconds": 30
-  }'
-```
+- 至少一次投递，`408`、`429`、`5xx` 和网络错误按指数退避重试。
+- 使用 Standard Webhooks 兼容的 HMAC-SHA256 签名头。
+- 入队时冻结 URL、Header 和正文快照，后续变量变化不会改变已排队请求。
+- 记录投递状态、尝试次数、响应和错误，并支持手动重放。
+- 默认拒绝回环、私有和内网地址；每次重定向都会重新执行目标校验，降低 SSRF 风险。
+- 全局关闭后不再领取新投递；连续失败达到阈值可自动停用订阅。
 
-Static sites allow up to 500 files, 20 MiB per file, and 100 MiB total. Apace
-selects `index.html` first, then the shallowest HTML file as the entry point.
-Multipart uploads are intentionally not treated as replay-safe operations.
-
-The full contract is [api/openapi.yaml](api/openapi.yaml). Resource mutations
-support `Idempotency-Key`; tunnel and provider updates use the returned
-`version` for optimistic concurrency.
-
-## Data Locations
-
-- macOS: `~/Library/Application Support/Apace/`
-- Windows: `%APPDATA%\Apace\`
-- Linux: `${XDG_DATA_HOME:-$HOME/.local/share}/Apace/`
-
-Set `APACE_DATA_DIR` to override this location for standalone or container
-deployments.
-
-The data directory contains:
+模板使用安全的 `{namespace.name}` 变量语法，不执行 JavaScript、Go 模板或任意命令。可用于系统、服务、隧道、健康、运行结果和事件上下文，并按文本、URL、Header、JSON 或脚本参数目标进行编码。
 
 ```text
-apace.db       SQLite database
-logs/          tunnel logs
-cores/         managed cloudflared versions
-static/        published static sites and internal manifests
-api-token      generated REST API token
-mcp-token      generated MCP token with the configured permission level
-backups/       consistent SQLite snapshots created from Settings or MCP
+https://hooks.example.com/apace?tunnel={tunnel.name}&event={event.type}
 ```
 
-The desktop app keeps the database, tokens, logs, provider cores, and published
-static sites in this directory.
+详细规范：
 
-## Versioning and Releases
+- [Webhook 投递规范](docs/WEBHOOKS.md)
+- [运行时变量规范](docs/RUNTIME_VARIABLES.md)
 
-The current application version is `0.5.5`. The root `VERSION` file is the
-release source of truth; the Go defaults, OpenAPI document, frontend package,
-Dockerfile defaults, Compose file, and environment example are checked against
-it by `go test ./internal/version`.
+## 架构
 
-Build a complete local release set with:
+```mermaid
+flowchart LR
+  User["浏览器 / Wails 桌面界面"] --> UI["Vue 3 + TypeScript"]
+  Agent["自动化客户端"] -->|"Bearer Token"| API["REST API / MCP"]
+  UI --> Core["Go 应用服务"]
+  API --> Core
+
+  Core --> DB[("SQLite")]
+  Core --> Health["本地 + 公网健康检查"]
+  Core --> Static["静态站点 loopback 服务"]
+  Core --> Webhooks["Webhook 调度与签名"]
+  Core --> Target["本机 HTTP 目标"]
+
+  Core --> CF["Cloudflare Quick Tunnel"]
+  Core --> LT["localtunnel"]
+  Core --> SV["Serveo"]
+  Core --> LR["localhost.run"]
+
+  CF --> Internet["临时公网链接"]
+  LT --> Internet
+  SV --> Internet
+  LR --> Internet
+```
+
+桌面版和浏览器版共用同一个 Go 应用服务、SQLite 存储、隧道运行器、REST API 和 MCP 实现。Docker 镜像只是用浏览器 UI 替代 Wails 原生窗口，并在镜像内打包前端资源。
+
+## 数据、备份与恢复
+
+默认数据目录：
+
+| 平台 | 路径 |
+| --- | --- |
+| macOS | `~/Library/Application Support/Apace/` |
+| Windows | `%APPDATA%\Apace\` |
+| Linux | `${XDG_DATA_HOME:-$HOME/.local/share}/Apace/` |
+| Docker | `/data`，单文件示例绑定到宿主机 `./data` |
+
+可通过 `APACE_DATA_DIR` 覆盖。目录内容如下：
+
+```text
+apace.db       SQLite 数据库
+logs/          隧道运行日志
+cores/         托管的 cloudflared 版本
+static/        已发布静态站点和清单
+api-token      REST API Token
+mcp-token      MCP Token
+webhook.key    Webhook 密钥加密材料
+backups/       SQLite 一致性备份
+```
+
+应用内的 **备份数据** 会创建 SQLite 一致性快照；恢复时会先验证数据库、迁移版本和关联完整性，再创建一份恢复前安全备份。数据库备份不包含日志、Provider 核心、静态站点和 Token 文件。
+
+需要备份完整 `./data` 时，先停止容器：
+
+```bash
+docker compose stop apace
+tar czf apace-data-backup.tar.gz data
+docker compose start apace
+```
+
+恢复到新目录前也应停止容器，并保留当前目录用于回退：
+
+```bash
+docker compose stop apace
+mv data data.before-restore
+tar xzf apace-data-backup.tar.gz
+docker compose start apace
+```
+
+## 安全边界
+
+- **Web 控制台没有账号登录。** 默认 Compose 只绑定 loopback；单文件示例为了访问方便监听所有网卡，必须由防火墙或认证反向代理保护。
+- **REST/MCP 默认关闭。** 启用后仅允许 loopback 地址，Token 文件在 POSIX 系统上使用 `0600` 权限，Token 值不会写入日志。
+- **完全 MCP 权限具有破坏性。** 可在启用前创建备份，并限制连接到哪些 MCP 客户端。
+- **Webhook 默认禁止私有目标。** 只有明确允许时才能访问内网端点；生产接收方应验证 HMAC 签名并按 `webhook-id` 去重。
+- **SSH 主机指纹固定在本地。** 指纹变化会阻止连接，只有确认服务端变更后才能重置。
+- **容器示例使用 root 用户。** 这是绑定目录的兼容做法，不应扩大为宿主机 root 信任；建议使用专用数据目录、只读文件系统和最小化挂载。
+- **临时隧道不适合传敏感数据。** 不要把数据库、管理后台或未授权接口直接暴露到公网，也不要依赖服务商提供持久可用性或保密承诺。
+
+以下场景不在当前产品范围内：Cloudflare 命名隧道、自定义域名、账号登录、TCP/UDP 隧道、云同步、远程无认证管理门户。
+
+## 故障排查
+
+| 现象 | 处理方式 |
+| --- | --- |
+| 无法打开控制台 | 确认容器状态为 `healthy`，检查 `8080` 是否被占用或防火墙拦截；也可把宿主机端口改为 `18080:8080`。 |
+| 容器内目标显示不可达 | 不要填写 `127.0.0.1`，改为 `http://host.docker.internal:<端口>`；宿主机服务不能只监听回环地址。 |
+| REST 或 MCP 返回 404/disabled | 先在设置中启用对应接口；Docker 版通过 `8080` 代理访问，不要额外发布 `17890`。 |
+| 公网链接返回服务商警告页 | 服务商可能要求浏览器交互或限制临时流量；查看运行日志并测试健康检查路径。健康检查只对已知临时域名执行。 |
+| 公网连续失败但进程仍在 | 这是 `DEGRADED` 的设计目标。检查公网域名、服务商状态和本地响应，Apace 不会自动切换链接。 |
+| Cloudflare 提示未安装 | 在服务商页面检查核心，再安装托管版本；也可选择本地 `cloudflared` 文件。更新会验证官方 SHA-256。 |
+| SSH 服务商拒绝连接 | 检查 `serveo.net` 或 `localhost.run` 的 SSH 可达性，并确认主机指纹没有被意外变更。 |
+| 数据目录写入失败 | 使用示例中的 `user: "0:0"`，或把宿主机目录所有者改为 UID `10001` 后使用镜像默认用户。 |
+
+## 开发与构建
+
+推荐工具链与仓库锁定版本一致：
+
+- Go 1.26+
+- Node.js 24.11+
+- pnpm 11.25+
+- Docker Compose v2，仅容器流程需要
+- Wails v3 原生桌面依赖，仅构建桌面窗口需要
+
+安装前端依赖并运行测试：
+
+```bash
+make install
+make test
+```
+
+构建桌面应用：
+
+```bash
+make build-desktop
+./bin/apace-desktop
+```
+
+只预览前端界面：
+
+```bash
+make dev
+```
+
+Vite 默认运行在 `http://127.0.0.1:9245/`。该模式使用显式演示数据，不会启动 Go 服务、SQLite 或真实的隧道运行器。
+
+直接运行浏览器版：
+
+```bash
+pnpm --dir frontend build
+go run ./cmd/apace-web
+```
+
+默认访问 `http://127.0.0.1:8080/`，可通过 `APACE_DATA_DIR` 和 `APACE_WEB_LISTEN` 调整数据目录与监听地址。
+
+常用命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `make install` | 安装前端依赖。 |
+| `make dev` | 启动 Vite 演示界面。 |
+| `make frontend` | 类型检查并构建 Vue 前端。 |
+| `make test` | 构建前端、运行 Go 测试和 Vitest。 |
+| `make test-race` | 运行 Go 竞态检测。 |
+| `make vet` | 运行 `go vet`。 |
+| `make verify` | 依次运行测试、竞态检测和 vet。 |
+| `make build-desktop` | 生成 `bin/apace-desktop`。 |
+| `make package-release` | 生成桌面发布归档和校验和。 |
+| `make openapi` | 使用 Redocly 校验 OpenAPI 契约。 |
+| `make docker-build` | 使用仓库 Compose 构建镜像。 |
+| `make docker-up` | 构建并后台启动。 |
+| `make docker-verify` | 校验 Compose 配置。 |
+| `make docker-down` | 停止容器并保留命名卷。 |
+| `make docker-logs` | 跟踪应用日志。 |
+
+## 版本与发布
+
+当前版本：`0.5.5`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
+
+本地生成桌面发布包：
 
 ```bash
 make package-release
 ```
 
-This produces macOS `.app` bundles for Intel and Apple Silicon, Windows GUI
-executables for amd64 and arm64, Linux amd64 and arm64 binaries, browser-server
-binaries for the same targets, and `dist/release/SHA256SUMS`.
+输出位于 `dist/release/`，包含 macOS Intel/Apple Silicon `.app`、Windows amd64/arm64 可执行文件、Linux amd64/arm64 二进制和 `SHA256SUMS`。
 
-Pushing a `v*` tag runs `.github/workflows/release.yml` and publishes those
-archives plus checksums to GitHub Releases. The tag must match `VERSION`:
+推送与 `VERSION` 完全一致的 `v*` 标签后，GitHub Actions 会：
+
+1. 校验版本、运行测试和 vet。
+2. 构建桌面发布归档并发布 GitHub Release。
+3. 构建 `linux/amd64`、`linux/arm64` 多架构容器镜像。
+4. 发布到 GHCR 和 Docker Hub，并为正式标签生成 `latest`。
+
+示例：
 
 ```bash
 git tag v0.5.5
 git push origin v0.5.5
 ```
 
-`.github/workflows/docker.yml` builds multi-architecture images for
-`linux/amd64` and `linux/arm64`. Version tags publish to:
+镜像地址：
 
 ```text
+ghcr.io/xigemax/apace:latest
 ghcr.io/xigemax/apace:0.5.5
+xigemax/apace:latest
 xigemax/apace:0.5.5
 ```
 
-Configure the repository secrets `DOCKERHUB_USERNAME` and
-`DOCKERHUB_TOKEN` before pushing a release tag. Set the repository variable
-`DOCKERHUB_NAMESPACE` if the Docker Hub account name differs from the default
-`xigemax`. Branch builds publish `main` and commit-SHA tags; pull requests
-build the image without pushing it.
+桌面发布包不签名，macOS 构建也不经过 notarization。请先核对 `SHA256SUMS`，再按操作系统提示放行；不要通过关闭 Gatekeeper、SmartScreen 或系统完整性保护来规避验证。
 
-## Unsigned Builds
-
-Release artifacts are intentionally unsigned and macOS artifacts are not
-notarized. This is a supported distribution choice for this project, not a
-claim that operating-system security prompts are absent.
-
-- macOS Gatekeeper may block the first launch. Users can verify the SHA-256
-  checksum, then approve the application in System Settings > Privacy &
-  Security or through Finder's contextual Open action.
-- Windows SmartScreen may show an unknown-publisher warning. Users can verify
-  the SHA-256 checksum and choose More info > Run anyway.
-- Linux package signatures depend on the eventual distribution channel. The
-  checksum file remains the minimum integrity artifact.
-
-Publish the checksum file next to the release artifacts and never instruct
-users to disable Gatekeeper, SmartScreen, antivirus, or system integrity
-protection globally.
-
-## Project Layout
+## 项目结构
 
 ```text
-cmd/apace-desktop/       Wails v3 desktop entry point
-cmd/apace-web/           browser entry point used by Docker
-internal/app/            shared application service and lifecycle
-internal/api/http/       REST and MCP server, middleware, and handlers
-internal/provider/       Cloudflare, localtunnel, and SSH providers
-internal/store/sqlite/   schema, repository, and migrations
-api/openapi.yaml         normative REST contract
-frontend/src/            Vue interface, store, components, and styles
-DESIGN.md                design tokens and visual-system guidance
-docs/                    implementation plan and design notes
+cmd/apace-desktop/       Wails v3 桌面入口
+cmd/apace-web/           浏览器版入口，Docker 镜像使用
+internal/app/            共享应用服务、运行和备份编排
+internal/api/http/       REST API、MCP、鉴权与幂等处理
+internal/health/         本地与公网健康检查
+internal/provider/       Cloudflare、localtunnel 和 SSH 服务商
+internal/staticweb/      静态站点存储、入口选择和 loopback 服务
+internal/store/sqlite/   SQLite 模型、迁移、仓库和备份
+internal/webhook/        Webhook 调度、签名、重试和 SSRF 防护
+internal/webui/          浏览器 UI 托管、RPC 和 API 代理
+frontend/src/            Vue 界面、Pinia 状态和共享组件
+api/openapi.yaml         REST API 的规范契约
+docs/                    设计、Webhook、运行时变量等文档
 ```
 
+## 延伸阅读
+
+- [视觉系统](DESIGN.md)
+- [UI 组件与交互规范](docs/UI_SYSTEM.md)
+- [设计哲学](docs/DESIGN_PHILOSOPHY.md)
+- [实现计划](docs/IMPLEMENTATION_PLAN.md)
+- [Webhook 投递规范](docs/WEBHOOKS.md)
+- [运行时变量规范](docs/RUNTIME_VARIABLES.md)
+- [OpenAPI 3.1 契约](api/openapi.yaml)

@@ -276,6 +276,11 @@ type MCPSettings struct {
 	RiskAcknowledgedAt *time.Time    `json:"riskAcknowledgedAt,omitempty"`
 }
 
+type LocalInterfaceSettings struct {
+	API APISettings `json:"api"`
+	MCP MCPSettings `json:"mcp"`
+}
+
 type BackupInfo struct {
 	Path      string    `json:"path"`
 	CreatedAt time.Time `json:"createdAt"`

@@ -8,6 +8,7 @@ import type {
   CreateWebhookInput,
   CreateTunnelInput,
   HealthSnapshot,
+  LocalInterfaceSettings,
   LogEntry,
   MCPSettings,
   MCPPermission,
@@ -151,6 +152,8 @@ export const backend = {
   getAPISettings: () => call<APISettings>("GetAPISettings"),
   updateAPISettings: (enabled: boolean, listen: string) =>
     call<APISettings>("UpdateAPISettings", enabled, listen),
+  updateLocalInterfaceSettings: (listen: string) =>
+    call<LocalInterfaceSettings>("UpdateLocalInterfaceSettings", listen),
   rotateAPIToken: () => call<APISettings>("RotateAPIToken"),
   revealAPIToken: () => call<string>("RevealAPIToken"),
   getMCPSettings: () => call<MCPSettings>("GetMCPSettings"),

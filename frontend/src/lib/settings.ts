@@ -20,7 +20,7 @@ export const mcpPermissionCopy: Record<MCPPermission, MCPPermissionCopy> = {
   FULL: {
     label: "完全",
     summary: "全部资源数据与管理",
-    detail: "可访问全部历史数据，并管理隧道、服务商、静态站点、Webhook、投递设置和运行时变量；API/MCP 开关及 Token 轮换仍仅在桌面设置中操作。",
+    detail: "可访问全部历史数据，并管理隧道、服务商、静态站点、Webhook、投递设置和运行时变量；监听地址及 Token 轮换仍只能在应用设置中操作。",
   },
 };
 
@@ -31,8 +31,19 @@ export function needsFullPermissionRisk(
   return target === "FULL" && current !== "FULL";
 }
 
+export function interfaceBaseURL(listen: string): string {
+  const normalized = listen.trim();
+  return normalized ? `http://${normalized}` : "";
+}
+
+export function apiBaseURL(listen: string): string {
+  const base = interfaceBaseURL(listen);
+  return base ? `${base}/api/v1` : "";
+}
+
 export function mcpEndpoint(listen: string): string {
-  return `http://${listen}/mcp`;
+  const base = interfaceBaseURL(listen);
+  return base ? `${base}/mcp` : "";
 }
 
 export function formatBackupSize(bytes: number): string {

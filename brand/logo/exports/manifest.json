@@ -1,0 +1,26 @@
+{
+  "product": "Apace",
+  "logo": "apace-logo",
+  "design": "Signal Ledger",
+  "generatedFrom": "brand/logo/source",
+  "sizes": [
+    16,
+    24,
+    32,
+    48,
+    64,
+    128,
+    256,
+    512,
+    1024
+  ],
+  "consumers": [
+    "frontend/public/apace-logo.svg",
+    "frontend/public/favicon.svg"
+  ],
+  "palette": {
+    "ink": "#102a32",
+    "ivory": "#f0f6f3",
+    "teal": "#087f75"
+  }
+}

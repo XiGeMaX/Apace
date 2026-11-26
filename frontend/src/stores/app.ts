@@ -20,6 +20,7 @@ import type {
   CreateWebhookInput,
   CreateTunnelInput,
   HealthSnapshot,
+  LocalInterfaceSettings,
   LogEntry,
   MCPSettings,
   MCPPermission,
@@ -1007,23 +1008,51 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
-  async function updateAPI(enabled: boolean, listen: string) {
-    markBusy("api", true);
+  async function updateLocalInterface(listen: string) {
+    markBusy("interface", true);
     try {
       if (demoMode.value) {
-        api.value = { ...api.value, enabled, listen, state: enabled ? "RUNNING" : "DISABLED", lastError: "" };
+        const normalized = listen.trim();
+        const enabled = normalized !== "";
+        api.value = {
+          ...api.value,
+          enabled,
+          listen: normalized,
+          state: enabled ? "RUNNING" : "DISABLED",
+          lastError: "",
+        };
+        mcp.value = {
+          ...mcp.value,
+          enabled,
+          state: enabled ? "RUNNING" : "DISABLED",
+          lastError: "",
+        };
       } else {
-        api.value = await backend.updateAPISettings(enabled, listen);
+        const settings: LocalInterfaceSettings =
+          await backend.updateLocalInterfaceSettings(listen);
+        api.value = settings.api;
+        mcp.value = settings.mcp;
       }
-      notify("success", enabled ? "REST API 已启用" : "REST API 已停用", `http://${listen}/api/v1`);
+      notify(
+        "success",
+        api.value.enabled ? "本机接口已启用" : "本机接口已关闭",
+        api.value.enabled
+          ? `REST 与 MCP 同步监听 ${api.value.listen}`
+          : "REST 与 MCP 已停止监听",
+      );
     } catch (error) {
       if (!demoMode.value) {
-        api.value = await backend.getAPISettings().catch(() => api.value);
+        const [apiSettings, mcpSettings] = await Promise.all([
+          backend.getAPISettings().catch(() => api.value),
+          backend.getMCPSettings().catch(() => mcp.value),
+        ]);
+        api.value = apiSettings;
+        mcp.value = mcpSettings;
       }
-      notify("error", "更新 API 设置失败", errorMessage(error));
+      notify("error", "更新本机接口设置失败", errorMessage(error));
       throw error;
     } finally {
-      markBusy("api", false);
+      markBusy("interface", false);
     }
   }
 
@@ -1554,7 +1583,7 @@ export const useAppStore = defineStore("app", () => {
     installProviderCore,
     rollbackProviderCore,
     updateProvider,
-    updateAPI,
+    updateLocalInterface,
     updateMCP,
     updateWebhookSettings,
     loadWebhooks,

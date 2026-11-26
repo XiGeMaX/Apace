@@ -277,7 +277,7 @@ async function copyMCPToken() {
           :token="store.apiToken"
           :mcp-token="store.mcpToken"
           :demo-mode="store.demoMode"
-          :api-busy="Boolean(store.busy.api)"
+          :interface-busy="Boolean(store.busy.interface)"
           :token-busy="Boolean(store.busy.token)"
           :mcp-token-busy="Boolean(store.busy['mcp-token'])"
           :mcp-busy="Boolean(store.busy.mcp)"
@@ -286,7 +286,7 @@ async function copyMCPToken() {
           :restore-busy="Boolean(store.busy.restore)"
           :restore-data="store.restoreData"
           :preview-variable="store.previewVariable"
-          @update-api="(enabled, listen) => store.updateAPI(enabled, listen)"
+          @update-interface="store.updateLocalInterface"
           @update-mcp="
             (enabled, permission, acknowledgeRisk) =>
               store.updateMCP(enabled, permission, acknowledgeRisk)

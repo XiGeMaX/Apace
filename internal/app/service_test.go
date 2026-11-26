@@ -151,6 +151,47 @@ func TestAPIListenRequiresLoopbackAddress(t *testing.T) {
 	}
 }
 
+func TestUpdateLocalInterfaceSettingsSynchronizesRESTAndMCP(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	settings, err := service.UpdateLocalInterfaceSettings(ctx, " 127.0.0.1:17890 ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settings.API.Enabled ||
+		!settings.MCP.Enabled ||
+		settings.API.Listen != "127.0.0.1:17890" {
+		t.Fatalf("shared listener settings = %+v, want REST and MCP enabled", settings)
+	}
+
+	if _, err := service.UpdateLocalInterfaceSettings(ctx, "0.0.0.0:17890"); !errors.Is(
+		err,
+		domain.ErrInvalidInput,
+	) {
+		t.Fatalf("non-loopback shared listener error = %v, want invalid input", err)
+	}
+	settings, err = service.GetLocalInterfaceSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settings.API.Enabled ||
+		!settings.MCP.Enabled ||
+		settings.API.Listen != "127.0.0.1:17890" {
+		t.Fatalf("settings after rejected address = %+v, want prior listener", settings)
+	}
+
+	settings, err = service.UpdateLocalInterfaceSettings(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.API.Enabled || settings.MCP.Enabled || settings.API.Listen != "" {
+		t.Fatalf("cleared listener settings = %+v, want REST and MCP disabled", settings)
+	}
+}
+
 func TestBackupDataCreatesReadableSnapshot(t *testing.T) {
 	t.Parallel()
 	service := newTestService(t)

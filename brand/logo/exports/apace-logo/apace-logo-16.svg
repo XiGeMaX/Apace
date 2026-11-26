@@ -1,0 +1,12 @@
+<svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title>apace-logo small</title>
+  <desc id="description">Simplified Signal Ledger logo for the 16 pixel export.</desc>
+  <g id="tile">
+    <rect width="1024" height="1024" rx="220" fill="#102a32"/>
+  </g>
+  <g id="signal-ledger">
+    <rect x="252" y="336" width="140" height="360" rx="70" fill="#f0f6f3"/>
+    <rect x="442" y="226" width="140" height="560" rx="70" fill="#087f75"/>
+    <rect x="632" y="306" width="140" height="416" rx="70" fill="#f0f6f3"/>
+  </g>
+</svg>

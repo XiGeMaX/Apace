@@ -32,6 +32,7 @@ import {
 } from "../lib/restore-file";
 import { formatFileSize } from "../lib/static-files";
 import {
+  apiBaseURL,
   mcpEndpoint,
   mcpPermissionCopy,
   needsFullPermissionRisk,
@@ -67,7 +68,7 @@ const props = defineProps<{
   token: string;
   mcpToken: string;
   demoMode: boolean;
-  apiBusy: boolean;
+  interfaceBusy: boolean;
   tokenBusy: boolean;
   mcpTokenBusy: boolean;
   mcpBusy: boolean;
@@ -79,7 +80,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  updateApi: [enabled: boolean, listen: string];
+  updateInterface: [listen: string];
   updateMcp: [enabled: boolean, permission: MCPPermission, acknowledgeRisk: boolean];
   updateWebhooks: [settings: WebhookSettings];
   rotate: [];
@@ -93,7 +94,6 @@ const emit = defineEmits<{
   backup: [];
 }>();
 
-const apiEnabled = ref(props.api.enabled);
 const apiListen = ref(props.api.listen);
 const revealed = ref(false);
 const mcpRevealed = ref(false);
@@ -108,7 +108,6 @@ const webhookUserAgent = ref(props.webhooks.userAgent);
 const riskOpen = ref(false);
 const riskChecked = ref(false);
 const riskWaiting = ref(false);
-const pendingEnable = ref<boolean>();
 const riskPanel = ref<HTMLElement>();
 const restoreOpen = ref(false);
 const restoreFile = ref<File>();
@@ -134,7 +133,6 @@ useBodyScrollLock(() => riskOpen.value || restoreOpen.value);
 watch(
   () => props.api,
   (api) => {
-    apiEnabled.value = api.enabled;
     apiListen.value = api.listen;
   },
 );
@@ -215,8 +213,11 @@ onBeforeUnmount(() => {
   if (shell) shell.inert = previousShellInert || restorePreviousShellInert;
 });
 
-const baseURL = computed(() => `http://${apiListen.value}/api/v1`);
+const baseURL = computed(() => apiBaseURL(apiListen.value));
 const mcpURL = computed(() => mcpEndpoint(apiListen.value));
+const openapiURL = computed(() => (baseURL.value ? `${baseURL.value}/openapi.json` : ""));
+const docsURL = computed(() => (baseURL.value ? `${baseURL.value}/docs` : ""));
+const interfaceDirty = computed(() => apiListen.value.trim() !== props.api.listen);
 const apiStateTone = computed(() => {
   if (props.api.state === "RUNNING") return "live";
   if (props.api.state === "ERROR") return "error";
@@ -236,6 +237,20 @@ const permissionItems = (["BASIC", "ADVANCED", "FULL"] as const).map((value) => 
 }));
 const permissionDirty = computed(() => permissionDraft.value !== props.mcp.permission);
 const anyInterfaceEnabled = computed(() => props.api.enabled || props.mcp.enabled);
+const interfaceStateTone = computed(() => {
+  if (props.api.state === "ERROR" || props.mcp.state === "ERROR") return "error";
+  if (!anyInterfaceEnabled.value) return "idle";
+  if (props.api.state === "RUNNING" && props.mcp.state === "RUNNING") return "live";
+  return "warn";
+});
+const interfaceStateLabel = computed(() => {
+  if (!anyInterfaceEnabled.value) return "未监听";
+  if (props.api.state === "ERROR" || props.mcp.state === "ERROR") return "启动失败";
+  if (props.api.state === "RUNNING" && props.mcp.state === "RUNNING") {
+    return "REST 与 MCP 已同步";
+  }
+  return "正在应用";
+});
 const webhookDirty = computed(
   () =>
     webhookEnabled.value !== props.webhooks.enabled ||
@@ -270,23 +285,8 @@ async function showMCPToken() {
   mcpRevealed.value = !mcpRevealed.value;
 }
 
-function setAPIEnabled(value: boolean) {
-  apiEnabled.value = value;
-  emit("updateApi", value, apiListen.value);
-}
-
-function applyAPI() {
-  emit("updateApi", apiEnabled.value, apiListen.value);
-}
-
-function setMCPEnabled(value: boolean) {
-  if (needsFullPermissionRisk(props.mcp.permission, permissionDraft.value)) {
-    pendingEnable.value = value;
-    riskChecked.value = false;
-    riskOpen.value = true;
-    return;
-  }
-  emit("updateMcp", value, permissionDraft.value, false);
+function applyInterface() {
+  emit("updateInterface", apiListen.value.trim());
 }
 
 function choosePermission(value: string) {
@@ -296,7 +296,6 @@ function choosePermission(value: string) {
 function savePermission() {
   if (!permissionDirty.value) return;
   if (needsFullPermissionRisk(props.mcp.permission, permissionDraft.value)) {
-    pendingEnable.value = undefined;
     riskChecked.value = false;
     riskOpen.value = true;
     return;
@@ -307,7 +306,7 @@ function savePermission() {
 function confirmFullPermission() {
   if (!riskChecked.value || props.mcpBusy) return;
   riskWaiting.value = true;
-  emit("updateMcp", pendingEnable.value ?? props.mcp.enabled, "FULL", true);
+  emit("updateMcp", props.mcp.enabled, "FULL", true);
 }
 
 function closeRiskDialog(force = false) {
@@ -315,7 +314,6 @@ function closeRiskDialog(force = false) {
   riskOpen.value = false;
   riskChecked.value = false;
   riskWaiting.value = false;
-  pendingEnable.value = undefined;
 }
 
 function webhookSettings(): WebhookSettings {
@@ -408,8 +406,8 @@ function closeRestoreDialog(force = false) {
         <p>控制本机接口、MCP 权限、数据位置和运行边界。</p>
       </div>
       <StatusMark
-        :label="anyInterfaceEnabled ? '本机接口已配置' : '本机接口已关闭'"
-        :tone="anyInterfaceEnabled ? 'live' : 'idle'"
+        :label="interfaceStateLabel"
+        :tone="interfaceStateTone"
       />
     </header>
 
@@ -436,9 +434,48 @@ function closeRestoreDialog(force = false) {
       <div class="section-heading">
         <div>
           <h2>本机接口</h2>
-          <p>REST 与 MCP 共用回环监听地址，但使用相互独立的 Bearer Token。</p>
+          <p>手动设置一个回环监听地址，REST 与 MCP 会同步更新并使用该地址。</p>
         </div>
-        <span class="section-meta">仅限本机回环访问</span>
+        <span class="section-meta">{{ interfaceDirty ? "地址尚未应用" : "仅限本机回环访问" }}</span>
+      </div>
+
+      <div class="interface-listener">
+        <div class="interface-listener__heading">
+          <div class="interface-protocol__identity">
+            <span class="interface-glyph">
+              <RadioTower :size="19" aria-hidden="true" />
+            </span>
+            <div>
+              <h3>监听地址</h3>
+              <p>保存后立即重启本机接口；留空保存会停止监听并同步关闭 REST 与 MCP。</p>
+            </div>
+          </div>
+          <StatusMark :label="interfaceStateLabel" :tone="interfaceStateTone" compact />
+        </div>
+        <UiField
+          label="主机与端口"
+          hint="支持 localhost、127.0.0.1 或 ::1，例如 127.0.0.1:17890。"
+        >
+          <div class="input-action">
+            <UiInput
+              v-model="apiListen"
+              class="machine-value"
+              placeholder="127.0.0.1:17890"
+              :disabled="interfaceBusy"
+              :spellcheck="false"
+              @keydown.enter.prevent="applyInterface"
+            />
+            <UiButton
+              variant="primary"
+              size="compact"
+              :busy="interfaceBusy"
+              @click="applyInterface"
+            >
+              <RadioTower :size="15" aria-hidden="true" />
+              保存并应用
+            </UiButton>
+          </div>
+        </UiField>
       </div>
 
       <div class="interface-protocol">
@@ -452,34 +489,19 @@ function closeRestoreDialog(force = false) {
           </div>
           <div class="interface-protocol__switch">
             <StatusMark :label="apiStateLabel" :tone="apiStateTone" compact />
-            <UiSwitch
-              :model-value="apiEnabled"
-              label="REST API"
-              :disabled="apiBusy"
-              @update:model-value="setAPIEnabled"
-            />
           </div>
         </div>
 
-        <div class="interface-fields">
-          <UiField label="监听地址">
-            <div class="input-action">
-              <UiInput v-model="apiListen" class="machine-value" :spellcheck="false" />
-              <UiButton
-                variant="secondary"
-                size="compact"
-                :disabled="apiBusy"
-                @click="applyAPI"
-              >
-                应用
-              </UiButton>
-            </div>
-          </UiField>
+        <div class="interface-fields interface-fields--single">
           <div class="field">
             <span>Base URL</span>
             <div class="readonly-value machine-value">
-              <span>{{ baseURL }}</span>
-              <UiIconButton label="复制 Base URL" @click="emit('copy', baseURL)">
+              <span>{{ baseURL || "未监听" }}</span>
+              <UiIconButton
+                label="复制 Base URL"
+                :disabled="!baseURL"
+                @click="emit('copy', baseURL)"
+              >
                 <Copy :size="15" />
               </UiIconButton>
             </div>
@@ -490,12 +512,13 @@ function closeRestoreDialog(force = false) {
           <div class="endpoint-row">
             <div>
               <span class="endpoint-row__label">OpenAPI 契约</span>
-              <code>{{ baseURL }}/openapi.json</code>
+              <code>{{ openapiURL || "保存监听地址后可用" }}</code>
             </div>
             <UiButton
               variant="secondary"
               size="compact"
-              @click="emit('open', `${baseURL}/openapi.json`)"
+              :disabled="!openapiURL"
+              @click="emit('open', openapiURL)"
             >
               <ExternalLink :size="15" aria-hidden="true" />
               打开
@@ -504,12 +527,13 @@ function closeRestoreDialog(force = false) {
           <div class="endpoint-row">
             <div>
               <span class="endpoint-row__label">API 概览</span>
-              <code>{{ baseURL }}/docs</code>
+              <code>{{ docsURL || "保存监听地址后可用" }}</code>
             </div>
             <UiButton
               variant="secondary"
               size="compact"
-              @click="emit('open', `${baseURL}/docs`)"
+              :disabled="!docsURL"
+              @click="emit('open', docsURL)"
             >
               <ExternalLink :size="15" aria-hidden="true" />
               打开
@@ -532,12 +556,6 @@ function closeRestoreDialog(force = false) {
           </div>
           <div class="interface-protocol__switch">
             <StatusMark :label="mcpStateLabel" :tone="mcpStateTone" compact />
-            <UiSwitch
-              :model-value="mcp.enabled"
-              label="MCP"
-              :disabled="mcpBusy"
-              @update:model-value="setMCPEnabled"
-            />
           </div>
         </div>
 
@@ -545,8 +563,12 @@ function closeRestoreDialog(force = false) {
           <div class="field">
             <span>MCP 地址</span>
             <div class="readonly-value machine-value">
-              <span>{{ mcpURL }}</span>
-              <UiIconButton label="复制 MCP 地址" @click="emit('copy', mcpURL)">
+              <span>{{ mcpURL || "未监听" }}</span>
+              <UiIconButton
+                label="复制 MCP 地址"
+                :disabled="!mcpURL"
+                @click="emit('copy', mcpURL)"
+              >
                 <Copy :size="15" />
               </UiIconButton>
             </div>
@@ -924,7 +946,7 @@ function closeRestoreDialog(force = false) {
               <div>
                 <strong>高风险权限</strong>
                 <p>完全权限可读取全部历史数据，并修改或删除隧道、服务商、静态站点、Webhook、投递设置、运行时变量及运行记录。管理操作还可能安装或回滚核心组件。</p>
-                <p>API/MCP 开关、MCP 权限档位及 REST/MCP Token 轮换仍只在桌面设置中操作。</p>
+                <p>监听地址、MCP 权限档位及 REST/MCP Token 轮换仍只能在应用设置中操作。</p>
               </div>
             </div>
 
