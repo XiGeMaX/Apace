@@ -762,7 +762,8 @@ Cloudflare 行额外显示核心来源、哈希和运行中占用状态。
 - Linux 构建环境需要 WebKitGTK 和 GTK 依赖，CI 使用固定发行版镜像。
 - 首版不做 macOS 公证和 Windows 代码签名，发布产物会触发 Gatekeeper 或 SmartScreen 提示；测试和发布说明必须明确这是未签名构建。
 - 不做应用签名不影响 Cloudflare 核心自身的 SHA-256 校验和来源限制。
-- CI 在对应系统原生 runner 上构建，不依赖不可靠的跨系统交叉打包。
+- 桌面产物使用 Wails purego 后端，在固定 Ubuntu 24.04 runner 上交叉构建
+  macOS、Windows 和 Linux 目标；发布前检查归档内二进制的目标架构。
 - 发布目录同时生成 SHA-256 校验文件，便于用户校验下载的未签名应用包。
 
 ## 15. 测试策略

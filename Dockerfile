@@ -2,6 +2,7 @@
 
 ARG NODE_VERSION=24.11.1
 ARG GO_VERSION=1.26.0
+ARG VERSION=0.5.5
 
 FROM node:${NODE_VERSION}-bookworm-slim AS frontend-build
 
@@ -16,7 +17,7 @@ RUN pnpm build
 
 FROM golang:${GO_VERSION}-bookworm AS go-build
 
-ARG VERSION=0.1.0
+ARG VERSION
 ARG COMMIT=unknown
 ARG BUILD_DATE=unknown
 
@@ -36,9 +37,18 @@ RUN CGO_ENABLED=0 go build \
 
 FROM debian:bookworm-slim AS runtime
 
+ARG VERSION
+ARG COMMIT=unknown
+
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates curl tzdata \
     && rm -rf /var/lib/apt/lists/*
+
+LABEL org.opencontainers.image.title="Apace" \
+      org.opencontainers.image.description="Local-first temporary tunnel control plane" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.source="https://github.com/xigemax/apace"
 
 COPY --from=go-build /out/apace-web /usr/local/bin/apace-web
 

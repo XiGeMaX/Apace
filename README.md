@@ -52,7 +52,7 @@ Cloudflare Quick Tunnel is the default and first-priority provider.
 - Native Wails v3 prerequisites for desktop builds:
   - macOS: Xcode Command Line Tools.
   - Windows: WebView2 and the Microsoft C toolchain required by Wails.
-  - Linux: GTK 3, WebKitGTK 4.1, and the distribution build dependencies
+  - Linux: GTK 4, WebKitGTK 6.0, and the distribution build dependencies
     required by Wails.
 
 Install the Wails v3 CLI only if you plan to use its packaging commands:
@@ -346,23 +346,44 @@ backups/       consistent SQLite snapshots created from Settings or MCP
 The desktop app keeps the database, tokens, logs, provider cores, and published
 static sites in this directory.
 
-## Release Checksums
+## Versioning and Releases
 
-Create the artifacts on each target operating system, then generate SHA-256
-checksums before publishing:
+The current application version is `0.5.5`. The root `VERSION` file is the
+release source of truth; the Go defaults, OpenAPI document, frontend package,
+Dockerfile defaults, Compose file, and environment example are checked against
+it by `go test ./internal/version`.
 
-macOS and Linux:
+Build a complete local release set with:
 
 ```bash
-shasum -a 256 bin/apace-desktop > SHA256SUMS
-shasum -a 256 -c SHA256SUMS
+make package-release
 ```
 
-Windows PowerShell:
+This produces macOS `.app` bundles for Intel and Apple Silicon, Windows GUI
+executables for amd64 and arm64, Linux amd64 and arm64 binaries, browser-server
+binaries for the same targets, and `dist/release/SHA256SUMS`.
 
-```powershell
-Get-FileHash .\bin\apace-desktop.exe -Algorithm SHA256
+Pushing a `v*` tag runs `.github/workflows/release.yml` and publishes those
+archives plus checksums to GitHub Releases. The tag must match `VERSION`:
+
+```bash
+git tag v0.5.5
+git push origin v0.5.5
 ```
+
+`.github/workflows/docker.yml` builds multi-architecture images for
+`linux/amd64` and `linux/arm64`. Version tags publish to:
+
+```text
+ghcr.io/xigemax/apace:0.5.5
+xigemax/apace:0.5.5
+```
+
+Configure the repository secrets `DOCKERHUB_USERNAME` and
+`DOCKERHUB_TOKEN` before pushing a release tag. Set the repository variable
+`DOCKERHUB_NAMESPACE` if the Docker Hub account name differs from the default
+`xigemax`. Branch builds publish `main` and commit-SHA tags; pull requests
+build the image without pushing it.
 
 ## Unsigned Builds
 

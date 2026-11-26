@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"sync"
@@ -17,6 +18,10 @@ import (
 )
 
 func main() {
+	if version.Requested(os.Args) {
+		fmt.Println(version.Display("apace-desktop"))
+		return
+	}
 	if err := run(); err != nil {
 		slog.Error("desktop application failed", "error", err)
 		os.Exit(1)

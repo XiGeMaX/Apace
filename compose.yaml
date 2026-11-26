@@ -5,10 +5,10 @@ services:
     build:
       context: .
       args:
-        VERSION: ${APACE_VERSION:-0.1.0}
+        VERSION: ${APACE_VERSION:-0.5.5}
         COMMIT: ${APACE_COMMIT:-local}
         BUILD_DATE: ${APACE_BUILD_DATE:-unknown}
-    image: apace:${APACE_VERSION:-local}
+    image: apace:${APACE_VERSION:-0.5.5}
     init: true
     restart: unless-stopped
     ports:

@@ -292,7 +292,7 @@ func (s *Server) idempotency(next http.Handler) http.Handler {
 
 func (s *Server) handleHealth(writer http.ResponseWriter, _ *http.Request) {
 	s.data(writer, http.StatusOK, map[string]any{
-		"status": "ok", "version": "0.1", "apiVersion": "v1",
+		"status": "ok", "version": s.service.Version(), "apiVersion": "v1",
 	})
 }
 

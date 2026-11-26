@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -20,6 +21,10 @@ import (
 )
 
 func main() {
+	if version.Requested(os.Args) {
+		fmt.Println(version.Display("apace-web"))
+		return
+	}
 	if err := run(); err != nil {
 		slog.Error("web application failed", "error", err)
 		os.Exit(1)
