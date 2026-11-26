@@ -416,7 +416,7 @@ const demoLogs: LogEntry[] = [
 
 export const useAppStore = defineStore("app", () => {
   const activeView = ref<ViewID>("tunnels");
-  const version = ref("0.8.0-dev");
+  const version = ref("0.8.1-dev");
   const providers = ref<Provider[]>([]);
   const tunnels = ref<TunnelProfile[]>([]);
   const api = ref<APISettings>(demoApi);
@@ -488,7 +488,7 @@ export const useAppStore = defineStore("app", () => {
   function useDemoData() {
     demoMode.value = true;
     applySnapshot({
-      version: "0.8.0-demo",
+      version: "0.8.1-demo",
       providers: structuredClone(demoProviders),
       tunnels: structuredClone(demoTunnels),
       api: structuredClone(demoApi),
