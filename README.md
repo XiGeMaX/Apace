@@ -478,7 +478,7 @@ go run ./cmd/apace-web
 
 ## 版本与发布
 
-当前版本：`0.5.5`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
+当前版本：`0.5.9`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
 
 本地生成桌面发布包：
 
@@ -498,17 +498,17 @@ make package-release
 示例：
 
 ```bash
-git tag v0.5.5
-git push origin v0.5.5
+git tag v0.5.9
+git push origin v0.5.9
 ```
 
 镜像地址：
 
 ```text
 ghcr.io/xigemax/apace:latest
-ghcr.io/xigemax/apace:0.5.5
+ghcr.io/xigemax/apace:0.5.9
 xigemax/apace:latest
-xigemax/apace:0.5.5
+xigemax/apace:0.5.9
 ```
 
 桌面发布包不签名，macOS 构建也不经过 notarization。请先核对 `SHA256SUMS`，再按操作系统提示放行；不要通过关闭 Gatekeeper、SmartScreen 或系统完整性保护来规避验证。
