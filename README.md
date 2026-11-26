@@ -424,6 +424,7 @@ docker compose start apace
 - pnpm 11.25+
 - Docker Compose v2，仅容器流程需要
 - Wails v3 原生桌面依赖，仅构建桌面窗口需要
+- Linux 打包额外需要 GTK4、WebKitGTK 6.0、`librsvg2-bin` 和原生架构构建环境
 
 安装前端依赖并运行测试：
 
@@ -468,7 +469,7 @@ go run ./cmd/apace-web
 | `make vet` | 运行 `go vet`。 |
 | `make verify` | 依次运行测试、竞态检测和 vet。 |
 | `make build-desktop` | 生成 `bin/apace-desktop`。 |
-| `make package-release` | 生成桌面发布归档和校验和。 |
+| `make package-release` | 生成各平台原生桌面发布文件与校验和。 |
 | `make openapi` | 使用 Redocly 校验 OpenAPI 契约。 |
 | `make docker-build` | 使用仓库 Compose 构建镜像。 |
 | `make docker-up` | 构建并后台启动。 |
@@ -478,7 +479,7 @@ go run ./cmd/apace-web
 
 ## 版本与发布
 
-当前版本：`0.5.9`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
+当前版本：`0.8.0`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
 
 本地生成桌面发布包：
 
@@ -486,29 +487,48 @@ go run ./cmd/apace-web
 make package-release
 ```
 
-输出位于 `dist/release/`，包含 macOS Intel/Apple Silicon `.app`、Windows amd64/arm64 可执行文件、Linux amd64/arm64 二进制和 `SHA256SUMS`。
+默认生成当前主机平台的发布文件。也可以显式指定可在当前主机构建的目标：
+
+```bash
+TARGETS="windows/386 windows/amd64 windows/arm64" make package-release
+```
+
+输出位于 `dist/release/`，按平台和架构直接生成可运行或可安装格式：
+
+| 平台 | 架构 | Release 格式 |
+| --- | --- | --- |
+| Windows | x86（386）、x64（amd64）、ARM64 | `.exe` |
+| macOS | Intel（amd64）、Apple Silicon（arm64） | `.dmg` |
+| Linux | amd64、ARM64 | 无扩展名的 ELF、`.deb`、`.rpm`、`.AppImage` |
+
+Linux 包安装到 `/usr/bin/apace-desktop`，同时包含桌面入口和图标。DEB/RPM 声明 GTK4 与 WebKitGTK 6.0 运行依赖；AppImage 打包 GTK/WebKit 运行库。Linux 构建使用 cgo，并要求在相同 CPU 架构的原生 Linux 机器或 CI runner 上执行。默认同时生成 `SHA256SUMS`，发布工作流会在合并全部平台后统一生成一次校验和。
+
+Web 运行时只用于 Docker 镜像，不再为 macOS、Windows 或 Linux 生成独立 Web 包。
 
 推送与 `VERSION` 完全一致的 `v*` 标签后，GitHub Actions 会：
 
 1. 校验版本、运行测试和 vet。
-2. 构建桌面发布归档并发布 GitHub Release。
-3. 构建 `linux/amd64`、`linux/arm64` 多架构容器镜像。
-4. 发布到 GHCR 和 Docker Hub，并为正式标签生成 `latest`。
+2. 在 macOS 构建 Intel/Apple Silicon DMG 和 Windows x86/x64/ARM64 EXE。
+3. 在原生 Linux amd64/ARM64 runner 构建 ELF、DEB、RPM 和 AppImage。
+4. 合并全部平台文件，生成统一的 `SHA256SUMS` 并发布 GitHub Release。
+5. 单独构建 `linux/amd64`、`linux/arm64` 多架构 Docker 镜像，发布到 GHCR 和 Docker Hub，并为正式标签生成 `latest`。
+
+GHCR 使用工作流自带的 `GITHUB_TOKEN`。Docker Hub 发布前需要在仓库 Secrets 中配置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`；镜像命名空间默认使用 `xigemax`，可通过仓库变量 `DOCKERHUB_NAMESPACE` 覆盖。
 
 示例：
 
 ```bash
-git tag v0.5.9
-git push origin v0.5.9
+git tag v0.8.0
+git push origin v0.8.0
 ```
 
 镜像地址：
 
 ```text
 ghcr.io/xigemax/apace:latest
-ghcr.io/xigemax/apace:0.5.9
+ghcr.io/xigemax/apace:0.8.0
 xigemax/apace:latest
-xigemax/apace:0.5.9
+xigemax/apace:0.8.0
 ```
 
 桌面发布包不签名，macOS 构建也不经过 notarization。请先核对 `SHA256SUMS`，再按操作系统提示放行；不要通过关闭 Gatekeeper、SmartScreen 或系统完整性保护来规避验证。

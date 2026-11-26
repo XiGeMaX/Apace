@@ -62,10 +62,10 @@ jobs:
       - name: Run Go vet
         run: go vet -tags purego ./...
 
-  package:
-    name: Package all platforms
+  package-native:
+    name: Package macOS and Windows
     needs: validate
-    runs-on: ubuntu-24.04
+    runs-on: macos-14
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -94,25 +94,142 @@ jobs:
       - name: Build frontend
         run: pnpm --dir frontend build
 
-      - name: Build desktop release archives
+      - name: Build macOS and Windows release files
         shell: bash
+        env:
+          TARGETS: darwin/amd64 darwin/arm64 windows/386 windows/amd64 windows/arm64
+          CREATE_CHECKSUMS: "0"
         run: |
           VERSION="$(tr -d '[:space:]' < VERSION)" \
           COMMIT="${GITHUB_SHA}" \
           BUILD_DATE="$(git log -1 --format=%cI)" \
             bash scripts/package-release.sh
 
-      - name: Upload release artifacts
+      - name: Upload macOS and Windows artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: release-artifacts
-          path: dist/release
+          name: release-macos-windows
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  package-linux:
+    name: Package Linux (${{ matrix.arch }})
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.25.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.11.1
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install Linux desktop and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential \
+            ca-certificates \
+            curl \
+            desktop-file-utils \
+            file \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev \
+            librsvg2-bin \
+            patchelf \
+            rpm
+
+      - name: Install pinned release tools
+        shell: bash
+        run: |
+          wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${wails_version}"
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.46.3
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install frontend dependencies
+        run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm --dir frontend build
+
+      - name: Build Linux release files
+        shell: bash
+        env:
+          TARGETS: linux/${{ matrix.arch }}
+          CREATE_CHECKSUMS: "0"
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)" \
+          COMMIT="${GITHUB_SHA}" \
+          BUILD_DATE="$(git log -1 --format=%cI)" \
+            bash scripts/package-release.sh
+
+      - name: Validate Linux packages
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          deb="dist/release/apace_${version}_linux_${ARCH}.deb"
+          rpm="dist/release/apace_${version}_linux_${ARCH}.rpm"
+          appimage="dist/release/apace_${version}_linux_${ARCH}.AppImage"
+
+          test -x "dist/release/apace_${version}_linux_${ARCH}"
+          test -s "$deb"
+          test -s "$rpm"
+          test -x "$appimage"
+          dpkg-deb --info "$deb" >/dev/null
+          rpm -qip "$rpm" >/dev/null
+          file "$appimage" | grep -q 'ELF'
+
+          extract_dir="$(mktemp -d)"
+          appimage_path="$(realpath "$appimage")"
+          (
+            cd "$extract_dir"
+            "$appimage_path" --appimage-extract >/dev/null
+            test -x squashfs-root/AppRun
+            test -x squashfs-root/usr/bin/apace-desktop
+            test -f squashfs-root/apace.desktop
+            desktop-file-validate squashfs-root/apace.desktop
+          )
+          rm -rf "$extract_dir"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist/release/*
           if-no-files-found: error
           retention-days: 7
 
   publish:
     name: Publish GitHub release
-    needs: package
+    needs:
+      - package-native
+      - package-linux
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -120,12 +237,16 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@v8
         with:
-          name: release-artifacts
+          pattern: release-*
+          merge-multiple: true
           path: release-artifacts
 
-      - name: Verify checksums
+      - name: Generate and verify checksums
         working-directory: release-artifacts
-        run: sha256sum --check SHA256SUMS
+        run: |
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -exec basename {} \; |
+            sort | xargs sha256sum >SHA256SUMS
+          sha256sum --check SHA256SUMS
 
       - name: Publish release
         uses: softprops/action-gh-release@v3
