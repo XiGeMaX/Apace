@@ -46,11 +46,11 @@ const emit = defineEmits<{
   create: [];
   edit: [tunnel: TunnelProfile];
   qr: [tunnel: TunnelProfile, run: TunnelRun];
-  logs: [tunnel: TunnelProfile];
   copy: [url: string];
   open: [url: string];
   toggleEnabled: [id: string, enabled: boolean];
   refresh: [id: string];
+  refreshProvider: [id: string, providerId: TunnelProfile["providerId"]];
   health: [id: string, runId?: string];
   remove: [id: string];
   removeProvider: [id: string, providerId: TunnelProfile["providerId"]];
@@ -555,16 +555,17 @@ async function addHostPorts(group: HostGroup) {
                     v-for="tunnel in group.tunnels"
                     :key="tunnel.id"
                     :tunnel="tunnel"
+                    :providers="providers"
                     :busy="busy"
                     nested
                     removable
                     @edit="(item) => emit('edit', item)"
                     @qr="(item, run) => emit('qr', item, run)"
-                    @logs="(item) => emit('logs', item)"
                     @copy="(url) => emit('copy', url)"
                     @open="(url) => emit('open', url)"
                     @toggle-enabled="(id, enabled) => emit('toggleEnabled', id, enabled)"
                     @refresh="(id) => emit('refresh', id)"
+                    @refresh-provider="(id, providerId) => emit('refreshProvider', id, providerId)"
                     @health="(id, runId) => emit('health', id, runId)"
                     @remove="(id) => emit('remove', id)"
                     @remove-provider="(id, providerId) => emit('removeProvider', id, providerId)"
@@ -578,15 +579,16 @@ async function addHostPorts(group: HostGroup) {
         <TunnelEntry
           v-else
           :tunnel="group.tunnel"
+          :providers="providers"
           :busy="busy"
           removable
           @edit="(item) => emit('edit', item)"
           @qr="(item, run) => emit('qr', item, run)"
-          @logs="(item) => emit('logs', item)"
           @copy="(url) => emit('copy', url)"
           @open="(url) => emit('open', url)"
           @toggle-enabled="(id, enabled) => emit('toggleEnabled', id, enabled)"
           @refresh="(id) => emit('refresh', id)"
+          @refresh-provider="(id, providerId) => emit('refreshProvider', id, providerId)"
           @health="(id, runId) => emit('health', id, runId)"
           @remove="(id) => emit('remove', id)"
           @remove-provider="(id, providerId) => emit('removeProvider', id, providerId)"

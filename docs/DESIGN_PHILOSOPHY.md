@@ -1,35 +1,85 @@
-# Signal Ledger
+# 本地中继台
 
-Signal Ledger treats the interface as a calm instrument for reading and
-steering a network. It values legibility over ornament, measured rhythm over
-decorative motion, and surfaces that seem assembled by a patient engineer rather
-than generated from a component catalogue.
+Apace 的设计起点不是“管理软件的仪表盘”，而是一张持续运转的本地中继台。用户把
+本机地址放到这里，选择服务商，得到可分享的公网入口。界面必须让这条路径像线路图
+一样可读，而不是把每个参数塞进互不相干的卡片。
 
-Space is organized like a schematic: a stable navigation rail, a broad working
-plane, and small status signals arranged at the precise points where decisions
-happen. Negative space is not empty; it separates what is observed from what can
-be changed. Dense data is welcome when its alignment makes comparison effortless.
+## 从本地到公网
 
-Color behaves as an instrumentation language. Mineral gray establishes a quiet
-field, ink blue carries structure, and a restrained teal marks live activity.
-Amber and red appear only where attention is genuinely required. Materials form
-a controlled hierarchy: chrome frames the workspace, work surfaces carry dense
-information, and floating layers appear only when a task temporarily rises above
-the ledger. Translucency, blur, bright edges, and restrained shadows communicate
-that hierarchy without decorating the data.
+每条隧道都有清晰方向：左侧是可信的本地起点，中间是负责转发的服务商，右侧是可复制、
+可打开、可验证的公网终点。方向不是装饰性箭头，而是稳定的阅读顺序。用户扫一眼就能
+知道数据从哪里来、经过谁、最后到哪里去。
 
-Typography is practical and exact. The system face carries Chinese and interface
-text with familiar platform behavior, while a compact mono face gives URLs, ports,
-versions, and hashes a stable visual cadence. Headings are compact because the
-product is a repeated-use tool, not a landing page.
+开放端口、健康路径、服务商路由和 Webhook 都附着在这条主线上。需要操作时，动作出现
+在对应的证据旁边；需要比较时，多个服务商沿同一水平或垂直节奏排列。这样增加信息不会
+破坏方向感。
 
-Motion follows physical continuity. Controls answer on press, sheets travel along
-their source path, and status changes settle without celebratory bounce. Every
-transition is interruptible, respects reduced motion, and exists to explain a
-change in state. The final result must feel meticulously crafted, with the
-precision and restraint of an instrument that has been refined through countless
-hours of expert work.
+## 材质是层级
 
-The implementation spec for materials, radii, shared components, and motion lives
-in [UI_SYSTEM.md](UI_SYSTEM.md).
+高级材质来自光线和厚度，而不是越多越好的模糊。顶部工具带像一块薄而坚硬的玻璃，
+始终停在内容之上；工作表面像精密桌面上的覆膜纸，能承载密集信息但不会抢注意力；
+抽屉、弹窗和 Toast 才是真正浮起来的厚材质。
 
+亮色与深色共享这套空间关系。亮色表面像覆膜纸，深色表面像低反射金属；亮度关系改变，
+但工作表面、控件和浮起层的层级不变。
+
+因此，大型工作区使用半透明近白底色、极薄顶光、内嵌边缘和低对比扩散阴影，但不做
+实时背景模糊。模糊被留给数量有限、确实覆盖内容的功能层。这个选择同时服务可读性、
+电池续航和长时间滚动性能。
+
+一个区域只抬升一次。隧道单元可以浮在工作台上，内部路由行不再各自成为小卡片；服务商
+账本可以浮起，内部服务商行只用分隔线和状态底色。材质因此表达结构，而不是制造噪声。
+
+## 颜色是证据
+
+矿物灰是工作场，墨色是结构，蓝色是用户主动行动的路径。青绿色出现时，代表线路确实
+在线或健康；琥珀色出现时，代表仍需检查；红色出现时，代表已经失败或操作不可逆。
+
+这些颜色很少同时大面积出现。它们越克制，状态越可信。界面不用渐变、光晕或装饰性
+高饱和色弥补信息不足；如果某个区域显得空，应优先改善层级、文案和分组，而不是加
+装饰。
+
+深色模式不是把亮色简单反相。工作场转成深石墨，文字、动作和状态分别提高对比；表面
+依靠边界和细微亮度差分层，避免靠强发光制造深度。用户手动选择会保存在本机，首次运行
+则跟随系统。
+
+## 排版是操作界面
+
+系统字体熟悉、跨平台稳定，并天然适配中文。页面标题只比正文明显大一级；服务商名称、
+隧道名称和设置区段靠字重而不是夸张字号建立层级。URL、端口、时间和版本使用等宽字体，
+因为它们是可比较、可复制的机器证据，而不是为了营造技术气氛。
+
+所有文字保持自然字距。紧凑不等于拥挤：标签与控件之间、状态与证据之间、动作与它所
+影响的线路之间，都保留可预测的间距。长 URL 可以缩写显示，但必须能够查看或复制完整
+值。
+
+## 运动是因果关系
+
+按下按钮时，界面在指针按下的瞬间响应。切换视图时，滚动位置保持，内容只做短促的
+透明度与轻微位移变化。抽屉从右侧出现，也从右侧退出；选择面板从触发器方向展开；确认
+层同时压暗并推开背景。用户不需要重新理解空间，就能知道什么动作导致了什么变化。
+
+更复杂的动画不是为了“更顺滑”，而是为了保持连续性和可中断性。凡是可以拖拽或快速
+反向的交互，都必须从当前呈现值继续，而不是先完成旧动画。减少动态模式保留状态变化，
+但去掉令前庭系统不适的位移、缩放和循环运动。
+
+## 清晰高于密度，密度高于空洞
+
+这是重复使用的工具，不是展示页。首屏应该直接进入工作内容，不使用大幅品牌宣言、无关
+插画或占位统计。密集数据是合理的，只要对齐、分组、状态和操作顺序能让比较变得轻松。
+
+空状态也承担工作：说明这里为什么为空、用户可以做什么。错误状态说明发生了什么以及
+下一步是什么。危险操作只在真正不可逆时使用确认，普通状态变化立即反馈，避免用户被
+无意义的对话框训练成机械点击。
+
+## 可访问性是材质的一部分
+
+材质只有在所有人都能读清时才成立。减少透明度时，半透明层变成实色；高对比模式下，
+边界取代阴影；强制颜色模式移除装饰，只保留结构；减少动态模式下，位移变成短淡入。
+键盘焦点始终可见，图标动作始终有名称，状态始终有文字。
+
+最终目标不是让 Apace 看起来像某个流行设计模板，而是让本地中继这件事拥有一套可信、
+安静、精确且可以长期使用的视觉语言。
+
+实现细节见 [UI_SYSTEM.md](UI_SYSTEM.md)，完整视觉令牌见
+[DESIGN.md](../DESIGN.md)。

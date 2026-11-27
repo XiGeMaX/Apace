@@ -96,6 +96,7 @@ type Provider struct {
 	ID            ProviderID  `json:"id"`
 	Name          string      `json:"name"`
 	Description   string      `json:"description"`
+	Enabled       bool        `json:"isEnabled"`
 	CoreMode      CoreMode    `json:"coreMode"`
 	CorePath      string      `json:"corePath"`
 	CoreVersion   string      `json:"coreVersion"`
@@ -539,13 +540,14 @@ type UpdateTunnelInput struct {
 }
 
 type UpdateProviderInput struct {
-	CoreMode *CoreMode `json:"coreMode,omitempty"`
-	CorePath *string   `json:"corePath,omitempty"`
-	Endpoint *string   `json:"endpoint,omitempty"`
-	SSHHost  *string   `json:"sshHost,omitempty"`
-	SSHPort  *int      `json:"sshPort,omitempty"`
-	SSHUser  *string   `json:"sshUser,omitempty"`
-	Priority *int      `json:"priority,omitempty"`
+	IsEnabled *bool     `json:"isEnabled,omitempty"`
+	CoreMode  *CoreMode `json:"coreMode,omitempty"`
+	CorePath  *string   `json:"corePath,omitempty"`
+	Endpoint  *string   `json:"endpoint,omitempty"`
+	SSHHost   *string   `json:"sshHost,omitempty"`
+	SSHPort   *int      `json:"sshPort,omitempty"`
+	SSHUser   *string   `json:"sshUser,omitempty"`
+	Priority  *int      `json:"priority,omitempty"`
 }
 
 type StartTunnelInput struct {

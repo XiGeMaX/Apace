@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "./stores/app";
 import { useBodyScrollLock } from "./lib/scroll-lock";
 import { localizedErrorMessage } from "./lib/errors";
+import { restoreFocus as restoreElementFocus } from "./lib/focus";
 import { providerNames } from "./lib/format";
 import type { PendingStaticFile } from "./lib/static-files";
 import type {
@@ -13,27 +14,54 @@ import type {
   TunnelRun,
   ViewID,
 } from "./types";
-import AppSidebar from "./components/AppSidebar.vue";
-import LogsView from "./components/LogsView.vue";
-import ProvidersView from "./components/ProvidersView.vue";
-import QrDialog from "./components/QrDialog.vue";
-import SettingsView from "./components/SettingsView.vue";
+import AppHeader from "./components/AppHeader.vue";
 import ToastStack from "./components/ToastStack.vue";
-import TunnelDrawer from "./components/TunnelDrawer.vue";
 import TunnelList from "./components/TunnelList.vue";
 import WorkspaceStage from "./components/WorkspaceStage.vue";
 import UiConfirmDialog from "./ui/UiConfirmDialog.vue";
+import UiLoadingView from "./ui/UiLoadingView.vue";
+
+const ProvidersView = defineAsyncComponent({
+  loader: () => import("./components/ProvidersView.vue"),
+  loadingComponent: UiLoadingView,
+  delay: 0,
+});
+const LogsView = defineAsyncComponent({
+  loader: () => import("./components/LogsView.vue"),
+  loadingComponent: UiLoadingView,
+  delay: 0,
+});
+const SettingsView = defineAsyncComponent({
+  loader: () => import("./components/SettingsView.vue"),
+  loadingComponent: UiLoadingView,
+  delay: 0,
+});
+const TunnelDrawer = defineAsyncComponent({
+  loader: () => import("./components/TunnelDrawer.vue"),
+  loadingComponent: UiLoadingView,
+  delay: 0,
+});
+const QrDialog = defineAsyncComponent({
+  loader: () => import("./components/QrDialog.vue"),
+  loadingComponent: UiLoadingView,
+  delay: 0,
+});
 
 const { t } = useI18n();
 const store = useAppStore();
 const drawerOpen = ref(false);
 const editingTunnel = ref<TunnelProfile>();
+const qrMounted = ref(false);
+const qrOpen = ref(false);
 const qrTunnel = ref<TunnelProfile>();
 const qrRun = ref<TunnelRun>();
 const pendingStaticSiteId = ref("");
 const pendingDeleteTunnel = ref<TunnelProfile>();
 const deletingTunnel = ref(false);
+const drawerMounted = ref(false);
 let drawerSession = 0;
+let drawerReturnFocus: HTMLElement | null = null;
+let qrReturnFocus: HTMLElement | null = null;
 
 const drawerSaving = computed(() =>
   editingTunnel.value ? Boolean(store.busy[editingTunnel.value.id]) : Boolean(store.busy.create),
@@ -47,7 +75,7 @@ const qrTitle = computed(() =>
 const overlayOpen = computed(
   () =>
     drawerOpen.value ||
-    Boolean(qrTunnel.value) ||
+    qrOpen.value ||
     Boolean(pendingDeleteTunnel.value),
 );
 useBodyScrollLock(() => overlayOpen.value);
@@ -70,15 +98,19 @@ function navigate(view: ViewID) {
 }
 
 function openCreate() {
+  drawerReturnFocus = currentFocusTarget();
   discardPendingStaticSite();
   drawerSession += 1;
+  drawerMounted.value = true;
   editingTunnel.value = undefined;
   drawerOpen.value = true;
 }
 
 function openEdit(tunnel: TunnelProfile) {
+  drawerReturnFocus = currentFocusTarget();
   discardPendingStaticSite();
   drawerSession += 1;
+  drawerMounted.value = true;
   editingTunnel.value = tunnel;
   drawerOpen.value = true;
 }
@@ -158,6 +190,12 @@ function closeDrawer() {
   editingTunnel.value = undefined;
 }
 
+function restoreDrawerFocus() {
+  const focusTarget = drawerReturnFocus;
+  drawerReturnFocus = null;
+  restoreElementFocus(focusTarget);
+}
+
 function discardPendingStaticSite() {
   const siteID = pendingStaticSiteId.value;
   pendingStaticSiteId.value = "";
@@ -176,13 +214,27 @@ function discardStaticSite(siteID: string) {
 
 function showQR(tunnel: TunnelProfile, run: TunnelRun) {
   if (!run.publicUrl) return;
+  qrReturnFocus = currentFocusTarget();
+  qrMounted.value = true;
+  qrOpen.value = true;
   qrTunnel.value = tunnel;
   qrRun.value = run;
 }
 
-function showLogs(tunnel: TunnelProfile) {
-  void store.loadLogs(tunnel.id);
-  store.activeView = "logs";
+function closeQR() {
+  qrOpen.value = false;
+}
+
+function restoreQrFocus() {
+  const focusTarget = qrReturnFocus;
+  qrReturnFocus = null;
+  restoreElementFocus(focusTarget);
+}
+
+function currentFocusTarget(): HTMLElement | null {
+  return document.activeElement instanceof HTMLElement
+    ? document.activeElement
+    : null;
 }
 
 async function copyAPIToken() {
@@ -215,12 +267,10 @@ async function copyMCPToken() {
 <template>
   <a class="skip-link" href="#main-content">{{ $t("app.skipToContent") }}</a>
   <div class="app-shell" :inert="overlayOpen">
-    <AppSidebar
+    <AppHeader
       :active="store.activeView"
       :version="store.version"
       :demo-mode="store.demoMode"
-      :tunnel-count="store.activeCount"
-      :attention-count="store.attentionCount"
       @navigate="navigate"
     />
 
@@ -252,11 +302,11 @@ async function copyMCPToken() {
           @create="openCreate"
           @edit="openEdit"
           @qr="showQR"
-          @logs="showLogs"
           @copy="(url) => store.copyText(url, $t('toasts.publicLinkCopied'))"
           @open="(url) => store.openExternal(url)"
           @toggle-enabled="(id, enabled) => store.setTunnelEnabled(id, enabled)"
           @refresh="(id) => store.refreshTunnel(id)"
+          @refresh-provider="(id, providerId) => store.refreshTunnelProvider(id, providerId)"
           @health="(id, runId) => store.checkHealth(id, runId)"
           @remove="deleteTunnel"
           @remove-provider="(id, providerId) => store.removeTunnelProvider(id, providerId)"
@@ -270,6 +320,7 @@ async function copyMCPToken() {
           @install="(id) => store.installProviderCore(id)"
           @rollback="(id) => store.rollbackProviderCore(id)"
           @save="(id, input) => store.updateProvider(id, input)"
+          @toggle="(id, enabled) => store.updateProvider(id, { isEnabled: enabled })"
         />
 
         <LogsView
@@ -323,6 +374,7 @@ async function copyMCPToken() {
   </div>
 
   <TunnelDrawer
+    v-if="drawerMounted"
     :open="drawerOpen"
     :tunnel="editingTunnel"
     :providers="store.providers"
@@ -344,16 +396,19 @@ async function copyMCPToken() {
     :replay-webhook-delivery="store.replayWebhookDelivery"
     :preview-variable="store.previewVariable"
     @close="closeDrawer"
+    @closed="restoreDrawerFocus"
     @save="saveTunnel"
     @delete="deleteTunnel"
     @copy="(value, label) => store.copyText(value, label)"
   />
 
   <QrDialog
-    :open="Boolean(qrTunnel)"
+    v-if="qrMounted"
+    :open="qrOpen"
     :title="qrTitle"
     :url="qrURL"
-    @close="qrTunnel = undefined; qrRun = undefined"
+    @close="closeQR"
+    @closed="restoreQrFocus"
     @copy="(url) => store.copyText(url, $t('toasts.publicLinkCopied'))"
   />
 

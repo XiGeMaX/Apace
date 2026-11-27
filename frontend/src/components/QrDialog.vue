@@ -15,19 +15,18 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
+  closed: [];
   copy: [url: string];
 }>();
 const { t } = useI18n();
 
 const image = ref("");
 const panel = ref<HTMLElement>();
-let previousFocus: HTMLElement | null = null;
 
 watch(
   () => [props.open, props.url] as const,
   async ([open, url]) => {
     if (!open) return;
-    previousFocus = document.activeElement as HTMLElement | null;
     image.value = await QRCode.toDataURL(url, {
       width: 460,
       margin: 2,
@@ -42,7 +41,6 @@ watch(
 
 function close() {
   emit("close");
-  window.setTimeout(() => previousFocus?.focus(), 0);
 }
 
 function download() {
@@ -55,7 +53,12 @@ function download() {
 
 <template>
   <Teleport to="body">
-    <Transition :css="false" @enter="enterSurface" @leave="leaveSurface">
+    <Transition
+      :css="false"
+      @enter="enterSurface"
+      @leave="leaveSurface"
+      @after-leave="emit('closed')"
+    >
       <div
         v-if="open"
         class="overlay"

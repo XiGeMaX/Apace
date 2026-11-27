@@ -50,9 +50,15 @@ export function runTone(state?: RunState, enabled = true): "live" | "warn" | "er
   return "idle";
 }
 
-export function providerIDsFromProviders(providers: Provider[]): ProviderId[] {
-  const available = new Set(providers.map((provider) => provider.id));
-  const ordered = [...providers]
+export function providerIDsFromProviders(
+  providers: Provider[],
+  includeDisabled = false,
+): ProviderId[] {
+  const usableProviders = providers.filter(
+    (provider) => includeDisabled || provider.isEnabled !== false,
+  );
+  const available = new Set(usableProviders.map((provider) => provider.id));
+  const ordered = [...usableProviders]
     .sort((left, right) => left.priority - right.priority)
     .map((provider) => provider.id);
   return providerOrder.filter((providerID) => available.has(providerID)).concat(

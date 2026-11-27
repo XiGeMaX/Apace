@@ -8,7 +8,7 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import { trapFocus } from "../lib/focus";
+import { restoreFocus as restoreElementFocus, trapFocus } from "../lib/focus";
 import { enterSurface, leaveSurface } from "../lib/motion";
 import { useBodyScrollLock } from "../lib/scroll-lock";
 import UiButton from "./UiButton.vue";
@@ -62,11 +62,6 @@ watch(
     }
 
     restoreBackground();
-    const focusTarget = previousFocus;
-    previousFocus = null;
-    window.setTimeout(() => {
-      if (focusTarget?.isConnected) focusTarget.focus();
-    }, 0);
   },
   { immediate: true },
 );
@@ -88,6 +83,12 @@ function restoreBackground() {
   inertStates.clear();
 }
 
+function restoreFocus() {
+  const focusTarget = previousFocus;
+  previousFocus = null;
+  restoreElementFocus(focusTarget);
+}
+
 function cancel() {
   if (props.busy) return;
   emit("cancel");
@@ -101,7 +102,12 @@ function confirm() {
 
 <template>
   <Teleport to="body">
-    <Transition :css="false" @enter="enterSurface" @leave="leaveSurface">
+    <Transition
+      :css="false"
+      @enter="enterSurface"
+      @leave="leaveSurface"
+      @after-leave="restoreFocus"
+    >
       <div
         v-if="open"
         ref="overlay"

@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { localizedErrorMessage } from "../lib/errors";
 import {
   ChevronDown,
+  CircleCheck,
   FileText,
   FolderOpen,
   LoaderCircle,
@@ -99,6 +100,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  closed: [];
   save: [inputs: CreateTunnelInput[]];
   delete: [id: string];
   copy: [value: string, label?: string];
@@ -109,6 +111,7 @@ const form = reactive<CreateTunnelInput>(defaultTunnelInput(props.defaultLocalUr
 const advancedOpen = ref(false);
 const pendingProviderId = ref("");
 const panel = ref<HTMLElement>();
+const providerSelection = ref<HTMLFieldSetElement>();
 const fileInput = ref<HTMLInputElement>();
 const folderInput = ref<HTMLInputElement>();
 const stagedFiles = ref<PendingStaticFile[]>([]);
@@ -121,7 +124,6 @@ const hostPorts = ref<number[]>([]);
 const hostPortDraft = ref("");
 const hostError = ref("");
 let dragDepth = 0;
-let previousFocus: HTMLElement | null = null;
 
 const editing = computed(() => Boolean(props.tunnel));
 const title = computed(() =>
@@ -144,6 +146,9 @@ const selectedProviders = computed(() =>
   selectedProviderIDs.value
     .map((providerId) => props.providers.find((provider) => provider.id === providerId))
     .filter((provider): provider is Provider => Boolean(provider)),
+);
+const hasEnabledSelectedProvider = computed(() =>
+  selectedProviders.value.some((provider) => provider.isEnabled !== false),
 );
 const unselectedProviderIDs = computed(() =>
   availableProviderIDs.value.filter((providerId) => !selectedProviderIDs.value.includes(providerId)),
@@ -206,6 +211,7 @@ const canSave = computed(
   () =>
     Boolean(form.name.trim()) &&
     selectedProviderIDs.value.length > 0 &&
+    hasEnabledSelectedProvider.value &&
     sourceReady.value,
 );
 const saveLabel = computed(() => {
@@ -229,7 +235,6 @@ watch(
   () => [props.open, props.tunnel, props.defaultLocalUrl] as const,
   async ([open]) => {
     if (!open) return;
-    previousFocus = document.activeElement as HTMLElement | null;
     stagedFiles.value = [];
     uploadedSite.value = undefined;
     staticError.value = "";
@@ -279,7 +284,6 @@ watch(
 
 function close() {
   emit("close");
-  window.setTimeout(() => previousFocus?.focus(), 0);
 }
 
 function submit() {
@@ -391,6 +395,7 @@ async function stageFiles(files: PendingStaticFile[]) {
   try {
     stagedFiles.value = mergePendingFiles(stagedFiles.value, files);
     staticError.value = "";
+    await uploadStagedFiles(true);
   } catch (error) {
     staticError.value = localizedErrorMessage(error);
   }
@@ -445,7 +450,7 @@ function clearStagedFiles() {
   staticError.value = "";
 }
 
-async function uploadStagedFiles() {
+async function uploadStagedFiles(focusProvider = false) {
   if (!stagedFiles.value.length || props.uploading) return;
   if (!hasHTMLEntry(stagedFiles.value)) {
     staticError.value = t("tunnels.drawer.staticEntryRequired");
@@ -457,6 +462,18 @@ async function uploadStagedFiles() {
     uploadedSite.value = site;
     form.staticSiteId = site.id;
     stagedFiles.value = [];
+    if (focusProvider && sourceMode.value === "STATIC") {
+      await nextTick();
+      providerSelection.value?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+      providerSelection.value
+        ?.querySelector<HTMLButtonElement>(".ui-select__trigger")
+        ?.focus({ preventScroll: true });
+    }
   } catch (error) {
     staticError.value = localizedErrorMessage(error);
   }
@@ -469,7 +486,12 @@ function hasDraggedFiles(event: DragEvent) {
 
 <template>
   <Teleport to="body">
-    <Transition :css="false" @enter="enterSurface" @leave="leaveSurface">
+    <Transition
+      :css="false"
+      @enter="enterSurface"
+      @leave="leaveSurface"
+      @after-leave="emit('closed')"
+    >
       <div
         v-if="open"
         class="overlay overlay--drawer"
@@ -741,6 +763,15 @@ function hasDraggedFiles(event: DragEvent) {
               </div>
 
               <div
+                v-if="uploadedSite && !stagedFiles.length"
+                class="static-upload-ready"
+                role="status"
+              >
+                <CircleCheck :size="16" aria-hidden="true" />
+                <span>{{ $t("tunnels.drawer.uploadedReady") }}</span>
+              </div>
+
+              <div
                 v-if="uploading"
                 class="static-upload-meter"
                 role="progressbar"
@@ -759,6 +790,25 @@ function hasDraggedFiles(event: DragEvent) {
               </div>
 
               <p v-if="staticError" class="static-error" role="alert">{{ staticError }}</p>
+
+              <div v-if="stagedFiles.length" class="static-upload-actions">
+                <span>{{ $t("tunnels.drawer.unpublishedHint") }}</span>
+                <UiButton
+                  variant="secondary"
+                  :disabled="uploading"
+                  @click="uploadStagedFiles()"
+                >
+                  <LoaderCircle v-if="uploading" class="spin" :size="15" aria-hidden="true" />
+                  <Upload v-else :size="15" aria-hidden="true" />
+                  {{
+                    staticError
+                      ? $t("tunnels.drawer.retryUpload")
+                      : activeSite
+                        ? $t("tunnels.drawer.uploadReplacement")
+                        : $t("tunnels.drawer.uploadCreateSite")
+                  }}
+                </UiButton>
+              </div>
 
               <div v-if="visibleFiles.length" class="static-file-ledger">
                 <div class="static-file-ledger__header">
@@ -809,26 +859,9 @@ function hasDraggedFiles(event: DragEvent) {
               <div v-else-if="!activeSite" class="static-source__empty">
                 {{ $t("tunnels.drawer.emptyStatic") }}
               </div>
-
-              <div v-if="stagedFiles.length" class="static-upload-actions">
-                <span>{{ $t("tunnels.drawer.unpublishedHint") }}</span>
-                <UiButton
-                  variant="secondary"
-                  :disabled="uploading"
-                  @click="uploadStagedFiles"
-                >
-                  <LoaderCircle v-if="uploading" class="spin" :size="15" aria-hidden="true" />
-                  <Upload v-else :size="15" aria-hidden="true" />
-                  {{
-                    activeSite
-                      ? $t("tunnels.drawer.uploadReplacement")
-                      : $t("tunnels.drawer.uploadCreateSite")
-                  }}
-                </UiButton>
-              </div>
             </section>
 
-            <fieldset class="provider-selection">
+            <fieldset ref="providerSelection" class="provider-selection">
               <legend>{{ $t("tunnels.drawer.providerRoutes") }}</legend>
               <div class="provider-add-line">
                 <UiSelect
@@ -837,9 +870,11 @@ function hasDraggedFiles(event: DragEvent) {
                   :disabled="!providerOptions.length"
                   :label="$t('tunnels.drawer.chooseProvider')"
                   :placeholder="
-                    providers.length
+                    availableProviderIDs.length
                       ? $t('tunnels.drawer.chooseProvider')
-                      : $t('tunnels.drawer.noProviders')
+                      : providers.length
+                        ? $t('tunnels.drawer.allProvidersDisabled')
+                        : $t('tunnels.drawer.noProviders')
                   "
                 />
                 <UiButton
@@ -857,6 +892,7 @@ function hasDraggedFiles(event: DragEvent) {
                   v-for="provider in selectedProviders"
                   :key="provider.id"
                   class="provider-added-row"
+                  :class="{ 'provider-added-row--disabled': provider.isEnabled === false }"
                 >
                   <span class="provider-added-row__mark" aria-hidden="true">
                     {{ providerMarks[provider.id] }}
@@ -865,9 +901,11 @@ function hasDraggedFiles(event: DragEvent) {
                     <strong>{{ providerNames[provider.id] }}</strong>
                     <small>
                       {{
-                        provider.coreMode === "BUILTIN"
-                          ? $t("providers.builtinCore")
-                          : $t("providers.managedCore")
+                        provider.isEnabled === false
+                          ? $t("tunnels.drawer.providerDisabled")
+                          : provider.coreMode === "BUILTIN"
+                            ? $t("providers.builtinCore")
+                            : $t("providers.managedCore")
                       }}
                     </small>
                   </span>
@@ -881,7 +919,11 @@ function hasDraggedFiles(event: DragEvent) {
                 </div>
               </div>
               <div v-else class="provider-selection__empty">
-                {{ $t("tunnels.drawer.providerEmpty") }}
+                {{
+                  providers.length && !availableProviderIDs.length
+                    ? $t("tunnels.drawer.allProvidersDisabled")
+                    : $t("tunnels.drawer.providerEmpty")
+                }}
               </div>
               <small>
                 {{

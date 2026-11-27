@@ -310,6 +310,84 @@ func TestRemoveTunnelProviderAPI(t *testing.T) {
 	}
 }
 
+func TestProviderEnabledAPIAndProviderRefreshRoute(t *testing.T) {
+	t.Parallel()
+	service, tokenValue := newTestService(t)
+	defer service.Close()
+	server := New(service, "127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	httpServer := httptest.NewServer(server.routes())
+	defer httpServer.Close()
+
+	createBody := []byte(`{
+		"name":"Provider refresh",
+		"localUrl":"http://127.0.0.1:8085",
+		"providerId":"cloudflare",
+		"providerIds":["cloudflare","serveo"]
+	}`)
+	created := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels",
+		tokenValue,
+		"create-provider-refresh",
+		createBody,
+	)
+	if created.StatusCode != http.StatusCreated {
+		t.Fatalf("create status = %d body=%s", created.StatusCode, created.Body)
+	}
+	var createdPayload struct {
+		Data domain.TunnelProfile `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(created.Body), &createdPayload)
+
+	disabled := requestJSON(
+		t,
+		http.MethodPatch,
+		httpServer.URL+"/api/v1/providers/serveo",
+		tokenValue,
+		[]byte(`{"isEnabled":false}`),
+	)
+	if disabled.StatusCode != http.StatusOK {
+		t.Fatalf("disable provider status = %d body=%s", disabled.StatusCode, disabled.Body)
+	}
+	var disabledPayload struct {
+		Data domain.Provider `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(disabled.Body), &disabledPayload)
+	if disabledPayload.Data.Enabled {
+		t.Fatal("provider disable response still reports isEnabled=true")
+	}
+
+	refresh := requestJSON(
+		t,
+		http.MethodPost,
+		httpServer.URL+"/api/v1/tunnels/"+createdPayload.Data.ID+"/providers/serveo/refreshes",
+		tokenValue,
+		nil,
+	)
+	if refresh.StatusCode != http.StatusConflict {
+		t.Fatalf("disabled provider refresh status = %d body=%s, want 409", refresh.StatusCode, refresh.Body)
+	}
+
+	rejectedCreate := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels",
+		tokenValue,
+		"create-disabled-provider",
+		[]byte(`{
+			"name":"Disabled provider",
+			"localUrl":"http://127.0.0.1:8086",
+			"providerId":"serveo"
+		}`),
+	)
+	if rejectedCreate.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf(
+			"disabled provider create status = %d body=%s, want 422",
+			rejectedCreate.StatusCode,
+			rejectedCreate.Body,
+		)
+	}
+}
+
 func TestRunsAndLogsPaginateWithSQLOffset(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

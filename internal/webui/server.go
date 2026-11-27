@@ -409,6 +409,7 @@ var uiMethods = map[string]struct{}{
 	"OpenExternalURL":              {},
 	"PreviewVariable":              {},
 	"RefreshTunnelLink":            {},
+	"RefreshTunnelProviderLink":    {},
 	"RemoveTunnelProvider":         {},
 	"ReplayWebhookDelivery":        {},
 	"ResetHostKey":                 {},

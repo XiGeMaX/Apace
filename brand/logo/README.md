@@ -1,6 +1,6 @@
 # Apace logo
 
-The selected Apace logo is **Signal Ledger / 信号账本**: three compact signal
+The selected Apace logo is **Relay Mark / 中继标记**: three compact signal
 columns preserve continuity with the previous mark, while the taller teal
 center column carries the live route state.
 
@@ -15,7 +15,7 @@ center column carries the live route state.
 
 The export script also writes:
 
-- `frontend/public/apace-logo.svg` for the sidebar lockup.
+- `frontend/public/apace-logo.svg` for the header lockup.
 - `frontend/public/favicon.svg` for the browser tab.
 - `frontend/public/favicon.ico`, 16px/32px PNG favicons, and the Apple touch icon.
 

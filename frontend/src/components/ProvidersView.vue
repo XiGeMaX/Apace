@@ -9,6 +9,7 @@ import UiButton from "../ui/UiButton.vue";
 import UiField from "../ui/UiField.vue";
 import UiInput from "../ui/UiInput.vue";
 import UiSelect from "../ui/UiSelect.vue";
+import UiSwitch from "../ui/UiSwitch.vue";
 
 const props = defineProps<{
   providers: Provider[];
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   install: [id: string];
   rollback: [id: string];
   save: [id: string, input: Record<string, unknown>];
+  toggle: [id: string, enabled: boolean];
 }>();
 const { t } = useI18n();
 
@@ -90,13 +92,23 @@ function providerDescription(provider: Provider) {
     </header>
 
     <div class="provider-ledger">
-      <article v-for="(provider, index) in providers" :key="provider.id" class="provider-row">
+      <article
+        v-for="(provider, index) in providers"
+        :key="provider.id"
+        class="provider-row"
+        :class="{ 'provider-row--disabled': !provider.isEnabled }"
+      >
         <div class="provider-priority machine-value">{{ String(index + 1).padStart(2, "0") }}</div>
         <div class="provider-monogram" aria-hidden="true">{{ providerMarks[provider.id] }}</div>
         <div class="provider-summary">
           <div class="provider-summary__title">
             <h2>{{ provider.name }}</h2>
-            <StatusMark :label="healthLabel(provider.status)" :tone="tone(provider)" compact />
+            <StatusMark
+              v-if="provider.isEnabled"
+              :label="healthLabel(provider.status)"
+              :tone="tone(provider)"
+              compact
+            />
           </div>
           <p>{{ providerDescription(provider) }}</p>
           <div class="provider-facts">
@@ -108,10 +120,21 @@ function providerDescription(provider: Provider) {
           </div>
         </div>
         <div class="provider-actions button-group">
+          <UiSwitch
+            class="provider-toggle"
+            :model-value="provider.isEnabled"
+            :label="
+              provider.isEnabled
+                ? $t('providers.disableProvider', { provider: provider.name })
+                : $t('providers.enableProvider', { provider: provider.name })
+            "
+            :disabled="busy[`provider:${provider.id}`]"
+            @update:model-value="(enabled) => emit('toggle', provider.id, enabled)"
+          />
           <UiButton
             variant="secondary"
             size="compact"
-            :disabled="busy[`provider:${provider.id}`]"
+            :disabled="!provider.isEnabled || busy[`provider:${provider.id}`]"
             @click="emit('check', provider.id)"
           >
             <Check :size="15" aria-hidden="true" />
@@ -130,7 +153,7 @@ function providerDescription(provider: Provider) {
             v-if="provider.id === 'cloudflare'"
             variant="primary"
             size="compact"
-            :disabled="busy[`provider:${provider.id}`]"
+            :disabled="!provider.isEnabled || busy[`provider:${provider.id}`]"
             @click="emit('install', provider.id)"
           >
             <UploadCloud :size="15" aria-hidden="true" />

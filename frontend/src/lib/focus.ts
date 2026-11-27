@@ -29,3 +29,10 @@ export function trapFocus(event: KeyboardEvent, root?: HTMLElement) {
     first.focus();
   }
 }
+
+export function restoreFocus(target: HTMLElement | null) {
+  if (!target) return;
+  window.requestAnimationFrame(() => {
+    if (target.isConnected) target.focus({ preventScroll: true });
+  });
+}

@@ -5,8 +5,9 @@ export function defaultTunnelInput(
   defaultLocalUrl: string,
   providers: Provider[],
 ): CreateTunnelInput {
-  const cloudflare = providers.find((provider) => provider.id === "cloudflare");
-  const providerId = cloudflare?.id ?? providers[0]?.id ?? "cloudflare";
+  const usableProviders = providers.filter((provider) => provider.isEnabled !== false);
+  const cloudflare = usableProviders.find((provider) => provider.id === "cloudflare");
+  const providerId = cloudflare?.id ?? usableProviders[0]?.id ?? "cloudflare";
   return {
     name: "",
     sourceType: "LOCAL",

@@ -111,38 +111,39 @@ func (s *Store) seed(ctx context.Context) error {
 			ID: domain.ProviderCloudflare, Name: "Cloudflare Quick Tunnel",
 			Description: "Official temporary tunnel using the managed cloudflared core.",
 			CoreMode:    domain.CoreModeManaged, Endpoint: "https://api.github.com/repos/cloudflare/cloudflared/releases/latest",
-			Priority: 0, Status: domain.HealthUnknown,
+			Enabled: true, Priority: 0, Status: domain.HealthUnknown,
 		},
 		{
 			ID: domain.ProviderLocaltunnel, Name: "localtunnel",
 			Description: "Built-in Go client that creates a temporary link through the localtunnel public proxy.",
 			CoreMode:    domain.CoreModeBuiltin, Endpoint: "https://localtunnel.me",
-			Priority: 1, Status: domain.HealthUnknown,
+			Enabled: true, Priority: 1, Status: domain.HealthUnknown,
 		},
 		{
 			ID: domain.ProviderServeo, Name: "Serveo",
 			Description: "Built-in SSH client that creates a temporary link through serveo.net.",
 			CoreMode:    domain.CoreModeBuiltin, Endpoint: "https://serveo.net",
 			SSHHost: "serveo.net", SSHPort: 22, SSHUser: currentUser(),
-			Priority: 2, Status: domain.HealthUnknown,
+			Enabled: true, Priority: 2, Status: domain.HealthUnknown,
 		},
 		{
 			ID: domain.ProviderLocalhostRun, Name: "localhost.run",
 			Description: "Built-in SSH client that creates a temporary link through localhost.run.",
 			CoreMode:    domain.CoreModeBuiltin, Endpoint: "https://localhost.run",
-			SSHHost: "localhost.run", SSHPort: 22, SSHUser: currentUser(),
-			Priority: 3, Status: domain.HealthUnknown,
+			SSHHost: "localhost.run", SSHPort: 22, SSHUser: "nokey",
+			Enabled: true, Priority: 3, Status: domain.HealthUnknown,
 		},
 	}
 	for _, p := range providers {
 		_, err := s.db.ExecContext(ctx, `
 INSERT INTO providers (
     id, name, description, core_mode, core_path, core_version, core_sha256,
-    endpoint, ssh_host, ssh_port, ssh_user, priority, status, last_error, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    endpoint, ssh_host, ssh_port, ssh_user, priority, status, last_error, updated_at,
+    is_enabled
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO NOTHING`,
 			p.ID, p.Name, p.Description, p.CoreMode, p.CorePath, p.CoreVersion, p.CoreSHA256,
-			p.Endpoint, p.SSHHost, p.SSHPort, p.SSHUser, p.Priority, p.Status, "", now,
+			p.Endpoint, p.SSHHost, p.SSHPort, p.SSHUser, p.Priority, p.Status, "", now, p.Enabled,
 		)
 		if err != nil {
 			return fmt.Errorf("seeding provider %s: %w", p.ID, err)
@@ -189,7 +190,7 @@ WHERE state IN ('STARTING', 'ONLINE', 'DEGRADED', 'STOPPING')`,
 func (s *Store) Providers(ctx context.Context) ([]domain.Provider, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, name, description, core_mode, core_path, core_version, core_sha256,
-       endpoint, ssh_host, ssh_port, ssh_user, priority, status, last_checked_at,
+       endpoint, ssh_host, ssh_port, ssh_user, is_enabled, priority, status, last_checked_at,
        last_error, updated_at
 FROM providers
 ORDER BY priority, name`)
@@ -215,7 +216,7 @@ ORDER BY priority, name`)
 func (s *Store) Provider(ctx context.Context, id domain.ProviderID) (domain.Provider, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, name, description, core_mode, core_path, core_version, core_sha256,
-       endpoint, ssh_host, ssh_port, ssh_user, priority, status, last_checked_at,
+       endpoint, ssh_host, ssh_port, ssh_user, is_enabled, priority, status, last_checked_at,
        last_error, updated_at
 FROM providers WHERE id = ?`, id)
 	provider, err := scanProvider(row)
@@ -229,11 +230,11 @@ func (s *Store) UpdateProvider(ctx context.Context, provider domain.Provider) er
 	_, err := s.db.ExecContext(ctx, `
 UPDATE providers
 SET core_mode = ?, core_path = ?, core_version = ?, core_sha256 = ?, endpoint = ?,
-    ssh_host = ?, ssh_port = ?, ssh_user = ?, priority = ?, status = ?,
+    ssh_host = ?, ssh_port = ?, ssh_user = ?, is_enabled = ?, priority = ?, status = ?,
     last_checked_at = ?, last_error = ?, updated_at = ?
 WHERE id = ?`,
 		provider.CoreMode, provider.CorePath, provider.CoreVersion, provider.CoreSHA256, provider.Endpoint,
-		provider.SSHHost, provider.SSHPort, provider.SSHUser, provider.Priority, provider.Status,
+		provider.SSHHost, provider.SSHPort, provider.SSHUser, provider.Enabled, provider.Priority, provider.Status,
 		timePtrText(provider.LastCheckedAt), provider.LastError, timeText(provider.UpdatedAt), provider.ID,
 	)
 	if err != nil {
@@ -1421,7 +1422,7 @@ func scanProvider(row scanner) (domain.Provider, error) {
 	err := row.Scan(
 		&provider.ID, &provider.Name, &provider.Description, &provider.CoreMode,
 		&provider.CorePath, &provider.CoreVersion, &provider.CoreSHA256, &provider.Endpoint,
-		&provider.SSHHost, &provider.SSHPort, &provider.SSHUser, &provider.Priority,
+		&provider.SSHHost, &provider.SSHPort, &provider.SSHUser, &provider.Enabled, &provider.Priority,
 		&provider.Status, &lastChecked, &provider.LastError, &updated,
 	)
 	if err != nil {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   Braces,
+  ChevronRight,
   Copy,
   Database,
   ExternalLink,
@@ -21,13 +22,13 @@ import {
   Webhook,
   X,
 } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { setLocale, type SupportedLocale } from "../i18n";
 import { localizedErrorMessage } from "../lib/errors";
 import { useBodyScrollLock } from "../lib/scroll-lock";
 import { relativeTime } from "../lib/format";
-import { trapFocus } from "../lib/focus";
+import { restoreFocus as restoreElementFocus, trapFocus } from "../lib/focus";
 import { enterSurface, leaveSurface } from "../lib/motion";
 import {
   RESTORE_ACCEPT,
@@ -124,16 +125,6 @@ let previousFocus: HTMLElement | null = null;
 let previousShellInert = false;
 let restorePreviousFocus: HTMLElement | null = null;
 let restorePreviousShellInert = false;
-const settingsSections = computed(() => [
-  { id: "settings-interface", label: t("settings.interface"), icon: Braces },
-  { id: "settings-webhooks", label: t("settings.webhooks"), icon: Webhook },
-  { id: "settings-storage", label: t("settings.storage"), icon: HardDrive },
-  { id: "settings-language", label: t("settings.language"), icon: Languages },
-  { id: "settings-application", label: t("settings.application"), icon: Info },
-]);
-const activeSettingsSection = ref(settingsSections.value[0]!.id);
-let sectionObserver: IntersectionObserver | undefined;
-
 useBodyScrollLock(() => riskOpen.value || restoreOpen.value);
 
 watch(
@@ -178,7 +169,6 @@ watch(riskOpen, async (open) => {
     return;
   }
   if (shell) shell.inert = previousShellInert;
-  window.setTimeout(() => previousFocus?.focus(), 0);
 });
 
 watch(restoreOpen, async (open) => {
@@ -192,29 +182,21 @@ watch(restoreOpen, async (open) => {
     return;
   }
   if (shell) shell.inert = restorePreviousShellInert;
-  window.setTimeout(() => restorePreviousFocus?.focus(), 0);
 });
 
-onMounted(() => {
-  const root = document.querySelector<HTMLElement>(".app-main");
-  if (!root || !("IntersectionObserver" in window)) return;
-  sectionObserver = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter((entry) => entry.isIntersecting)
-        .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
-      if (visible?.target.id) activeSettingsSection.value = visible.target.id;
-    },
-    { root, rootMargin: "-12% 0px -68% 0px", threshold: [0.05, 0.25, 0.5] },
-  );
-  for (const section of settingsSections.value) {
-    const element = document.getElementById(section.id);
-    if (element) sectionObserver.observe(element);
-  }
-});
+function restoreRiskFocus() {
+  const focusTarget = previousFocus;
+  previousFocus = null;
+  restoreElementFocus(focusTarget);
+}
+
+function restoreRestoreFocus() {
+  const focusTarget = restorePreviousFocus;
+  restorePreviousFocus = null;
+  restoreElementFocus(focusTarget);
+}
 
 onBeforeUnmount(() => {
-  sectionObserver?.disconnect();
   const shell = document.querySelector<HTMLElement>(".app-shell");
   if (shell) shell.inert = previousShellInert || restorePreviousShellInert;
 });
@@ -357,16 +339,6 @@ function saveWebhookSettings() {
   emit("updateWebhooks", webhookSettings());
 }
 
-function scrollToSettingsSection(id: string) {
-  activeSettingsSection.value = id;
-  document.getElementById(id)?.scrollIntoView({
-    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? "auto"
-      : "smooth",
-    block: "start",
-  });
-}
-
 function openRestorePicker() {
   restoreError.value = "";
   restoreInput.value?.click();
@@ -432,39 +404,26 @@ function closeRestoreDialog(force = false) {
       />
     </header>
 
-    <div class="settings-layout">
-      <nav class="settings-index" :aria-label="$t('settings.sectionsLabel')">
-        <span class="settings-index__label">{{ $t("settings.sectionsLabel") }}</span>
-        <UiButton
-          v-for="section in settingsSections"
-          :key="section.id"
-          variant="text"
-          class="settings-index__item"
-          :title="section.label"
-          :class="{ 'settings-index__item--active': activeSettingsSection === section.id }"
-          :aria-current="activeSettingsSection === section.id ? 'location' : undefined"
-          @click="scrollToSettingsSection(section.id)"
-        >
-          <component :is="section.icon" :size="15" aria-hidden="true" />
-          <span class="settings-index__item-label">{{ section.label }}</span>
-        </UiButton>
-      </nav>
-
-      <div class="settings-content">
-    <div id="settings-interface" class="settings-section settings-section--interface">
-      <div class="section-heading">
-        <div>
-          <h2>{{ $t("settings.localInterface") }}</h2>
-          <p>{{ $t("settings.localInterfaceBody") }}</p>
-        </div>
-        <span class="section-meta">
-          {{
-            interfaceDirty
-              ? $t("settings.addressUnapplied")
-              : $t("settings.loopbackOnly")
-          }}
+    <div
+      class="settings-accordion"
+      role="group"
+      :aria-label="$t('settings.sectionsLabel')"
+    >
+    <details id="settings-interface" class="settings-section settings-section--interface">
+      <summary class="settings-section__summary">
+        <span class="settings-section__glyph">
+          <Braces :size="18" aria-hidden="true" />
         </span>
-      </div>
+        <span class="settings-section__copy">
+          <strong>{{ $t("settings.interface") }}</strong>
+          <span>{{ $t("settings.localInterfaceBody") }}</span>
+        </span>
+        <span class="settings-section__end">
+          <StatusMark :label="interfaceStateLabel" :tone="interfaceStateTone" compact />
+          <ChevronRight class="settings-section__chevron" :size="17" aria-hidden="true" />
+        </span>
+      </summary>
+      <div class="settings-section__body">
 
       <div class="interface-listener">
         <div class="interface-listener__heading">
@@ -477,7 +436,12 @@ function closeRestoreDialog(force = false) {
               <p>{{ $t("settings.listenBody") }}</p>
             </div>
           </div>
-          <StatusMark :label="interfaceStateLabel" :tone="interfaceStateTone" compact />
+          <div class="interface-status-cluster">
+            <span v-if="interfaceDirty" class="section-meta">
+              {{ $t("settings.addressUnapplied") }}
+            </span>
+            <StatusMark :label="interfaceStateLabel" :tone="interfaceStateTone" compact />
+          </div>
         </div>
         <UiField
           :label="$t('settings.hostAndPort')"
@@ -729,34 +693,34 @@ function closeRestoreDialog(force = false) {
           <span>{{ $t("settings.securityBody") }}</span>
         </div>
       </div>
-    </div>
+      </div>
+    </details>
 
-    <div id="settings-webhooks" class="settings-section settings-section--webhooks">
-      <div class="section-heading">
-        <div>
-          <h2>{{ $t("settings.webhookTitle") }}</h2>
-          <p>{{ $t("settings.webhookBody") }}</p>
-        </div>
-        <div class="webhook-settings-state">
+    <details id="settings-webhooks" class="settings-section settings-section--webhooks">
+      <summary class="settings-section__summary">
+        <span class="settings-section__glyph settings-section__glyph--webhook">
+          <Webhook :size="18" aria-hidden="true" />
+        </span>
+        <span class="settings-section__copy">
+          <strong>{{ $t("settings.webhooks") }}</strong>
+          <span>{{ $t("settings.webhookBody") }}</span>
+        </span>
+        <span class="settings-section__end">
           <StatusMark
             :label="
-              webhooks.enabled
+              webhookEnabled
                 ? $t('settings.deliveryEnabled')
                 : $t('settings.deliveryDisabled')
             "
-            :tone="webhooks.enabled ? 'live' : 'idle'"
+            :tone="webhookEnabled ? 'live' : 'idle'"
             compact
           />
-          <UiSwitch
-            :model-value="webhookEnabled"
-            :label="$t('settings.webhookDelivery')"
-            :disabled="webhookBusy"
-            @update:model-value="setWebhookEnabled"
-          />
-        </div>
-      </div>
-
+          <ChevronRight class="settings-section__chevron" :size="17" aria-hidden="true" />
+        </span>
+      </summary>
+      <div class="settings-section__body">
       <div class="webhook-settings">
+        <div class="webhook-settings__heading">
         <div class="webhook-settings__identity">
           <span class="interface-glyph interface-glyph--webhook">
             <Webhook :size="18" aria-hidden="true" />
@@ -765,6 +729,13 @@ function closeRestoreDialog(force = false) {
             <h3>{{ $t("settings.deliveryPolicy") }}</h3>
             <p>{{ $t("settings.deliveryPolicyBody") }}</p>
           </div>
+        </div>
+        <UiSwitch
+          :model-value="webhookEnabled"
+          :label="$t('settings.webhookDelivery')"
+          :disabled="webhookBusy"
+          @update:model-value="setWebhookEnabled"
+        />
         </div>
 
         <div class="field-grid webhook-settings__fields">
@@ -862,15 +833,25 @@ function closeRestoreDialog(force = false) {
           @copy="(value, label) => emit('copy', value, label)"
         />
       </div>
-    </div>
+      </div>
+    </details>
 
-    <div id="settings-storage" class="settings-section">
-      <div class="section-heading">
-        <div>
-          <h2>{{ $t("settings.localData") }}</h2>
-          <p>{{ $t("settings.localDataBody") }}</p>
-        </div>
-        <div class="section-heading__actions button-group">
+    <details id="settings-storage" class="settings-section">
+      <summary class="settings-section__summary">
+        <span class="settings-section__glyph">
+          <HardDrive :size="18" aria-hidden="true" />
+        </span>
+        <span class="settings-section__copy">
+          <strong>{{ $t("settings.storage") }}</strong>
+          <span>{{ $t("settings.localDataBody") }}</span>
+        </span>
+        <span class="settings-section__end">
+          <span class="settings-section__tag">{{ $t("settings.consistentSnapshot") }}</span>
+          <ChevronRight class="settings-section__chevron" :size="17" aria-hidden="true" />
+        </span>
+      </summary>
+      <div class="settings-section__body">
+        <div class="settings-section__tools button-group">
           <UiButton
             variant="secondary"
             size="compact"
@@ -892,7 +873,6 @@ function closeRestoreDialog(force = false) {
             {{ restoreBusy ? $t("settings.restoring") : $t("settings.restore") }}
           </UiButton>
         </div>
-      </div>
       <p
         v-if="restoreError && !restoreOpen"
         class="field-error section-action-error"
@@ -924,15 +904,30 @@ function closeRestoreDialog(force = false) {
         </div>
         <span class="setting-value">{{ $t("settings.loopback") }}</span>
       </div>
-    </div>
-
-    <div id="settings-language" class="settings-section">
-      <div class="section-heading">
-        <div>
-          <h2>{{ $t("settings.languageTitle") }}</h2>
-          <p>{{ $t("settings.languageBody") }}</p>
-        </div>
       </div>
+    </details>
+
+    <details id="settings-language" class="settings-section">
+      <summary class="settings-section__summary">
+        <span class="settings-section__glyph">
+          <Languages :size="18" aria-hidden="true" />
+        </span>
+        <span class="settings-section__copy">
+          <strong>{{ $t("settings.language") }}</strong>
+          <span>{{ $t("settings.languageBody") }}</span>
+        </span>
+        <span class="settings-section__end">
+          <span class="settings-section__tag">
+            {{
+              activeLocale === "zh-CN"
+                ? $t("settings.languageChinese")
+                : $t("settings.languageEnglish")
+            }}
+          </span>
+          <ChevronRight class="settings-section__chevron" :size="17" aria-hidden="true" />
+        </span>
+      </summary>
+      <div class="settings-section__body">
       <div class="setting-row language-setting">
         <div class="setting-row__icon"><Languages :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
@@ -947,20 +942,28 @@ function closeRestoreDialog(force = false) {
           @update:model-value="chooseLocale"
         />
       </div>
-    </div>
-
-    <div id="settings-application" class="settings-section">
-      <div class="section-heading">
-        <div>
-          <h2>{{ $t("settings.appTitle") }}</h2>
-          <p>{{ $t("settings.appBody") }}</p>
-        </div>
-        <StatusMark
-          :label="demoMode ? $t('app.demoData') : $t('app.localRuntime')"
-          :tone="demoMode ? 'warn' : 'live'"
-          compact
-        />
       </div>
+    </details>
+
+    <details id="settings-application" class="settings-section">
+      <summary class="settings-section__summary">
+        <span class="settings-section__glyph">
+          <Info :size="18" aria-hidden="true" />
+        </span>
+        <span class="settings-section__copy">
+          <strong>{{ $t("settings.application") }}</strong>
+          <span>{{ $t("settings.appBody") }}</span>
+        </span>
+        <span class="settings-section__end">
+          <StatusMark
+            :label="demoMode ? $t('app.demoData') : $t('app.localRuntime')"
+            :tone="demoMode ? 'warn' : 'live'"
+            compact
+          />
+          <ChevronRight class="settings-section__chevron" :size="17" aria-hidden="true" />
+        </span>
+      </summary>
+      <div class="settings-section__body">
       <div class="setting-row">
         <div class="setting-row__icon"><MonitorSmartphone :size="18" aria-hidden="true" /></div>
         <div class="setting-row__copy">
@@ -969,21 +972,18 @@ function closeRestoreDialog(force = false) {
         </div>
         <span class="setting-value machine-value">v{{ version }}</span>
       </div>
-    </div>
-
-    <div class="release-note">
-      <div class="release-note__icon"><Info :size="20" aria-hidden="true" /></div>
-      <div>
-        <h3>{{ $t("settings.unsignedTitle") }}</h3>
-        <p>{{ $t("settings.unsignedBody") }}</p>
       </div>
-    </div>
-      </div>
+    </details>
     </div>
   </section>
 
   <Teleport to="body">
-    <Transition :css="false" @enter="enterSurface" @leave="leaveSurface">
+    <Transition
+      :css="false"
+      @enter="enterSurface"
+      @leave="leaveSurface"
+      @after-leave="restoreRiskFocus"
+    >
       <div
         v-if="riskOpen"
         class="overlay"
@@ -1070,7 +1070,12 @@ function closeRestoreDialog(force = false) {
       </div>
     </Transition>
 
-    <Transition :css="false" @enter="enterSurface" @leave="leaveSurface">
+    <Transition
+      :css="false"
+      @enter="enterSurface"
+      @leave="leaveSurface"
+      @after-leave="restoreRestoreFocus"
+    >
       <div
         v-if="restoreOpen"
         class="overlay"

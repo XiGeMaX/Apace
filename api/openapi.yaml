@@ -443,6 +443,35 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+  /tunnels/{tunnelId}/providers/{providerId}/refreshes:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+      - $ref: "#/components/parameters/ProviderId"
+    post:
+      summary: Refresh one provider route
+      description: |
+        Stops and restarts only the selected provider route. Other active
+        provider routes remain running. The provider and tunnel must be enabled.
+      operationId: refreshTunnelProviderLink
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: The selected provider route is restarting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
   /tunnels/{tunnelId}/runs:
     parameters:
       - $ref: "#/components/parameters/TunnelId"
@@ -1589,7 +1618,7 @@ components:
           $ref: "#/components/schemas/Operation"
     Provider:
       type: object
-      required: [id, name, coreMode, priority, status, updatedAt]
+      required: [id, name, isEnabled, coreMode, priority, status, updatedAt]
       properties:
         id:
           type: string
@@ -1597,6 +1626,9 @@ components:
           type: string
         description:
           type: string
+        isEnabled:
+          type: boolean
+          description: Whether the provider can be used for new or refreshed routes.
         coreMode:
           type: string
           enum: [BUILTIN, MANAGED, EXTERNAL]
@@ -1627,6 +1659,8 @@ components:
     ProviderUpdate:
       type: object
       properties:
+        isEnabled:
+          type: boolean
         coreMode:
           type: string
           enum: [BUILTIN, MANAGED, EXTERNAL]

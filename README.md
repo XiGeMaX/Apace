@@ -564,6 +564,7 @@ docs/                    设计、Webhook、运行时变量等文档
 - [视觉系统](DESIGN.md)
 - [UI 组件与交互规范](docs/UI_SYSTEM.md)
 - [设计哲学](docs/DESIGN_PHILOSOPHY.md)
+- [视觉方向说明](docs/design/LOCAL_RELAY_DESK.md)
 - [实现计划](docs/IMPLEMENTATION_PLAN.md)
 - [Webhook 投递规范](docs/WEBHOOKS.md)
 - [运行时变量规范](docs/RUNTIME_VARIABLES.md)

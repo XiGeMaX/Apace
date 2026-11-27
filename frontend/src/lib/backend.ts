@@ -188,6 +188,8 @@ export const backend = {
   startTunnel: (id: string, replaceActive = false) => call<TunnelRun>("StartTunnel", id, replaceActive),
   stopTunnel: (id: string) => call<void>("StopTunnel", id),
   refreshTunnelLink: (id: string) => call<TunnelRun>("RefreshTunnelLink", id),
+  refreshTunnelProviderLink: (id: string, providerId: string) =>
+    call<TunnelRun>("RefreshTunnelProviderLink", id, providerId),
   changeTunnelProvider: (id: string, providerId: string) =>
     call<TunnelProfile>("ChangeTunnelProvider", id, providerId),
   removeTunnelProvider: (id: string, providerId: string) =>

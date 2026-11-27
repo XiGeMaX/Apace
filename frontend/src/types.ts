@@ -12,6 +12,7 @@ export interface Provider {
   id: ProviderId;
   name: string;
   description: string;
+  isEnabled: boolean;
   coreMode: CoreMode;
   corePath: string;
   coreVersion: string;

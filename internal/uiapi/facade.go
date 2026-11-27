@@ -159,6 +159,10 @@ func (u *Facade) RefreshTunnelLink(id string) (domain.TunnelRun, error) {
 	return u.service.RefreshTunnelLink(u.ctx, id)
 }
 
+func (u *Facade) RefreshTunnelProviderLink(id, providerID string) (domain.TunnelRun, error) {
+	return u.service.RefreshTunnelProviderLink(u.ctx, id, domain.ProviderID(providerID))
+}
+
 func (u *Facade) ChangeTunnelProvider(id, providerID string) (domain.TunnelProfile, error) {
 	return u.service.ChangeTunnelProvider(u.ctx, id, domain.ProviderID(providerID))
 }

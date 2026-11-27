@@ -450,6 +450,161 @@ func TestStartTunnelStartsProvidersConcurrentlyAndToleratesPartialFailure(t *tes
 	}
 }
 
+func TestProviderDisableIsGlobalAndRejectsActiveRoutes(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	disabled := false
+	serveo, err := service.UpdateProvider(ctx, domain.ProviderServeo, domain.UpdateProviderInput{
+		IsEnabled: &disabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if serveo.Enabled {
+		t.Fatal("serveo remained enabled")
+	}
+	if _, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "disabled provider",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderServeo,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("create with disabled provider error = %v, want invalid input", err)
+	}
+
+	profile, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "multi provider",
+		LocalURL:              "http://127.0.0.1:8081",
+		ProviderID:            domain.ProviderCloudflare,
+		ProviderIDs:           []domain.ProviderID{domain.ProviderCloudflare, domain.ProviderLocaltunnel},
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	providerNames := profile.ProviderIDs
+	providerNames = append(providerNames, domain.ProviderServeo)
+	profile.ProviderIDs = providerNames
+	profile.ProviderID = providerNames[0]
+	if _, err := service.UpdateTunnel(ctx, profile.ID, domain.UpdateTunnelInput{
+		ProviderIDs: providerNames,
+		Version:     profile.Version,
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("adding disabled provider error = %v, want invalid input", err)
+	}
+
+	entered := make(chan domain.ProviderID, 1)
+	release := make(chan struct{})
+	close(release)
+	service.runners = map[domain.ProviderID]provider.Runner{
+		domain.ProviderCloudflare: blockedRunner{
+			id: domain.ProviderCloudflare, entered: entered, release: release,
+		},
+	}
+	profile.ProviderIDs = []domain.ProviderID{domain.ProviderCloudflare}
+	profile.ProviderID = domain.ProviderCloudflare
+	updated, err := service.UpdateTunnel(ctx, profile.ID, domain.UpdateTunnelInput{
+		ProviderIDs: profile.ProviderIDs,
+		Version:     profile.Version,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartTunnel(ctx, updated.ID, domain.StartTunnelInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.UpdateProvider(ctx, domain.ProviderCloudflare, domain.UpdateProviderInput{
+		IsEnabled: &disabled,
+	}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("disable active provider error = %v, want conflict", err)
+	}
+}
+
+func TestRefreshTunnelProviderLinkOnlyRestartsSelectedRoute(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	entered := make(chan domain.ProviderID, 8)
+	release := make(chan struct{})
+	close(release)
+	service.runners = map[domain.ProviderID]provider.Runner{
+		domain.ProviderCloudflare: blockedRunner{
+			id: domain.ProviderCloudflare, entered: entered, release: release,
+		},
+		domain.ProviderServeo: blockedRunner{
+			id: domain.ProviderServeo, entered: entered, release: release,
+		},
+	}
+	profile, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "independent refresh",
+		LocalURL:              "http://127.0.0.1:8082",
+		ProviderID:            domain.ProviderCloudflare,
+		ProviderIDs:           []domain.ProviderID{domain.ProviderCloudflare, domain.ProviderServeo},
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartTunnel(ctx, profile.ID, domain.StartTunnelInput{}); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := service.GetTunnel(ctx, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialCloudflare := runForProvider(initial.ProviderRuns, domain.ProviderCloudflare)
+	initialServeo := runForProvider(initial.ProviderRuns, domain.ProviderServeo)
+	if initialCloudflare == nil || initialServeo == nil {
+		t.Fatalf("initial runs = %+v, want both providers", initial.ProviderRuns)
+	}
+
+	refreshed, err := service.RefreshTunnelProviderLink(ctx, profile.ID, domain.ProviderServeo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.ProviderID != domain.ProviderServeo {
+		t.Fatalf("refreshed provider = %s, want serveo", refreshed.ProviderID)
+	}
+	updated, err := service.GetTunnel(ctx, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatedCloudflare := runForProvider(updated.ProviderRuns, domain.ProviderCloudflare)
+	updatedServeo := runForProvider(updated.ProviderRuns, domain.ProviderServeo)
+	if updatedCloudflare == nil || updatedCloudflare.ID != initialCloudflare.ID {
+		t.Fatalf("cloudflare run changed during serveo refresh: before=%+v after=%+v", initialCloudflare, updatedCloudflare)
+	}
+	if updatedServeo == nil || updatedServeo.ID == initialServeo.ID {
+		t.Fatalf("serveo run was not replaced: before=%+v after=%+v", initialServeo, updatedServeo)
+	}
+
+	if err := service.StopTunnel(ctx, profile.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetTunnelEnabled(ctx, profile.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RefreshTunnelProviderLink(
+		ctx,
+		profile.ID,
+		domain.ProviderServeo,
+	); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("refresh disabled tunnel error = %v, want conflict", err)
+	}
+}
+
 func TestRemoveTunnelProviderStopsOnlySelectedRoute(t *testing.T) {
 	service := newTestService(t)
 	defer service.Close()

@@ -333,6 +333,25 @@ func (s *Service) UpdateProvider(ctx context.Context, id domain.ProviderID, inpu
 	if err != nil {
 		return domain.Provider{}, err
 	}
+	if input.IsEnabled != nil && !*input.IsEnabled && config.Enabled {
+		tunnels, err := s.store.Tunnels(ctx)
+		if err != nil {
+			return domain.Provider{}, err
+		}
+		for _, tunnel := range tunnels {
+			for _, run := range tunnel.ProviderRuns {
+				if run.ProviderID == id && isActive(&run) {
+					return domain.Provider{}, fmt.Errorf(
+						"%w: provider has active routes; close their tunnels before disabling it",
+						domain.ErrConflict,
+					)
+				}
+			}
+		}
+	}
+	if input.IsEnabled != nil {
+		config.Enabled = *input.IsEnabled
+	}
 	if input.CoreMode != nil {
 		config.CoreMode = *input.CoreMode
 	}
@@ -371,6 +390,7 @@ func (s *Service) UpdateProvider(ctx context.Context, id domain.ProviderID, inpu
 	if err := s.store.UpdateProvider(ctx, config); err != nil {
 		return domain.Provider{}, err
 	}
+	s.emit("provider:changed", config)
 	return config, nil
 }
 
@@ -485,7 +505,11 @@ func (s *Service) UpdateTunnel(ctx context.Context, id string, input domain.Upda
 	providerIDs := providerIDsForProfile(profile)
 	providersChanged := false
 	if input.ProviderIDs != nil {
-		normalized, err := s.normalizeProviderIDs(ctx, input.ProviderIDs)
+		normalized, err := s.normalizeProviderIDsWithPreserved(
+			ctx,
+			input.ProviderIDs,
+			providerIDs,
+		)
 		if err != nil {
 			return domain.TunnelProfile{}, err
 		}
@@ -495,7 +519,11 @@ func (s *Service) UpdateTunnel(ctx context.Context, id string, input domain.Upda
 		providersChanged = !sameProviderIDs(providerIDs, normalized)
 		providerIDs = normalized
 	} else if input.ProviderID != nil {
-		normalized, err := s.normalizeProviderIDs(ctx, []domain.ProviderID{*input.ProviderID})
+		normalized, err := s.normalizeProviderIDsWithPreserved(
+			ctx,
+			[]domain.ProviderID{*input.ProviderID},
+			providerIDs,
+		)
 		if err != nil {
 			return domain.TunnelProfile{}, err
 		}
@@ -581,6 +609,18 @@ func (s *Service) SetTunnelEnabled(ctx context.Context, id string, enabled bool)
 	if err != nil {
 		return domain.TunnelProfile{}, err
 	}
+	if enabled {
+		providerIDs, err := s.enabledProviderIDs(ctx, providerIDsForProfile(profile))
+		if err != nil {
+			return domain.TunnelProfile{}, err
+		}
+		if len(providerIDs) == 0 {
+			return domain.TunnelProfile{}, fmt.Errorf(
+				"%w: enable at least one configured provider first",
+				domain.ErrConflict,
+			)
+		}
+	}
 	if hasActiveRun(profile) {
 		if enabled {
 			return profile, nil
@@ -661,7 +701,16 @@ func (s *Service) StartTunnel(ctx context.Context, id string, input domain.Start
 	if !profile.Enabled {
 		return domain.TunnelRun{}, fmt.Errorf("%w: tunnel is disabled", domain.ErrConflict)
 	}
-	providerIDs := providerIDsForProfile(profile)
+	providerIDs, err := s.enabledProviderIDs(ctx, providerIDsForProfile(profile))
+	if err != nil {
+		return domain.TunnelRun{}, err
+	}
+	if len(providerIDs) == 0 {
+		return domain.TunnelRun{}, fmt.Errorf(
+			"%w: no enabled providers are configured for this tunnel",
+			domain.ErrConflict,
+		)
+	}
 	activeRuns := activeProviderRuns(profile)
 	if input.ReplaceActive && len(activeRuns) > 0 {
 		if err := s.stopRunsLocked(ctx, activeRuns); err != nil {
@@ -771,6 +820,9 @@ func (s *Service) prepareProviderStart(ctx context.Context, profile domain.Tunne
 	providerConfig, err := s.store.Provider(ctx, providerID)
 	if err != nil {
 		return preparedProviderStart{}, err
+	}
+	if !providerConfig.Enabled {
+		return preparedProviderStart{}, fmt.Errorf("%w: provider is disabled", domain.ErrConflict)
 	}
 	runner, ok := s.runners[providerID]
 	if !ok {
@@ -922,6 +974,63 @@ func (s *Service) RefreshTunnelLink(ctx context.Context, id string) (domain.Tunn
 	return s.StartTunnel(ctx, id, domain.StartTunnelInput{ReplaceActive: true})
 }
 
+func (s *Service) RefreshTunnelProviderLink(
+	ctx context.Context,
+	id string,
+	providerID domain.ProviderID,
+) (domain.TunnelRun, error) {
+	lock := s.tunnelLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
+	s.mu.RLock()
+	closing := s.closing
+	s.mu.RUnlock()
+	if closing {
+		return domain.TunnelRun{}, fmt.Errorf("%w: application is shutting down", domain.ErrConflict)
+	}
+
+	profile, err := s.store.Tunnel(ctx, id)
+	if err != nil {
+		return domain.TunnelRun{}, err
+	}
+	if !profile.Enabled {
+		return domain.TunnelRun{}, fmt.Errorf("%w: tunnel is disabled", domain.ErrConflict)
+	}
+	if !providerID.Valid() {
+		return domain.TunnelRun{}, fmt.Errorf("%w: unknown provider", domain.ErrInvalidInput)
+	}
+	if !containsProviderID(providerIDsForProfile(profile), providerID) {
+		return domain.TunnelRun{}, fmt.Errorf(
+			"%w: provider is not configured for this tunnel",
+			domain.ErrNotFound,
+		)
+	}
+	providerConfig, err := s.store.Provider(ctx, providerID)
+	if err != nil {
+		return domain.TunnelRun{}, err
+	}
+	if !providerConfig.Enabled {
+		return domain.TunnelRun{}, fmt.Errorf("%w: provider is disabled", domain.ErrConflict)
+	}
+
+	if active := runForProvider(profile.ProviderRuns, providerID); isActive(active) {
+		if err := s.stopRunLocked(ctx, *active); err != nil {
+			return domain.TunnelRun{}, err
+		}
+		profile, err = s.store.Tunnel(ctx, id)
+		if err != nil {
+			return domain.TunnelRun{}, err
+		}
+	}
+
+	prepared, err := s.prepareProviderStart(ctx, profile, providerID)
+	if err != nil {
+		return domain.TunnelRun{}, err
+	}
+	return s.launchProvider(ctx, profile, prepared)
+}
+
 func (s *Service) ChangeTunnelProvider(ctx context.Context, id string, providerID domain.ProviderID) (domain.TunnelProfile, error) {
 	profile, err := s.store.Tunnel(ctx, id)
 	if err != nil {
@@ -1061,7 +1170,11 @@ func (s *Service) normalizeCreate(ctx context.Context, input domain.CreateTunnel
 		}
 		providerIDs = normalized
 	default:
-		normalized, err := s.normalizeProviderIDs(ctx, []domain.ProviderID{domain.ProviderCloudflare})
+		defaultProviderID, err := s.defaultProviderID(ctx)
+		if err != nil {
+			return domain.CreateTunnelInput{}, err
+		}
+		normalized, err := s.normalizeProviderIDs(ctx, []domain.ProviderID{defaultProviderID})
 		if err != nil {
 			return domain.CreateTunnelInput{}, err
 		}
@@ -1142,22 +1255,82 @@ func normalizeSourceType(value domain.TunnelSourceType) domain.TunnelSourceType 
 }
 
 func (s *Service) normalizeProviderIDs(ctx context.Context, providerIDs []domain.ProviderID) ([]domain.ProviderID, error) {
+	return s.normalizeProviderIDsWithPreserved(ctx, providerIDs, nil)
+}
+
+func (s *Service) normalizeProviderIDsWithPreserved(
+	ctx context.Context,
+	providerIDs []domain.ProviderID,
+	preservedProviderIDs []domain.ProviderID,
+) ([]domain.ProviderID, error) {
 	if len(providerIDs) == 0 {
 		return nil, fmt.Errorf("%w: at least one provider is required", domain.ErrInvalidInput)
 	}
 	normalized := domain.CanonicalProviderIDs(providerIDs)
+	preserved := make(map[domain.ProviderID]struct{}, len(preservedProviderIDs))
+	for _, providerID := range preservedProviderIDs {
+		preserved[providerID] = struct{}{}
+	}
+	enabledCount := 0
 	for _, providerID := range normalized {
 		if !providerID.Valid() {
 			return nil, fmt.Errorf("%w: unknown provider", domain.ErrInvalidInput)
 		}
-		if _, err := s.store.Provider(ctx, providerID); err != nil {
+		config, err := s.store.Provider(ctx, providerID)
+		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				return nil, fmt.Errorf("%w: unknown provider", domain.ErrInvalidInput)
 			}
 			return nil, err
 		}
+		if config.Enabled {
+			enabledCount++
+			continue
+		}
+		if _, keep := preserved[providerID]; !keep {
+			return nil, fmt.Errorf("%w: provider %s is disabled", domain.ErrInvalidInput, providerID)
+		}
+	}
+	if enabledCount == 0 {
+		return nil, fmt.Errorf(
+			"%w: at least one enabled provider is required",
+			domain.ErrInvalidInput,
+		)
 	}
 	return normalized, nil
+}
+
+func (s *Service) enabledProviderIDs(
+	ctx context.Context,
+	providerIDs []domain.ProviderID,
+) ([]domain.ProviderID, error) {
+	result := make([]domain.ProviderID, 0, len(providerIDs))
+	for _, providerID := range providerIDs {
+		config, err := s.store.Provider(ctx, providerID)
+		if err != nil {
+			return nil, err
+		}
+		if config.Enabled {
+			result = append(result, providerID)
+		}
+	}
+	return result, nil
+}
+
+func (s *Service) defaultProviderID(ctx context.Context) (domain.ProviderID, error) {
+	providers, err := s.store.Providers(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, provider := range providers {
+		if provider.Enabled {
+			return provider.ID, nil
+		}
+	}
+	return "", fmt.Errorf(
+		"%w: enable at least one provider before creating a tunnel",
+		domain.ErrConflict,
+	)
 }
 
 func isActive(run *domain.TunnelRun) bool {

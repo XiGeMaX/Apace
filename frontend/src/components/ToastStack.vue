@@ -22,16 +22,19 @@ const visibleMessages = computed(() => latestToasts(props.messages));
         :class="`toast--${message.tone}`"
         :role="message.tone === 'error' ? 'alert' : 'status'"
       >
-        <span class="toast__icon" aria-hidden="true">
-          <CircleCheck v-if="message.tone === 'success'" :size="17" />
-          <CircleX v-else-if="message.tone === 'error'" :size="17" />
-          <Info v-else :size="17" />
-        </span>
-        <div class="toast__copy">
-          <strong :title="message.title">{{ message.title }}</strong>
-          <span v-if="message.detail" :title="message.detail">{{ message.detail }}</span>
+        <div class="toast__content">
+          <span class="toast__icon" aria-hidden="true">
+            <CircleCheck v-if="message.tone === 'success'" :size="15" />
+            <CircleX v-else-if="message.tone === 'error'" :size="15" />
+            <Info v-else :size="15" />
+          </span>
+          <div class="toast__copy">
+            <strong :title="message.title">{{ message.title }}</strong>
+            <span v-if="message.detail" :title="message.detail">{{ message.detail }}</span>
+          </div>
         </div>
         <UiIconButton
+          class="toast__dismiss"
           :label="$t('toasts.dismiss')"
           size="compact"
           @click="emit('dismiss', message.id)"

@@ -3,6 +3,7 @@ package provider
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,8 @@ import (
 )
 
 var sshURL = regexp.MustCompile(`https://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s]*)?`)
+
+const sshRemoteForwardAddress = "localhost:80"
 
 type SSHRunner struct {
 	ProviderID domain.ProviderID
@@ -68,31 +71,21 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		return nil, err
 	}
 	session := newSession(ctx)
-	session.log("INFO", fmt.Sprintf("Connecting to %s:%d", host, port))
 	config := &ssh.ClientConfig{
-		User:            request.Provider.SSHUser,
-		HostKeyCallback: hostKeyCallback(host, port, request.VerifyHostKey),
-		Timeout:         15 * time.Second,
+		User:    request.Provider.SSHUser,
+		Timeout: 15 * time.Second,
 	}
 	if config.User == "" {
 		config.User = "apace"
 	}
-	dialer := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	conn, err := dialer.DialContext(session.ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	client, err := s.connect(session, host, port, config, request.VerifyHostKey)
 	if err != nil {
 		session.finish()
-		return nil, fmt.Errorf("connecting to %s: %w", host, err)
+		return nil, err
 	}
-	clientConn, channels, requests, err := ssh.NewClientConn(conn, net.JoinHostPort(host, strconv.Itoa(port)), config)
-	if err != nil {
-		_ = conn.Close()
-		session.finish()
-		return nil, fmt.Errorf("SSH handshake: %w", err)
-	}
-	client := ssh.NewClient(clientConn, channels, requests)
 	session.log("INFO", "SSH connected")
 
-	listener, err := client.Listen("tcp", "0.0.0.0:80")
+	listener, err := client.Listen("tcp", sshRemoteForwardAddress)
 	if err != nil {
 		_ = client.Close()
 		session.finish()
@@ -102,7 +95,7 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		_ = listener.Close()
 		_ = client.Close()
 	})
-	session.log("INFO", "SSH remote forwarding created")
+	session.log("INFO", "SSH remote forwarding created at "+sshRemoteForwardAddress)
 
 	if !session.addWorker() {
 		_ = client.Close()
@@ -126,6 +119,43 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		session.finish()
 	}()
 	return session, nil
+}
+
+func (s SSHRunner) connect(
+	session *session,
+	host string,
+	port int,
+	config *ssh.ClientConfig,
+	verify HostKeyVerifier,
+) (*ssh.Client, error) {
+	ports := []int{port}
+	if s.ProviderID == domain.ProviderServeo && port == 22 {
+		ports = append(ports, 443)
+	}
+	var connectErrors []error
+	dialer := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	for _, candidatePort := range ports {
+		address := net.JoinHostPort(host, strconv.Itoa(candidatePort))
+		session.log("INFO", fmt.Sprintf("Connecting to %s", address))
+		conn, err := dialer.DialContext(session.ctx, "tcp", address)
+		if err != nil {
+			connectErrors = append(connectErrors, fmt.Errorf("%s: %w", address, err))
+			continue
+		}
+		candidateConfig := *config
+		candidateConfig.HostKeyCallback = hostKeyCallback(host, candidatePort, verify)
+		clientConn, channels, requests, err := ssh.NewClientConn(conn, address, &candidateConfig)
+		if err != nil {
+			_ = conn.Close()
+			if errors.Is(err, domain.ErrHostKeyMismatch) {
+				return nil, fmt.Errorf("SSH handshake: %w", err)
+			}
+			connectErrors = append(connectErrors, fmt.Errorf("%s: %w", address, err))
+			continue
+		}
+		return ssh.NewClient(clientConn, channels, requests), nil
+	}
+	return nil, fmt.Errorf("connecting to %s: %w", host, errors.Join(connectErrors...))
 }
 
 func (s SSHRunner) readBanner(session *session, client *ssh.Client) {

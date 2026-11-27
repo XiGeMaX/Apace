@@ -31,6 +31,7 @@ import type {
   MCPSettings,
   MCPPermission,
   Provider,
+  ProviderId,
   RestoreInfo,
   StaticSite,
   ToastMessage,
@@ -245,6 +246,7 @@ const demoProviders: Provider[] = [
     id: "cloudflare",
     name: "Cloudflare Quick Tunnel",
     description: t("providers.descriptions.cloudflare"),
+    isEnabled: true,
     coreMode: "MANAGED",
     corePath: "/cores/cloudflared/2026.11.0/cloudflared",
     coreVersion: "2026.11.0",
@@ -259,6 +261,7 @@ const demoProviders: Provider[] = [
     id: "localtunnel",
     name: "localtunnel",
     description: t("providers.descriptions.localtunnel"),
+    isEnabled: true,
     coreMode: "BUILTIN",
     corePath: "",
     coreVersion: "builtin",
@@ -272,6 +275,7 @@ const demoProviders: Provider[] = [
     id: "serveo",
     name: "Serveo",
     description: t("providers.descriptions.serveo"),
+    isEnabled: true,
     coreMode: "BUILTIN",
     corePath: "",
     coreVersion: "builtin",
@@ -288,6 +292,7 @@ const demoProviders: Provider[] = [
     id: "localhost.run",
     name: "localhost.run",
     description: t("providers.descriptions.localhostRun"),
+    isEnabled: true,
     coreMode: "BUILTIN",
     corePath: "",
     coreVersion: "builtin",
@@ -626,6 +631,7 @@ export const useAppStore = defineStore("app", () => {
       "tunnel:url",
       "tunnel:health",
       "provider:core-state",
+      "provider:changed",
       "webhook:settings",
       "webhook:changed",
     ]) {
@@ -958,6 +964,7 @@ export const useAppStore = defineStore("app", () => {
     markBusy(id, true);
     try {
       if (demoMode.value) {
+        await new Promise((resolve) => window.setTimeout(resolve, 650));
         simulateStart(id);
       } else {
         await backend.refreshTunnelLink(id);
@@ -976,6 +983,63 @@ export const useAppStore = defineStore("app", () => {
       );
     } finally {
       markBusy(id, false);
+    }
+  }
+
+  async function refreshTunnelProvider(id: string, providerId: string) {
+    const busyKey = `refresh-provider:${id}:${providerId}`;
+    markBusy(busyKey, true);
+    try {
+      if (demoMode.value) {
+        await new Promise((resolve) => window.setTimeout(resolve, 520));
+        const tunnel = tunnels.value.find((item) => item.id === id);
+        const provider = providers.value.find((item) => item.id === providerId);
+        if (tunnel && provider?.isEnabled !== false) {
+          const runs = [...(tunnel.providerRuns ?? [])];
+          const existingIndex = runs.findIndex((run) => run.providerId === providerId);
+          const routeIndex = configuredProviderIDs(tunnel).indexOf(
+            providerId as TunnelProfile["providerId"],
+          );
+          const run: TunnelRun = {
+            id: crypto.randomUUID(),
+            profileId: id,
+            providerId: providerId as TunnelProfile["providerId"],
+            publicUrl: demoPublicURL(providerId as TunnelProfile["providerId"]),
+            state: "ONLINE",
+            healthScore: 92 + (Math.max(routeIndex, 0) * 3) % 8,
+            healthState: "HEALTHY",
+            latencyMs: 160 + Math.max(routeIndex, 0) * 55,
+            localReachable: true,
+            publicReachable: true,
+            lastHealthAt: new Date().toISOString(),
+            startedAt: new Date().toISOString(),
+          };
+          if (existingIndex >= 0) {
+            runs[existingIndex] = run;
+          } else {
+            runs.push(run);
+          }
+          tunnel.providerRuns = runs;
+          tunnel.currentRun =
+            runs.find((candidate) => candidate.providerId === tunnel.providerId) ?? runs[0];
+        }
+      } else {
+        await backend.refreshTunnelProviderLink(id, providerId);
+        await refresh(false);
+      }
+      notify(
+        "success",
+        t("toasts.providerLinkRefreshed", { provider: providerNames[providerId as ProviderId] }),
+        t("toasts.oldLinkInvalid"),
+      );
+    } catch (error) {
+      notify(
+        "error",
+        t("toasts.providerLinkRefreshFailed"),
+        localizedErrorMessage(error),
+      );
+    } finally {
+      markBusy(busyKey, false);
     }
   }
 
@@ -1235,7 +1299,18 @@ export const useAppStore = defineStore("app", () => {
     try {
       if (demoMode.value) {
         const provider = providers.value.find((item) => item.id === id);
-        if (provider) Object.assign(provider, input);
+        if (provider) {
+          Object.assign(provider, input);
+          if (input.isEnabled === false) {
+            for (const tunnel of tunnels.value) {
+              const endedAt = new Date().toISOString();
+              tunnel.providerRuns = tunnel.providerRuns?.map((run) =>
+                run.providerId === id ? { ...run, state: "STOPPED", endedAt } : run,
+              );
+              tunnel.currentRun = activeTunnelRuns(tunnel)[0];
+            }
+          }
+        }
       } else {
         await backend.updateProvider(id, input);
         await refresh(false);
@@ -1837,24 +1912,23 @@ export const useAppStore = defineStore("app", () => {
     toasts.value = toasts.value.filter((toast) => toast.id !== id);
   }
 
+  function demoPublicURL(providerId: ProviderId, suffix = Math.random().toString(36).slice(2, 8)) {
+    if (providerId === "cloudflare") return `https://${suffix}-cf.trycloudflare.com`;
+    if (providerId === "serveo") return `https://${suffix}.serveo.net`;
+    if (providerId === "localhost.run") return `https://${suffix}.localhost.run`;
+    return `https://${suffix}-lt.loca.lt`;
+  }
+
   function simulateStart(id: string) {
     const tunnel = tunnels.value.find((item) => item.id === id);
     if (!tunnel) return;
     const suffix = Math.random().toString(36).slice(2, 8);
     const runs = configuredProviderIDs(tunnel).map((providerId, index): TunnelRun => {
-      const publicURL =
-        providerId === "cloudflare"
-          ? `https://${suffix}-cf.trycloudflare.com`
-          : providerId === "serveo"
-            ? `https://${suffix}.serveo.net`
-            : providerId === "localhost.run"
-              ? `https://${suffix}.localhost.run`
-              : `https://${suffix}-lt.loca.lt`;
       return {
         id: crypto.randomUUID(),
         profileId: id,
         providerId,
-        publicUrl: publicURL,
+        publicUrl: demoPublicURL(providerId, suffix),
         state: "ONLINE",
         healthScore: 90 + ((index * 3) % 9),
         healthState: "HEALTHY",
@@ -1909,6 +1983,7 @@ export const useAppStore = defineStore("app", () => {
     startTunnel,
     stopTunnel,
     refreshTunnel,
+    refreshTunnelProvider,
     changeProvider,
     removeTunnelProvider,
     setTunnelEnabled,

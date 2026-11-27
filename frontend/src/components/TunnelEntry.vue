@@ -9,7 +9,6 @@ import {
   Power,
   QrCode,
   RefreshCw,
-  ScrollText,
   Trash2,
 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
@@ -30,7 +29,7 @@ import {
 } from "../lib/format";
 import { formatFileSize } from "../lib/static-files";
 import { localUrlPort } from "../lib/tunnel-host";
-import type { ProviderId, TunnelProfile, TunnelRun } from "../types";
+import type { Provider, ProviderId, TunnelProfile, TunnelRun } from "../types";
 import StatusMark from "./StatusMark.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -38,6 +37,7 @@ import UiIconButton from "../ui/UiIconButton.vue";
 const props = withDefaults(
   defineProps<{
     tunnel: TunnelProfile;
+    providers: Provider[];
     busy: Record<string, boolean>;
     nested?: boolean;
     removable?: boolean;
@@ -51,11 +51,11 @@ const props = withDefaults(
 const emit = defineEmits<{
   edit: [tunnel: TunnelProfile];
   qr: [tunnel: TunnelProfile, run: TunnelRun];
-  logs: [tunnel: TunnelProfile];
   copy: [url: string];
   open: [url: string];
   toggleEnabled: [id: string, enabled: boolean];
   refresh: [id: string];
+  refreshProvider: [id: string, providerId: ProviderId];
   health: [id: string, runId?: string];
   remove: [id: string];
   removeProvider: [id: string, providerId: ProviderId];
@@ -64,6 +64,9 @@ const { t } = useI18n();
 
 const expanded = ref(false);
 let known = false;
+const providerEnabled = computed(
+  () => new Map(props.providers.map((provider) => [provider.id, provider.isEnabled !== false])),
+);
 
 watch(
   () =>
@@ -94,14 +97,30 @@ function activeRouteCount(tunnel: TunnelProfile) {
   return routesFor(tunnel).filter((route) => isRunActive(route.run)).length;
 }
 
-function routeStateLabel(tunnel: TunnelProfile, run?: TunnelRun) {
+function routeStateLabel(tunnel: TunnelProfile, providerId: ProviderId, run?: TunnelRun) {
+  if (!isProviderEnabled(providerId)) {
+    return t("tunnels.entry.providerDisabled");
+  }
   return routeRunLabel(run, tunnel.isEnabled);
 }
 
-function routeTone(tunnel: TunnelProfile, run?: TunnelRun) {
+function routeTone(tunnel: TunnelProfile, providerId: ProviderId, run?: TunnelRun) {
+  if (!isProviderEnabled(providerId)) return "idle";
   if (isRunActive(run)) return runTone(run?.state, tunnel.isEnabled);
   if (run?.state === "ERROR") return "error";
   return "idle";
+}
+
+function isProviderEnabled(providerId: ProviderId) {
+  return providerEnabled.value.get(providerId) !== false;
+}
+
+function providerRefreshKey(tunnel: TunnelProfile, providerId: ProviderId) {
+  return `refresh-provider:${tunnel.id}:${providerId}`;
+}
+
+function refreshProvider(tunnel: TunnelProfile, providerId: ProviderId) {
+  emit("refreshProvider", tunnel.id, providerId);
 }
 
 function copyURL(url?: string) {
@@ -196,7 +215,7 @@ function sourceMeta(tunnel: TunnelProfile) {
           <span
             v-for="route in routesFor(tunnel)"
             :key="route.providerId"
-            :class="`tunnel-provider-mark--${routeTone(tunnel, route.run)}`"
+            :class="`tunnel-provider-mark--${routeTone(tunnel, route.providerId, route.run)}`"
             :title="providerNames[route.providerId]"
           >
             {{ providerMarks[route.providerId] }}
@@ -260,21 +279,29 @@ function sourceMeta(tunnel: TunnelProfile) {
                 :key="route.providerId"
                 class="provider-route"
                 :class="[
-                  `provider-route--${routeTone(tunnel, route.run)}`,
-                  { 'provider-route--selected': isRunActive(route.run) },
+                  `provider-route--${routeTone(tunnel, route.providerId, route.run)}`,
+                  {
+                    'provider-route--selected': isRunActive(route.run),
+                    'provider-route--disabled': !isProviderEnabled(route.providerId),
+                  },
                 ]"
               >
                 <div class="provider-route__identity">
                   <b>{{ providerMarks[route.providerId] }}</b>
                   <span>
                     <strong>{{ providerNames[route.providerId] }}</strong>
-                    <small>{{ routeStateLabel(tunnel, route.run) }}</small>
+                    <small>{{ routeStateLabel(tunnel, route.providerId, route.run) }}</small>
                   </span>
                 </div>
 
                 <div class="provider-route__endpoint">
                   <UiButton
-                    v-if="tunnel.isEnabled && route.run?.publicUrl"
+                    v-if="
+                      tunnel.isEnabled &&
+                      isProviderEnabled(route.providerId) &&
+                      isRunActive(route.run) &&
+                      route.run?.publicUrl
+                    "
                     variant="inline"
                     class="public-link machine-value"
                     :title="route.run.publicUrl"
@@ -307,21 +334,31 @@ function sourceMeta(tunnel: TunnelProfile) {
                   </span>
                 </div>
 
-                <div class="provider-route__health">
-                  <strong :class="healthClass(route.run)">
-                    {{ route.run?.healthScore ?? "—" }}
-                  </strong>
-                  <span>
-                    {{ healthLabel(route.run?.healthState) }}
-                    <template v-if="route.run?.lastHealthAt">
-                      · {{ relativeTime(route.run.lastHealthAt) }}
-                    </template>
-                  </span>
+                <div
+                  class="provider-route__health"
+                  :aria-hidden="!isProviderEnabled(route.providerId)"
+                >
+                  <template v-if="isProviderEnabled(route.providerId)">
+                    <strong :class="healthClass(route.run)">
+                      {{ route.run?.healthScore ?? "—" }}
+                    </strong>
+                    <span>
+                      {{ healthLabel(route.run?.healthState) }}
+                      <template v-if="route.run?.lastHealthAt">
+                        · {{ relativeTime(route.run.lastHealthAt) }}
+                      </template>
+                    </span>
+                  </template>
                 </div>
 
                 <div class="provider-route__actions">
                   <UiIconButton
-                    v-if="tunnel.isEnabled && route.run?.publicUrl"
+                    v-if="
+                      tunnel.isEnabled &&
+                      isProviderEnabled(route.providerId) &&
+                      isRunActive(route.run) &&
+                      route.run?.publicUrl
+                    "
                     :label="$t('tunnels.entry.copyProviderLink')"
                     size="compact"
                     @click="copyURL(route.run.publicUrl)"
@@ -329,7 +366,12 @@ function sourceMeta(tunnel: TunnelProfile) {
                     <Copy :size="15" />
                   </UiIconButton>
                   <UiIconButton
-                    v-if="tunnel.isEnabled && route.run?.publicUrl"
+                    v-if="
+                      tunnel.isEnabled &&
+                      isProviderEnabled(route.providerId) &&
+                      isRunActive(route.run) &&
+                      route.run?.publicUrl
+                    "
                     :label="$t('tunnels.entry.showProviderQr')"
                     size="compact"
                     @click="openQR(tunnel, route.run)"
@@ -337,7 +379,11 @@ function sourceMeta(tunnel: TunnelProfile) {
                     <QrCode :size="15" />
                   </UiIconButton>
                   <UiIconButton
-                    v-if="route.run?.publicUrl && isRunActive(route.run)"
+                    v-if="
+                      isProviderEnabled(route.providerId) &&
+                      route.run?.publicUrl &&
+                      isRunActive(route.run)
+                    "
                     :label="$t('tunnels.entry.checkProviderHealth')"
                     size="compact"
                     :class="{ spin: busy[`health:${route.run.id}`] }"
@@ -345,6 +391,30 @@ function sourceMeta(tunnel: TunnelProfile) {
                     @click="checkRoute(tunnel, route.run)"
                   >
                     <Activity :size="15" />
+                  </UiIconButton>
+                  <UiIconButton
+                    v-if="
+                      tunnel.isEnabled &&
+                      isProviderEnabled(route.providerId) &&
+                      configuredProviderIDs(tunnel).length > 1
+                    "
+                    :label="
+                      $t('tunnels.entry.refreshProviderLink', {
+                        provider: providerNames[route.providerId],
+                      })
+                    "
+                    size="compact"
+                    :aria-busy="Boolean(busy[providerRefreshKey(tunnel, route.providerId)])"
+                    :disabled="
+                      busy[tunnel.id] ||
+                      busy[providerRefreshKey(tunnel, route.providerId)]
+                    "
+                    @click="refreshProvider(tunnel, route.providerId)"
+                  >
+                    <RefreshCw
+                      :class="{ spin: busy[providerRefreshKey(tunnel, route.providerId)] }"
+                      :size="15"
+                    />
                   </UiIconButton>
                   <UiIconButton
                     v-if="configuredProviderIDs(tunnel).length > 1"
@@ -355,7 +425,10 @@ function sourceMeta(tunnel: TunnelProfile) {
                     "
                     tone="danger"
                     size="compact"
-                    :disabled="busy[tunnel.id]"
+                    :disabled="
+                      busy[tunnel.id] ||
+                      busy[providerRefreshKey(tunnel, route.providerId)]
+                    "
                     @click="emit('removeProvider', tunnel.id, route.providerId)"
                   >
                     <Trash2 :size="15" />
@@ -387,14 +460,12 @@ function sourceMeta(tunnel: TunnelProfile) {
                 v-if="tunnel.isEnabled"
                 :label="$t('tunnels.entry.refreshAllLinks')"
                 :disabled="busy[tunnel.id]"
+                :aria-busy="Boolean(busy[tunnel.id])"
                 @click="emit('refresh', tunnel.id)"
               >
-                <RefreshCw :size="16" />
+                <RefreshCw :class="{ spin: busy[tunnel.id] }" :size="16" />
               </UiIconButton>
             </Transition>
-            <UiIconButton :label="$t('tunnels.entry.viewLogs')" @click="emit('logs', tunnel)">
-              <ScrollText :size="16" />
-            </UiIconButton>
             <UiIconButton
               v-if="removable"
               :label="$t('tunnels.entry.deleteTunnel')"

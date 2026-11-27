@@ -286,7 +286,7 @@ await writeFile(
     {
       product: "Apace",
       logo: "apace-logo",
-      design: "Signal Ledger",
+      design: "Relay Mark",
       generatedFrom: "brand/logo/source",
       sizes,
       appIcons: {

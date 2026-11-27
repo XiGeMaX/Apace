@@ -49,6 +49,62 @@ func TestOpenEnablesWAL(t *testing.T) {
 	}
 }
 
+func TestProviderEnabledStateAndSSHDefaultsPersist(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("USER", "legacy-user")
+	t.Setenv("USERNAME", "legacy-user")
+	dbPath := filepath.Join(t.TempDir(), "apace.db")
+	store, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	localhostRun, err := store.Provider(ctx, domain.ProviderLocalhostRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if localhostRun.SSHUser != "nokey" {
+		t.Fatalf("localhost.run SSH user = %q, want nokey", localhostRun.SSHUser)
+	}
+	if !localhostRun.Enabled {
+		t.Fatal("localhost.run should be enabled by default")
+	}
+	localhostRun.SSHUser = "custom-localhost-run-user"
+	localhostRun.Enabled = false
+	if err := store.UpdateProvider(ctx, localhostRun); err != nil {
+		t.Fatal(err)
+	}
+	localhostRun, err = store.Provider(ctx, domain.ProviderLocalhostRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if localhostRun.Enabled {
+		t.Fatal("provider enabled state was not persisted")
+	}
+	if localhostRun.SSHUser != "custom-localhost-run-user" {
+		t.Fatalf("localhost.run SSH user = %q, want custom value", localhostRun.SSHUser)
+	}
+
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	localhostRun, err = store.Provider(ctx, domain.ProviderLocalhostRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if localhostRun.SSHUser != "custom-localhost-run-user" {
+		t.Fatalf("reopen overwrote localhost.run SSH user with %q", localhostRun.SSHUser)
+	}
+	if localhostRun.Enabled {
+		t.Fatal("reopen overwrote the persisted provider enabled state")
+	}
+}
+
 func TestTunnelVersionConflictAndLastLocalURL(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

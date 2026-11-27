@@ -35,7 +35,7 @@ Apace快速隧道是一款本地桌面工具，用于把本机 HTTP/HTTPS 地址
 | 桌面外壳 | Wails v3 | 原生打包 Go 与 Vue，支持 macOS、Windows、Linux，前后端绑定直接 |
 | 前端 | Vue 3 + TypeScript + Vite | 组件化和类型绑定成熟，适合桌面工具 |
 | 状态管理 | Pinia | 管理隧道列表、服务商和后端事件流 |
-| UI 组件 | 自定义 Vue 组件 + CSS 设计令牌 | 保持 Signal Ledger 视觉系统一致，避免组件库默认样式束缚 |
+| UI 组件 | 自定义 Vue 组件 + CSS 设计令牌 | 保持 Local Relay Desk 视觉系统一致，避免组件库默认样式束缚 |
 | 图标 | lucide-vue-next | 图标语义统一，避免手绘操作图标 |
 | 二维码 | qrcode | 纯前端生成，不上传公网链接 |
 | 后端 | Go 当前稳定版 | 跨平台编译、进程管理、网络和并发能力合适 |
@@ -118,7 +118,7 @@ apace/
 │   │   ├── lib/                 # Wails 绑定、格式化、焦点与动效工具
 │   │   ├── stores/              # Pinia 状态和演示数据
 │   │   ├── App.vue
-│   │   └── styles.css           # Signal Ledger 设计令牌与响应式样式
+│   │   └── styles.css           # Local Relay Desk 设计令牌与响应式样式
 │   └── package.json
 ├── docs/
 ├── DESIGN.md                   # 可机读设计令牌与视觉系统说明
