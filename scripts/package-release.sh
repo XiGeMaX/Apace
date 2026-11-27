@@ -324,6 +324,7 @@ for target in "${targets[@]}"; do
 		desktop_stage="$work_dir/desktop-$goos-$goarch"
 		mkdir -p "$desktop_stage"
 		cp README.md VERSION "$desktop_stage/"
+		ln -s /Applications "$desktop_stage/Applications"
 		app_dir="$desktop_stage/Apace.app"
 		mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 		iconutil -c iconset "$macos_icon" -o "$work_dir/apace-$goarch.iconset"
@@ -343,6 +344,8 @@ for target in "${targets[@]}"; do
 	<string>Apace</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.apace.app</string>
+	<key>CFBundleDisplayName</key>
+	<string>Apace</string>
 	<key>CFBundleIconFile</key>
 	<string>apace.icns</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -357,6 +360,8 @@ for target in "${targets[@]}"; do
 	<string>$version</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>(C) 2026 Apace contributors</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

@@ -47,8 +47,8 @@ func run() error {
 		return wailsApp.Browser.OpenURL(raw)
 	})
 	wailsApp = application.New(application.Options{
-		Name:        "Apace Quick Tunnels",
-		Description: "Local-first temporary tunnel control plane",
+		Name:        appName,
+		Description: fmt.Sprintf("%s\nVersion %s", appDescription, version.String()),
 		Icon:        logo.Icon,
 		Services: []application.Service{
 			application.NewService(ui),
@@ -60,16 +60,18 @@ func run() error {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
+	installApplicationMenu(wailsApp)
 	service.SetEventSink(func(name string, payload any) {
 		wailsApp.Event.Emit(name, payload)
 	})
 	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     "Apace Quick Tunnels",
-		Width:     1280,
-		Height:    820,
-		MinWidth:  900,
-		MinHeight: 620,
-		URL:       "/",
+		Title:              appName,
+		Width:              1280,
+		Height:             820,
+		MinWidth:           900,
+		MinHeight:          620,
+		URL:                "/",
+		UseApplicationMenu: true,
 	})
 
 	go func() {
