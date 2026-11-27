@@ -56,14 +56,14 @@ func TestDetailsAndDisplay(t *testing.T) {
 		Version, Commit, Date = previousVersion, previousCommit, previousDate
 	})
 
-	Version = "0.8.5"
+	Version = "0.8.6"
 	Commit = "9abcdef"
 	Date = "2026-11-26T00:00:00Z"
 
-	if got, want := Details(), "0.8.5, commit 9abcdef, built 2026-11-26T00:00:00Z"; got != want {
+	if got, want := Details(), "0.8.6, commit 9abcdef, built 2026-11-26T00:00:00Z"; got != want {
 		t.Fatalf("Details() = %q, want %q", got, want)
 	}
-	if got, want := Display("apace-web"), "apace-web 0.8.5, commit 9abcdef, built 2026-11-26T00:00:00Z"; got != want {
+	if got, want := Display("apace-web"), "apace-web 0.8.6, commit 9abcdef, built 2026-11-26T00:00:00Z"; got != want {
 		t.Fatalf("Display() = %q, want %q", got, want)
 	}
 }
