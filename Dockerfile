@@ -2,7 +2,7 @@
 
 ARG NODE_VERSION=24.11.1
 ARG GO_VERSION=1.26.0
-ARG VERSION=0.8.7
+ARG VERSION=0.8.8
 
 FROM node:${NODE_VERSION}-bookworm-slim AS frontend-build
 
