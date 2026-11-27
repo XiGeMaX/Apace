@@ -21,7 +21,7 @@
 示例：
 
 ```text
-https://hooks.example.com/apace?tunnel={tunnel.name}&event={event.type}
+https://YOUR-WEBHOOK-HOST/apace?tunnel={tunnel.name}&event={event.type}
 ```
 
 JSON 对象或数组自身的花括号必须转义为双花括号：
@@ -40,7 +40,7 @@ JSON 对象或数组自身的花括号必须转义为双花括号：
 {
   "event": "tunnel.url.changed",
   "tunnel": "设计预览",
-  "url": "https://example.trycloudflare.com"
+  "url": "https://YOUR-TUNNEL-HOST"
 }
 ```
 
@@ -62,10 +62,10 @@ JSON 对象或数组自身的花括号必须转义为双花括号：
 | --- | --- | --- |
 | `text` | 原始文本 | `Apace` |
 | `url` | 原样插入后校验完整 URL | `https://host/hook?name={tunnel.name}` |
-| `url_component` | URL 查询参数转义 | `Apace%20Demo` |
+| `url_component` | URL 查询参数转义 | `Apace%20Webhook` |
 | `json` | 字符串内转义，属性位置输出类型化 JSON | `"Apace"` 或 `42` |
 | `header` | 原样输出，但拒绝 CR、LF、NUL | `tunnel.url.changed` |
-| `script_argument` | 原样输出，但拒绝 NUL | `https://example.com` |
+| `script_argument` | 原样输出，但拒绝 NUL | `https://YOUR-TARGET-HOST` |
 
 完整 URL 求值后必须是绝对 HTTP(S) URL、包含主机、且不包含 userinfo。Header 不得包含换行或空字节，避免头注入。
 
@@ -186,7 +186,7 @@ curl -sS \
   -H "Content-Type: application/json" \
   --data '{
     "tunnelId": "019ab8c6-5e20-7a61-9db4-0ac5ba6d0a58",
-    "template": "https://example.com/hook?tunnel={tunnel.name}",
+    "template": "https://YOUR-WEBHOOK-HOST/hook?tunnel={tunnel.name}",
     "destination": "url"
   }'
 ```

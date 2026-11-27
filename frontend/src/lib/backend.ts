@@ -30,34 +30,100 @@ import type {
   WebhookSettings,
 } from "../types";
 
+type WailsHostWindow = Window & {
+  chrome?: {
+    webview?: {
+      postMessage?: (message: unknown) => void;
+    };
+  };
+  webkit?: {
+    messageHandlers?: {
+      external?: {
+        postMessage?: (message: unknown) => void;
+      };
+    };
+  };
+};
+
 function hasDesktopBridge(): boolean {
-  return typeof window !== "undefined" && Boolean(window._wails?.environment);
+  if (typeof window === "undefined") return false;
+  try {
+    const host = window as WailsHostWindow;
+    return Boolean(
+      host._wails?.environment ||
+        host.webkit?.messageHandlers?.external?.postMessage ||
+        host.chrome?.webview?.postMessage,
+    );
+  } catch {
+    return false;
+  }
 }
 
 type BackendMode = "desktop" | "web" | "unavailable";
 
 const desktopService = "github.com/xigemax/apace/internal/uiapi.Facade";
+const desktopBridgeWaitMs = 1_200;
 
-let backendMode: BackendMode = hasDesktopBridge() ? "desktop" : "unavailable";
+let backendMode: BackendMode = "unavailable";
 let webEventSource: EventSource | undefined;
 const webListeners = new Map<string, Set<() => void>>();
 const webEventNames = new Set<string>();
 
+function waitForDesktopBridge(timeoutMs = desktopBridgeWaitMs): Promise<boolean> {
+  if (hasDesktopBridge()) return Promise.resolve(true);
+  if (typeof window === "undefined") return Promise.resolve(false);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let intervalID: number | undefined;
+    let timeoutID: number | undefined;
+
+    const finish = (available: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (intervalID !== undefined) window.clearInterval(intervalID);
+      if (timeoutID !== undefined) window.clearTimeout(timeoutID);
+      window.removeEventListener("wails:runtime-config-ready", check);
+      resolve(available);
+    };
+    const check = () => {
+      if (hasDesktopBridge()) finish(true);
+    };
+
+    intervalID = window.setInterval(check, 50);
+    timeoutID = window.setTimeout(() => finish(false), timeoutMs);
+    window.addEventListener("wails:runtime-config-ready", check, { once: true });
+    check();
+  });
+}
+
 async function initialize(): Promise<boolean> {
   if (backendMode === "desktop" || backendMode === "web") return true;
+  if (hasDesktopBridge()) {
+    backendMode = "desktop";
+    return true;
+  }
   try {
     const response = await fetch("/ui-api/info", {
       cache: "no-store",
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) return false;
-    const payload = (await response.json()) as { transport?: string };
-    if (payload.transport !== "web") return false;
-    backendMode = "web";
-    return true;
+    if (response.ok) {
+      const payload = (await response.json()) as { transport?: string };
+      if (payload.transport === "web") {
+        backendMode = "web";
+        return true;
+      }
+    }
   } catch {
-    return false;
+    // The Wails host may not serve browser fallback endpoints.
   }
+  // Wails can inject its environment after the first document load.
+  if (await waitForDesktopBridge()) {
+    backendMode = "desktop";
+    return true;
+  }
+  return false;
 }
 
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {

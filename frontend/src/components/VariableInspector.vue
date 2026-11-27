@@ -29,9 +29,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const query = ref("");
-const template = ref(
-  "https://example.com/hook?version={system.app.version}&api={service.api.state}",
-);
+const template = ref("");
 const destination = ref("url");
 const result = ref<VariablePreviewResult>();
 const error = ref("");

@@ -143,7 +143,7 @@ onBeforeUnmount(() => {
           <Sun v-if="darkMode" :size="16" aria-hidden="true" />
           <Moon v-else :size="16" aria-hidden="true" />
         </UiIconButton>
-        <span class="version-label machine-value">v{{ version }}</span>
+        <span v-if="version" class="version-label machine-value">v{{ version }}</span>
       </div>
     </div>
   </header>

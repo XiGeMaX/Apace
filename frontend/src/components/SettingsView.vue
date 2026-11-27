@@ -75,7 +75,6 @@ const props = defineProps<{
   variables: VariableCatalogEntry[];
   token: string;
   mcpToken: string;
-  demoMode: boolean;
   interfaceBusy: boolean;
   tokenBusy: boolean;
   mcpTokenBusy: boolean;
@@ -992,11 +991,7 @@ function closeRestoreDialog(force = false) {
           <span>{{ $t("settings.appBody") }}</span>
         </span>
         <span class="settings-section__end">
-          <StatusMark
-            :label="demoMode ? $t('app.demoData') : $t('app.localRuntime')"
-            :tone="demoMode ? 'warn' : 'live'"
-            compact
-          />
+          <StatusMark :label="$t('app.localRuntime')" tone="live" compact />
           <ChevronRight class="settings-section__chevron" :size="17" aria-hidden="true" />
         </span>
       </summary>

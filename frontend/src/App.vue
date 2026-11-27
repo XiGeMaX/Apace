@@ -288,6 +288,18 @@ async function copyMCPToken() {
         </div>
       </div>
 
+      <div
+        v-else-if="store.backendUnavailable"
+        class="empty-state backend-unavailable"
+        role="alert"
+      >
+        <h2>{{ $t("app.backendUnavailableTitle") }}</h2>
+        <p>{{ $t("app.backendUnavailableBody") }}</p>
+        <UiButton variant="primary" @click="store.init">
+          {{ $t("app.retryConnection") }}
+        </UiButton>
+      </div>
+
       <template v-else>
         <TunnelList
           v-if="store.activeView === 'tunnels'"
@@ -343,7 +355,6 @@ async function copyMCPToken() {
           :variables="store.variables"
           :token="store.apiToken"
           :mcp-token="store.mcpToken"
-          :demo-mode="store.demoMode"
           :interface-busy="Boolean(store.busy.interface)"
           :token-busy="Boolean(store.busy.token)"
           :mcp-token-busy="Boolean(store.busy['mcp-token'])"

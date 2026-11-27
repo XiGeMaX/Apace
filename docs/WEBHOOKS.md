@@ -35,7 +35,7 @@ Apace 为每条隧道提供独立 Webhook 订阅。系统状态、隧道状态�
   "runId": "019ab8c6-5d85-7c0b-b53f-71f39380e8da",
   "data": {
     "run": {
-      "publicUrl": "https://example.trycloudflare.com"
+      "publicUrl": "https://YOUR-TUNNEL-HOST"
     },
     "previousUrl": ""
   }
@@ -182,7 +182,7 @@ curl -sS \
   -H "Idempotency-Key: create-ops-webhook" \
   --data '{
     "name": "Ops hook",
-    "urlTemplate": "https://hooks.example.com/apace?tunnel={tunnel.name}",
+    "urlTemplate": "https://YOUR-WEBHOOK-HOST/apace?tunnel={tunnel.name}",
     "bodyTemplate": "{{\"event\":\"{event.type}\",\"url\":\"{tunnel.url}\"}}",
     "headers": {"X-Event": "{event.type}"},
     "eventTypes": ["tunnel.url.changed", "tunnel.state.changed"],

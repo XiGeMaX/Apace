@@ -9,8 +9,10 @@
     "mainNavigation": "主导航",
     "useDarkTheme": "切换到深色模式",
     "useLightTheme": "切换到浅色模式",
-    "demoData": "演示数据",
-    "localRuntime": "本地运行环境"
+    "localRuntime": "本地运行环境",
+    "backendUnavailableTitle": "Apace 服务不可用",
+    "backendUnavailableBody": "无法连接本地 Apace 服务。请确认 Web 服务已启动，然后重试。",
+    "retryConnection": "重新连接"
   },
   "common": {
     "active": "活跃",
@@ -711,19 +713,5 @@
     "webhookHeaderNameRequired": "HTTP 请求头名称不能为空。",
     "webhookHeaderDuplicate": "HTTP 请求头 {name} 重复。",
     "fullPermissionRisk": "启用完整权限需要确认风险。"
-  },
-  "demo": {
-    "tunnelDesignPreview": "设计预览",
-    "tunnelOrderApi": "订单 API",
-    "tunnelWebhookReplay": "Webhook 回放",
-    "publicTimeout": "公网响应超时",
-    "webhookRelease": "发布通知",
-    "webhookAudit": "审计归档",
-    "webhookEndpointError": "端点返回 HTTP 503",
-    "logHealth": "健康检查通过。本地 12 ms，公网 214 ms。",
-    "logUrl": "公网入口已建立：https://quiet-forest-17.trycloudflare.com",
-    "logCloudflared": "cloudflared 已启动",
-    "logDegraded": "公网健康检查连续失败 3 次，运行状态已变为 DEGRADED。",
-    "logSsh": "SSH 远程转发已建立"
   }
 }

@@ -180,9 +180,8 @@ function startCreate() {
   editingId.value = "";
   draft.name = "";
   draft.state = "ACTIVE";
-  draft.urlTemplate = "https://hooks.example.com/apace?tunnel={tunnel.name}";
-  draft.bodyTemplate =
-    '{{\n  "event": "{event.type}",\n  "tunnel": "{tunnel.name}",\n  "url": "{tunnel.url}",\n  "status": "{tunnel.result.status}",\n  "health": "{health.state}",\n  "occurredAt": "{event.occurred_at}"\n}}';
+  draft.urlTemplate = "";
+  draft.bodyTemplate = "";
   draft.allowPrivateTargets = false;
   draft.signingSecret = "";
   draft.version = 0;

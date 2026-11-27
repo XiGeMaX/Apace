@@ -9,8 +9,10 @@
     "mainNavigation": "Main navigation",
     "useDarkTheme": "Switch to dark mode",
     "useLightTheme": "Switch to light mode",
-    "demoData": "Demo data",
-    "localRuntime": "Local runtime"
+    "localRuntime": "Local runtime",
+    "backendUnavailableTitle": "Apace service unavailable",
+    "backendUnavailableBody": "The local Apace service could not be reached. Make sure the web service is running, then retry.",
+    "retryConnection": "Reconnect"
   },
   "common": {
     "active": "Active",
@@ -711,19 +713,5 @@
     "webhookHeaderNameRequired": "HTTP header names cannot be empty.",
     "webhookHeaderDuplicate": "HTTP header {name} is duplicated.",
     "fullPermissionRisk": "Full access requires risk acknowledgement."
-  },
-  "demo": {
-    "tunnelDesignPreview": "Design preview",
-    "tunnelOrderApi": "Orders API",
-    "tunnelWebhookReplay": "Webhook replay",
-    "publicTimeout": "Public response timed out",
-    "webhookRelease": "Release notification",
-    "webhookAudit": "Audit archive",
-    "webhookEndpointError": "Endpoint returned HTTP 503",
-    "logHealth": "Health check passed. Local 12 ms, public 214 ms.",
-    "logUrl": "Public entry created: https://quiet-forest-17.trycloudflare.com",
-    "logCloudflared": "cloudflared started",
-    "logDegraded": "Public health check failed 3 times. Run state changed to DEGRADED.",
-    "logSsh": "SSH remote forwarding created"
   }
 }
