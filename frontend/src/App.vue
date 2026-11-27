@@ -270,7 +270,6 @@ async function copyMCPToken() {
     <AppHeader
       :active="store.activeView"
       :version="store.version"
-      :demo-mode="store.demoMode"
       @navigate="navigate"
     />
 
@@ -295,6 +294,7 @@ async function copyMCPToken() {
           :tunnels="store.tunnels"
           :providers="store.providers"
           :busy="store.busy"
+          :health-pending="store.healthPending"
           :active-count="store.activeCount"
           :route-online-count="store.routeOnlineCount"
           :attention-count="store.attentionCount"

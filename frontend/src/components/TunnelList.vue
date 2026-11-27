@@ -36,6 +36,7 @@ const props = defineProps<{
   tunnels: TunnelProfile[];
   providers: Provider[];
   busy: Record<string, boolean>;
+  healthPending: Record<string, number>;
   activeCount: number;
   routeOnlineCount: number;
   attentionCount: number;
@@ -557,6 +558,7 @@ async function addHostPorts(group: HostGroup) {
                     :tunnel="tunnel"
                     :providers="providers"
                     :busy="busy"
+                    :health-pending="healthPending"
                     nested
                     removable
                     @edit="(item) => emit('edit', item)"
@@ -581,6 +583,7 @@ async function addHostPorts(group: HostGroup) {
           :tunnel="group.tunnel"
           :providers="providers"
           :busy="busy"
+          :health-pending="healthPending"
           removable
           @edit="(item) => emit('edit', item)"
           @qr="(item, run) => emit('qr', item, run)"

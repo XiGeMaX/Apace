@@ -121,6 +121,7 @@ func allowedPublicURL(raw string) bool {
 		".localtunnel.me",
 		".loca.lt",
 		".serveo.net",
+		".serveousercontent.com",
 		".localhost.run",
 		".lhr.life",
 	} {

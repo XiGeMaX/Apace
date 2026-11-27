@@ -18,6 +18,7 @@ import {
   aggregateRunTone,
   configuredProviderIDs,
   displayUrl,
+  healthRouteKey,
   healthLabel,
   isRunActive,
   latestRunMap,
@@ -39,6 +40,7 @@ const props = withDefaults(
     tunnel: TunnelProfile;
     providers: Provider[];
     busy: Record<string, boolean>;
+    healthPending: Record<string, number>;
     nested?: boolean;
     removable?: boolean;
   }>(),
@@ -145,6 +147,10 @@ function isStarting(providerId: ProviderId, tunnel: TunnelProfile) {
 
 function healthClass(run?: TunnelRun) {
   return `health-score health-score--${(run?.healthState ?? "UNKNOWN").toLowerCase()}`;
+}
+
+function isHealthPending(providerId: ProviderId) {
+  return Boolean(props.healthPending[healthRouteKey(props.tunnel.id, providerId)]);
 }
 
 function isStatic(tunnel: TunnelProfile) {
@@ -339,15 +345,26 @@ function sourceMeta(tunnel: TunnelProfile) {
                   :aria-hidden="!isProviderEnabled(route.providerId)"
                 >
                   <template v-if="isProviderEnabled(route.providerId)">
-                    <strong :class="healthClass(route.run)">
-                      {{ route.run?.healthScore ?? "—" }}
-                    </strong>
-                    <span>
-                      {{ healthLabel(route.run?.healthState) }}
-                      <template v-if="route.run?.lastHealthAt">
-                        · {{ relativeTime(route.run.lastHealthAt) }}
-                      </template>
-                    </span>
+                    <template v-if="isHealthPending(route.providerId)">
+                      <strong
+                        class="health-score health-score--pending"
+                        :aria-label="$t('healthState.checking')"
+                      >
+                        <LoaderCircle class="spin" :size="15" aria-hidden="true" />
+                      </strong>
+                      <span>{{ $t("healthState.checking") }}</span>
+                    </template>
+                    <template v-else>
+                      <strong :class="healthClass(route.run)">
+                        {{ route.run?.healthScore ?? "—" }}
+                      </strong>
+                      <span>
+                        {{ healthLabel(route.run?.healthState) }}
+                        <template v-if="route.run?.lastHealthAt">
+                          · {{ relativeTime(route.run.lastHealthAt) }}
+                        </template>
+                      </span>
+                    </template>
                   </template>
                 </div>
 
@@ -387,7 +404,10 @@ function sourceMeta(tunnel: TunnelProfile) {
                     :label="$t('tunnels.entry.checkProviderHealth')"
                     size="compact"
                     :class="{ spin: busy[`health:${route.run.id}`] }"
-                    :disabled="busy[`health:${route.run.id}`]"
+                    :disabled="
+                      busy[`health:${route.run.id}`] ||
+                      isHealthPending(route.providerId)
+                    "
                     @click="checkRoute(tunnel, route.run)"
                   >
                     <Activity :size="15" />

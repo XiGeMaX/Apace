@@ -9,6 +9,7 @@ import {
 import {
   activeTunnelRuns,
   configuredProviderIDs,
+  healthRouteKey,
   latestRunMap,
   providerNames,
 } from "../lib/format";
@@ -51,6 +52,8 @@ import type {
 } from "../types";
 
 const now = Date.now();
+const demoHealthCheckDelayMs = 3_000;
+const pendingHealthTimeoutMs = 18_000;
 
 function demoTunnelName(id: string): string {
   switch (id) {
@@ -489,6 +492,7 @@ export const useAppStore = defineStore("app", () => {
   const loading = ref(true);
   const demoMode = ref(!backend.available);
   const busy = ref<Record<string, boolean>>({});
+  const healthPending = ref<Record<string, number>>({});
   const toasts = ref<ToastMessage[]>([]);
   const apiToken = ref("");
   const mcpToken = ref("");
@@ -499,6 +503,8 @@ export const useAppStore = defineStore("app", () => {
   const selectedTunnelId = ref("");
   let toastID = 0;
   let eventRefreshTimer: number | undefined;
+  const pendingHealthTimers = new Map<string, number>();
+  const demoHealthTimers = new Map<string, number>();
 
   function localizeDemoRun(run: TunnelRun): TunnelRun {
     const lastError = demoRunError(run.id);
@@ -580,6 +586,7 @@ export const useAppStore = defineStore("app", () => {
     } else if (!tunnels.value.some((tunnel) => tunnel.id === selectedTunnelId.value)) {
       selectedTunnelId.value = tunnels.value[0].id;
     }
+    settleHealthPending();
   }
 
   function useDemoData() {
@@ -669,6 +676,90 @@ export const useAppStore = defineStore("app", () => {
 
   function markBusy(key: string, value: boolean) {
     busy.value = { ...busy.value, [key]: value };
+  }
+
+  function healthKeys(tunnelId: string, providerIds: ProviderId[]): string[] {
+    return providerIds.map((providerId) => healthRouteKey(tunnelId, providerId));
+  }
+
+  function clearHealthPending(keys: string[]) {
+    if (keys.length === 0) return;
+    const next = { ...healthPending.value };
+    for (const key of keys) {
+      delete next[key];
+      const timer = pendingHealthTimers.get(key);
+      if (timer !== undefined) window.clearTimeout(timer);
+      pendingHealthTimers.delete(key);
+      const demoTimer = demoHealthTimers.get(key);
+      if (demoTimer !== undefined) window.clearTimeout(demoTimer);
+      demoHealthTimers.delete(key);
+    }
+    healthPending.value = next;
+  }
+
+  function markHealthPending(tunnelId: string, providerIds: ProviderId[]) {
+    const startedAt = Date.now();
+    const next = { ...healthPending.value };
+    for (const key of healthKeys(tunnelId, providerIds)) {
+      next[key] = startedAt;
+      const existing = pendingHealthTimers.get(key);
+      if (existing !== undefined) window.clearTimeout(existing);
+      pendingHealthTimers.set(
+        key,
+        window.setTimeout(() => clearHealthPending([key]), pendingHealthTimeoutMs),
+      );
+    }
+    healthPending.value = next;
+  }
+
+  function settleHealthPending() {
+    const pending = healthPending.value;
+    const keys = Object.keys(pending);
+    if (keys.length === 0) return;
+    const fresh: string[] = [];
+    for (const tunnel of tunnels.value) {
+      for (const [providerId, run] of latestRunMap(tunnel)) {
+        const key = healthRouteKey(tunnel.id, providerId);
+        const startedAt = pending[key];
+        const checkedAt = run.lastHealthAt ? Date.parse(run.lastHealthAt) : Number.NaN;
+        if (startedAt !== undefined && Number.isFinite(checkedAt) && checkedAt >= startedAt) {
+          fresh.push(key);
+        }
+      }
+    }
+    clearHealthPending(fresh);
+  }
+
+  function scheduleDemoHealthCheck(tunnelId: string, providerIds: ProviderId[]) {
+    const keys = healthKeys(tunnelId, providerIds);
+    const startedAt = healthPending.value[keys[0] ?? ""] ?? Date.now();
+    for (const key of keys) {
+      const existing = demoHealthTimers.get(key);
+      if (existing !== undefined) window.clearTimeout(existing);
+    }
+    const timer = window.setTimeout(() => {
+      const tunnel = tunnels.value.find((item) => item.id === tunnelId);
+      if (!tunnel) {
+        clearHealthPending(keys);
+        return;
+      }
+      const runs = latestRunMap(tunnel);
+      const routeCount = Math.max(configuredProviderIDs(tunnel).length, 1);
+      for (const [index, key] of keys.entries()) {
+        const run = runs.get(providerIds[index]!);
+        if (!run || !["ONLINE", "DEGRADED"].includes(run.state)) continue;
+        const score = 90 + ((index * 3) % Math.min(routeCount + 4, 9));
+        run.healthScore = score;
+        run.healthState = score >= 90 ? "HEALTHY" : "USABLE";
+        run.latencyMs = 160 + index * 58 + Math.round(Math.random() * 80);
+        run.localReachable = true;
+        run.publicReachable = true;
+        run.lastHealthAt = new Date().toISOString();
+        run.lastError = "";
+      }
+      clearHealthPending(keys);
+    }, Math.max(0, demoHealthCheckDelayMs - (Date.now() - startedAt)));
+    for (const key of keys) demoHealthTimers.set(key, timer);
   }
 
   async function uploadStaticSite(files: PendingStaticFile[]): Promise<StaticSite> {
@@ -898,6 +989,9 @@ export const useAppStore = defineStore("app", () => {
 
   async function deleteTunnel(id: string) {
     markBusy(id, true);
+    clearHealthPending(
+      Object.keys(healthPending.value).filter((key) => key.startsWith(`${id}:`)),
+    );
     try {
       if (demoMode.value) {
         tunnels.value = tunnels.value.filter((tunnel) => tunnel.id !== id);
@@ -915,14 +1009,21 @@ export const useAppStore = defineStore("app", () => {
   }
 
   async function startTunnel(id: string, replaceActive = false) {
+    const tunnel = tunnels.value.find((item) => item.id === id);
+    const providerIds = tunnel ? configuredProviderIDs(tunnel) : [];
+    const keys = healthKeys(id, providerIds);
+    markHealthPending(id, providerIds);
+    let succeeded = false;
     markBusy(id, true);
     try {
       if (demoMode.value) {
-        simulateStart(id);
+        const startedProviders = simulateStart(id);
+        scheduleDemoHealthCheck(id, startedProviders);
       } else {
         await backend.startTunnel(id, replaceActive);
         await refresh(false);
       }
+      succeeded = true;
     } catch (error) {
       notify(
         "error",
@@ -930,12 +1031,14 @@ export const useAppStore = defineStore("app", () => {
         localizedErrorMessage(error),
       );
     } finally {
+      if (!succeeded) clearHealthPending(keys);
       markBusy(id, false);
     }
   }
 
   async function stopTunnel(id: string) {
     markBusy(id, true);
+    clearHealthPending(Object.keys(healthPending.value).filter((key) => key.startsWith(`${id}:`)));
     try {
       if (demoMode.value) {
         const tunnel = tunnels.value.find((item) => item.id === id);
@@ -961,15 +1064,22 @@ export const useAppStore = defineStore("app", () => {
   }
 
   async function refreshTunnel(id: string) {
+    const tunnel = tunnels.value.find((item) => item.id === id);
+    const providerIds = tunnel ? configuredProviderIDs(tunnel) : [];
+    const keys = healthKeys(id, providerIds);
+    markHealthPending(id, providerIds);
+    let succeeded = false;
     markBusy(id, true);
     try {
       if (demoMode.value) {
         await new Promise((resolve) => window.setTimeout(resolve, 650));
-        simulateStart(id);
+        const refreshedProviders = simulateStart(id);
+        scheduleDemoHealthCheck(id, refreshedProviders);
       } else {
         await backend.refreshTunnelLink(id);
         await refresh(false);
       }
+      succeeded = true;
       notify(
         "success",
         t("toasts.newLink"),
@@ -982,12 +1092,17 @@ export const useAppStore = defineStore("app", () => {
         localizedErrorMessage(error),
       );
     } finally {
+      if (!succeeded) clearHealthPending(keys);
       markBusy(id, false);
     }
   }
 
   async function refreshTunnelProvider(id: string, providerId: string) {
     const busyKey = `refresh-provider:${id}:${providerId}`;
+    const routeID = providerId as ProviderId;
+    const pendingKeys = healthKeys(id, [routeID]);
+    markHealthPending(id, [routeID]);
+    let succeeded = false;
     markBusy(busyKey, true);
     try {
       if (demoMode.value) {
@@ -997,21 +1112,17 @@ export const useAppStore = defineStore("app", () => {
         if (tunnel && provider?.isEnabled !== false) {
           const runs = [...(tunnel.providerRuns ?? [])];
           const existingIndex = runs.findIndex((run) => run.providerId === providerId);
-          const routeIndex = configuredProviderIDs(tunnel).indexOf(
-            providerId as TunnelProfile["providerId"],
-          );
           const run: TunnelRun = {
             id: crypto.randomUUID(),
             profileId: id,
-            providerId: providerId as TunnelProfile["providerId"],
-            publicUrl: demoPublicURL(providerId as TunnelProfile["providerId"]),
+            providerId: routeID,
+            publicUrl: demoPublicURL(routeID),
             state: "ONLINE",
-            healthScore: 92 + (Math.max(routeIndex, 0) * 3) % 8,
-            healthState: "HEALTHY",
-            latencyMs: 160 + Math.max(routeIndex, 0) * 55,
-            localReachable: true,
-            publicReachable: true,
-            lastHealthAt: new Date().toISOString(),
+            healthScore: 0,
+            healthState: "UNKNOWN",
+            latencyMs: 0,
+            localReachable: false,
+            publicReachable: false,
             startedAt: new Date().toISOString(),
           };
           if (existingIndex >= 0) {
@@ -1022,11 +1133,13 @@ export const useAppStore = defineStore("app", () => {
           tunnel.providerRuns = runs;
           tunnel.currentRun =
             runs.find((candidate) => candidate.providerId === tunnel.providerId) ?? runs[0];
+          scheduleDemoHealthCheck(id, [routeID]);
         }
       } else {
         await backend.refreshTunnelProviderLink(id, providerId);
         await refresh(false);
       }
+      succeeded = true;
       notify(
         "success",
         t("toasts.providerLinkRefreshed", { provider: providerNames[providerId as ProviderId] }),
@@ -1039,6 +1152,7 @@ export const useAppStore = defineStore("app", () => {
         localizedErrorMessage(error),
       );
     } finally {
+      if (!succeeded) clearHealthPending(pendingKeys);
       markBusy(busyKey, false);
     }
   }
@@ -1075,11 +1189,16 @@ export const useAppStore = defineStore("app", () => {
   async function setTunnelEnabled(id: string, enabled: boolean) {
     const tunnel = tunnels.value.find((item) => item.id === id);
     if (!tunnel) return;
+    const providerIds = configuredProviderIDs(tunnel);
+    const keys = healthKeys(id, providerIds);
+    if (enabled) markHealthPending(id, providerIds);
+    let succeeded = false;
     markBusy(id, true);
     try {
       if (demoMode.value) {
         if (enabled) {
-          simulateStart(id);
+          const startedProviders = simulateStart(id);
+          scheduleDemoHealthCheck(id, startedProviders);
           tunnel.version += 1;
           tunnel.updatedAt = new Date().toISOString();
         } else {
@@ -1104,6 +1223,7 @@ export const useAppStore = defineStore("app", () => {
         }
         await refresh(false);
       }
+      succeeded = true;
       notify(
         "success",
         enabled ? t("toasts.tunnelEnabled") : t("toasts.tunnelDisabled"),
@@ -1120,6 +1240,7 @@ export const useAppStore = defineStore("app", () => {
       );
       throw error;
     } finally {
+      if (enabled && !succeeded) clearHealthPending(keys);
       markBusy(id, false);
     }
   }
@@ -1131,6 +1252,7 @@ export const useAppStore = defineStore("app", () => {
     if (providerIds.length <= 1 || !providerIds.includes(providerId)) return;
 
     markBusy(id, true);
+    clearHealthPending(healthKeys(id, [providerId]));
     try {
       if (demoMode.value) {
         const remaining = providerIds.filter((candidate) => candidate !== providerId);
@@ -1919,9 +2041,9 @@ export const useAppStore = defineStore("app", () => {
     return `https://${suffix}-lt.loca.lt`;
   }
 
-  function simulateStart(id: string) {
+  function simulateStart(id: string): ProviderId[] {
     const tunnel = tunnels.value.find((item) => item.id === id);
-    if (!tunnel) return;
+    if (!tunnel) return [];
     const suffix = Math.random().toString(36).slice(2, 8);
     const runs = configuredProviderIDs(tunnel).map((providerId, index): TunnelRun => {
       return {
@@ -1930,12 +2052,11 @@ export const useAppStore = defineStore("app", () => {
         providerId,
         publicUrl: demoPublicURL(providerId, suffix),
         state: "ONLINE",
-        healthScore: 90 + ((index * 3) % 9),
-        healthState: "HEALTHY",
-        latencyMs: 160 + index * 70 + Math.round(Math.random() * 120),
-        localReachable: true,
-        publicReachable: true,
-        lastHealthAt: new Date().toISOString(),
+        healthScore: 0,
+        healthState: "UNKNOWN",
+        latencyMs: 0,
+        localReachable: false,
+        publicReachable: false,
         startedAt: new Date().toISOString(),
       };
     });
@@ -1944,6 +2065,7 @@ export const useAppStore = defineStore("app", () => {
     tunnel.providerRuns = runs;
     tunnel.currentRun = runs[0];
     tunnel.isEnabled = true;
+    return configuredProviderIDs(tunnel);
   }
 
   return {
@@ -1958,6 +2080,7 @@ export const useAppStore = defineStore("app", () => {
     loading,
     demoMode,
     busy,
+    healthPending,
     toasts,
     apiToken,
     mcpToken,

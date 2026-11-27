@@ -7,6 +7,13 @@ export interface MCPPermissionCopy {
   detail: string;
 }
 
+export interface ListenAddressParts {
+  host: string;
+  port: string;
+}
+
+export type ListenAddressIssue = "incomplete" | "invalid-port" | null;
+
 export function mcpPermissionCopy(permission: MCPPermission): MCPPermissionCopy {
   switch (permission) {
     case "ADVANCED":
@@ -35,6 +42,53 @@ export function needsFullPermissionRisk(
   target: MCPPermission,
 ): boolean {
   return target === "FULL" && current !== "FULL";
+}
+
+export function splitListenAddress(listen: string): ListenAddressParts {
+  const normalized = listen.trim();
+  if (!normalized) return { host: "", port: "" };
+
+  if (normalized.startsWith("[")) {
+    const closingBracket = normalized.indexOf("]");
+    if (closingBracket >= 0) {
+      const remainder = normalized.slice(closingBracket + 1);
+      return {
+        host: normalized.slice(1, closingBracket),
+        port: remainder.startsWith(":") ? remainder.slice(1) : "",
+      };
+    }
+  }
+
+  const separator = normalized.lastIndexOf(":");
+  if (separator < 0) return { host: normalized, port: "" };
+  return {
+    host: normalized.slice(0, separator),
+    port: normalized.slice(separator + 1),
+  };
+}
+
+export function listenAddressIssue(host: string, port: string): ListenAddressIssue {
+  const normalizedHost = host.trim();
+  const normalizedPort = port.trim();
+  if (!normalizedHost && !normalizedPort) return null;
+  if (!normalizedHost || !normalizedPort) return "incomplete";
+  if (!/^\d+$/.test(normalizedPort)) return "invalid-port";
+  const number = Number(normalizedPort);
+  if (!Number.isInteger(number) || number < 1 || number > 65535) {
+    return "invalid-port";
+  }
+  return null;
+}
+
+export function joinListenAddress(host: string, port: string): string {
+  if (listenAddressIssue(host, port) !== null) return "";
+  const normalizedHost = host.trim().replace(/^\[(.*)]$/, "$1");
+  const normalizedPort = port.trim();
+  if (!normalizedHost || !normalizedPort) return "";
+  const displayHost = normalizedHost.includes(":")
+    ? `[${normalizedHost}]`
+    : normalizedHost;
+  return `${displayHost}:${normalizedPort}`;
 }
 
 export function interfaceBaseURL(listen: string): string {

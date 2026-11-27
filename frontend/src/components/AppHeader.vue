@@ -7,7 +7,15 @@ import {
   Settings2,
   Sun,
 } from "lucide-vue-next";
-import { computed } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import type { Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { resolvedTheme, toggleTheme } from "../lib/theme";
@@ -21,10 +29,9 @@ interface NavItem {
   icon: Component;
 }
 
-defineProps<{
+const props = defineProps<{
   active: ViewID;
   version: string;
-  demoMode: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -35,6 +42,10 @@ const darkMode = computed(() => resolvedTheme.value === "dark");
 const themeLabel = computed(() =>
   darkMode.value ? t("app.useLightTheme") : t("app.useDarkTheme"),
 );
+const primaryNav = useTemplateRef<HTMLElement>("primaryNav");
+const navIndicator = useTemplateRef<HTMLElement>("navIndicator");
+const indicatorReady = ref(false);
+let navResizeObserver: ResizeObserver | undefined;
 
 const navItems = computed<NavItem[]>(() => [
   { id: "tunnels", label: t("nav.tunnels"), icon: Route },
@@ -42,6 +53,46 @@ const navItems = computed<NavItem[]>(() => [
   { id: "logs", label: t("nav.logs"), icon: ScrollText },
   { id: "settings", label: t("nav.settings"), icon: Settings2 },
 ]);
+
+function updateNavIndicator(reveal = false) {
+  const indicator = navIndicator.value;
+  const activeButton = primaryNav.value?.querySelector<HTMLElement>(
+    `[data-view="${props.active}"]`,
+  );
+  if (!indicator || !activeButton) return;
+  indicator.style.width = `${activeButton.offsetWidth}px`;
+  indicator.style.transform = `translate3d(${activeButton.offsetLeft}px, 0, 0)`;
+  if (reveal) {
+    window.requestAnimationFrame(() => {
+      indicatorReady.value = true;
+    });
+  }
+}
+
+watch(
+  () => props.active,
+  async () => {
+    await nextTick();
+    updateNavIndicator();
+  },
+  { flush: "post" },
+);
+
+onMounted(async () => {
+  await nextTick();
+  updateNavIndicator(true);
+  navResizeObserver = new ResizeObserver(() => updateNavIndicator());
+  if (primaryNav.value) {
+    navResizeObserver.observe(primaryNav.value);
+    primaryNav.value
+      .querySelectorAll<HTMLElement>(".nav-item")
+      .forEach((button) => navResizeObserver?.observe(button));
+  }
+});
+
+onBeforeUnmount(() => {
+  navResizeObserver?.disconnect();
+});
 </script>
 
 <template>
@@ -55,13 +106,24 @@ const navItems = computed<NavItem[]>(() => [
         </div>
       </div>
 
-      <nav class="primary-nav" :aria-label="$t('app.mainNavigation')">
+      <nav
+        ref="primaryNav"
+        class="primary-nav"
+        :aria-label="$t('app.mainNavigation')"
+      >
+        <span
+          ref="navIndicator"
+          class="nav-indicator"
+          :class="{ 'nav-indicator--ready': indicatorReady }"
+          aria-hidden="true"
+        ></span>
         <UiButton
           v-for="item in navItems"
           :key="item.id"
           variant="nav"
           class="nav-item"
           :class="{ 'nav-item--active': active === item.id }"
+          :data-view="item.id"
           :active="active === item.id"
           :aria-label="item.label"
           :aria-current="active === item.id ? 'page' : undefined"
@@ -81,14 +143,6 @@ const navItems = computed<NavItem[]>(() => [
           <Sun v-if="darkMode" :size="16" aria-hidden="true" />
           <Moon v-else :size="16" aria-hidden="true" />
         </UiIconButton>
-        <span
-          class="runtime-chip"
-          :class="{ 'runtime-chip--demo': demoMode }"
-          :title="demoMode ? $t('app.demoData') : $t('app.localBackend')"
-        >
-          <span class="runtime-chip__dot" aria-hidden="true"></span>
-          {{ demoMode ? $t("app.demoData") : $t("app.localBackend") }}
-        </span>
         <span class="version-label machine-value">v{{ version }}</span>
       </div>
     </div>

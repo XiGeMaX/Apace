@@ -46,14 +46,27 @@ func (s SSHRunner) Check(ctx context.Context, config domain.Provider) (domain.Co
 		port = 22
 	}
 	dialer := net.Dialer{Timeout: 5 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if err != nil {
-		status.Message = err.Error()
+	var connectErrors []error
+	for _, candidatePort := range s.connectionPorts(port) {
+		conn, err := dialer.DialContext(
+			ctx,
+			"tcp",
+			net.JoinHostPort(host, strconv.Itoa(candidatePort)),
+		)
+		if err != nil {
+			connectErrors = append(connectErrors, err)
+			continue
+		}
+		_ = conn.Close()
+		status.Available = true
+		status.Message = "SSH endpoint is reachable"
 		return status, nil
 	}
-	_ = conn.Close()
-	status.Available = true
-	status.Message = "SSH endpoint is reachable"
+	if err := errors.Join(connectErrors...); err != nil {
+		status.Message = err.Error()
+	} else {
+		status.Message = "SSH endpoint is unreachable"
+	}
 	return status, nil
 }
 
@@ -74,6 +87,18 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 	config := &ssh.ClientConfig{
 		User:    request.Provider.SSHUser,
 		Timeout: 15 * time.Second,
+		// Serveo and localhost.run accept anonymous sessions through
+		// keyboard-interactive authentication with no credentials.
+		Auth: []ssh.AuthMethod{
+			ssh.KeyboardInteractive(func(
+				_ string,
+				_ string,
+				questions []string,
+				_ []bool,
+			) ([]string, error) {
+				return make([]string, len(questions)), nil
+			}),
+		},
 	}
 	if config.User == "" {
 		config.User = "apace"
@@ -128,13 +153,9 @@ func (s SSHRunner) connect(
 	config *ssh.ClientConfig,
 	verify HostKeyVerifier,
 ) (*ssh.Client, error) {
-	ports := []int{port}
-	if s.ProviderID == domain.ProviderServeo && port == 22 {
-		ports = append(ports, 443)
-	}
 	var connectErrors []error
 	dialer := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	for _, candidatePort := range ports {
+	for _, candidatePort := range s.connectionPorts(port) {
 		address := net.JoinHostPort(host, strconv.Itoa(candidatePort))
 		session.log("INFO", fmt.Sprintf("Connecting to %s", address))
 		conn, err := dialer.DialContext(session.ctx, "tcp", address)
@@ -156,6 +177,14 @@ func (s SSHRunner) connect(
 		return ssh.NewClient(clientConn, channels, requests), nil
 	}
 	return nil, fmt.Errorf("connecting to %s: %w", host, errors.Join(connectErrors...))
+}
+
+func (s SSHRunner) connectionPorts(port int) []int {
+	ports := []int{port}
+	if s.ProviderID == domain.ProviderServeo && port == 22 {
+		ports = append(ports, 443)
+	}
+	return ports
 }
 
 func (s SSHRunner) readBanner(session *session, client *ssh.Client) {

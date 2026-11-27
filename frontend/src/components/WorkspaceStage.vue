@@ -7,6 +7,7 @@ const props = defineProps<{
   labelledBy?: string;
 }>();
 
+const viewOrder: ViewID[] = ["tunnels", "providers", "logs", "settings"];
 const viewport = useTemplateRef<HTMLElement>("viewport");
 const scrollPositions = new Map<ViewID, number>();
 let activeView = props.viewId;
@@ -28,11 +29,10 @@ watch(
     switching = true;
     const nextScroll = scrollPositions.get(nextView) ?? 0;
     const currentScroll = viewport.value?.scrollTop ?? 0;
-    const leavingStage = viewport.value?.querySelector<HTMLElement>(".view-stage");
-    leavingStage?.style.setProperty(
-      "--view-leave-shift",
-      `${nextScroll - currentScroll}px`,
-    );
+    const direction =
+      viewOrder.indexOf(nextView) >= viewOrder.indexOf(previousView) ? 1 : -1;
+    viewport.value?.style.setProperty("--view-enter-x", `${direction * 8}px`);
+    viewport.value?.style.setProperty("--view-leave-x", `${direction * -6}px`);
 
     // Restore before Vue swaps the view so a shorter page cannot first clamp
     // the shared scroll container and pull the layout upward.

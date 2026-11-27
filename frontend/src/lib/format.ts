@@ -82,6 +82,10 @@ export function latestRunMap(tunnel: TunnelProfile): Map<ProviderId, TunnelRun> 
   return runs;
 }
 
+export function healthRouteKey(tunnelId: string, providerId: ProviderId): string {
+  return `${tunnelId}:${providerId}`;
+}
+
 export function isRunActive(run?: TunnelRun): boolean {
   return Boolean(run && ["STARTING", "ONLINE", "DEGRADED", "STOPPING"].includes(run.state));
 }

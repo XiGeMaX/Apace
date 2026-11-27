@@ -10,7 +10,6 @@
     "useDarkTheme": "切换到深色模式",
     "useLightTheme": "切换到浅色模式",
     "demoData": "演示数据",
-    "localBackend": "本地后端",
     "localRuntime": "本地运行环境"
   },
   "common": {
@@ -67,7 +66,8 @@
     "usable": "可用",
     "degraded": "异常",
     "stopped": "已停止",
-    "unknown": "尚未检查"
+    "unknown": "尚未检查",
+    "checking": "正在检测"
   },
   "tunnels": {
     "title": "隧道",
@@ -305,8 +305,12 @@
     "loopbackOnly": "仅限本机回环访问",
     "listenAddress": "监听地址",
     "listenBody": "保存后会重启本机接口；留空保存会停止监听，并同时停用 REST 与 MCP。",
-    "hostAndPort": "主机与端口",
-    "hostAndPortHint": "支持 localhost、127.0.0.1 或 ::1，例如 127.0.0.1:17890。",
+    "listenHost": "主机地址",
+    "listenHostHint": "支持 localhost、127.0.0.1 或 ::1。",
+    "listenPort": "端口",
+    "listenIncomplete": "主机地址和端口需要同时填写，或同时留空以停止监听。",
+    "listenPortInvalid": "端口必须是 1 到 65535 之间的整数。",
+    "dockerListenHint": "Docker 部署请确认宿主机端口已映射到容器内的 Web 端口，通常为 8080:8080。REST 与 MCP 通过该 Web 入口代理访问，不需要额外发布此监听端口。",
     "saveAndApply": "保存并应用",
     "restDescription": "为本机脚本和自动化工具提供版本化控制接口。",
     "baseUrl": "Base URL",

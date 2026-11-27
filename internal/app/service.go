@@ -31,6 +31,8 @@ type IdempotencyRecord = sqlitestore.IdempotencyRecord
 
 type EventSink func(name string, payload any)
 
+const initialHealthCheckDelay = 3 * time.Second
+
 type Options struct {
 	Paths   config.Paths
 	Version string
@@ -503,6 +505,7 @@ func (s *Service) UpdateTunnel(ctx context.Context, id string, input domain.Upda
 		return domain.TunnelProfile{}, domain.ErrConflict
 	}
 	providerIDs := providerIDsForProfile(profile)
+	originalProviderIDs := providerIDs
 	providersChanged := false
 	if input.ProviderIDs != nil {
 		normalized, err := s.normalizeProviderIDsWithPreserved(
@@ -530,7 +533,7 @@ func (s *Service) UpdateTunnel(ctx context.Context, id string, input domain.Upda
 		providersChanged = !sameProviderIDs(providerIDs, normalized)
 		providerIDs = normalized
 	}
-	if providersChanged && active {
+	if providersChanged && active && !containsAllProviderIDs(providerIDs, originalProviderIDs) {
 		return domain.TunnelProfile{}, domain.ErrConflict
 	}
 	if input.IsEnabled != nil && !*input.IsEnabled && active {
@@ -1430,6 +1433,15 @@ func sameProviderIDs(left, right []domain.ProviderID) bool {
 	return true
 }
 
+func containsAllProviderIDs(providerIDs []domain.ProviderID, required []domain.ProviderID) bool {
+	for _, providerID := range required {
+		if !containsProviderID(providerIDs, providerID) {
+			return false
+		}
+	}
+	return true
+}
+
 func isActiveRunState(state domain.RunState) bool {
 	switch state {
 	case domain.RunStarting, domain.RunOnline, domain.RunDegraded, domain.RunStopping:
@@ -1682,6 +1694,13 @@ func (s *Service) startHealthLoop(profileID, runID string) {
 }
 
 func (s *Service) checkHealthLoop(ctx context.Context, profileID, runID string) {
+	timer := time.NewTimer(initialHealthCheckDelay)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return
+	case <-timer.C:
+	}
 	for {
 		profile, err := s.store.Tunnel(ctx, profileID)
 		if err != nil {
@@ -1692,7 +1711,7 @@ func (s *Service) checkHealthLoop(ctx context.Context, profileID, runID string) 
 			return
 		}
 		_, _ = s.runHealthCheck(ctx, profile, run)
-		timer := time.NewTimer(time.Duration(max(5, profile.HealthIntervalSeconds)) * time.Second)
+		timer = time.NewTimer(time.Duration(max(5, profile.HealthIntervalSeconds)) * time.Second)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

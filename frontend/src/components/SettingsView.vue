@@ -38,9 +38,12 @@ import {
 import { formatFileSize } from "../lib/static-files";
 import {
   apiBaseURL,
+  joinListenAddress,
+  listenAddressIssue,
   mcpEndpoint,
   mcpPermissionCopy,
   needsFullPermissionRisk,
+  splitListenAddress,
 } from "../lib/settings";
 import type {
   APISettings,
@@ -100,7 +103,9 @@ const emit = defineEmits<{
 }>();
 const { t, locale } = useI18n();
 
-const apiListen = ref(props.api.listen);
+const initialListen = splitListenAddress(props.api.listen);
+const apiHost = ref(initialListen.host);
+const apiPort = ref(initialListen.port);
 const revealed = ref(false);
 const mcpRevealed = ref(false);
 const permissionDraft = ref<MCPPermission>(props.mcp.permission);
@@ -130,7 +135,9 @@ useBodyScrollLock(() => riskOpen.value || restoreOpen.value);
 watch(
   () => props.api,
   (api) => {
-    apiListen.value = api.listen;
+    const listen = splitListenAddress(api.listen);
+    apiHost.value = listen.host;
+    apiPort.value = listen.port;
   },
 );
 
@@ -201,11 +208,18 @@ onBeforeUnmount(() => {
   if (shell) shell.inert = previousShellInert || restorePreviousShellInert;
 });
 
+const apiListen = computed(() => joinListenAddress(apiHost.value, apiPort.value));
 const baseURL = computed(() => apiBaseURL(apiListen.value));
 const mcpURL = computed(() => mcpEndpoint(apiListen.value));
 const openapiURL = computed(() => (baseURL.value ? `${baseURL.value}/openapi.json` : ""));
 const docsURL = computed(() => (baseURL.value ? `${baseURL.value}/docs` : ""));
-const interfaceDirty = computed(() => apiListen.value.trim() !== props.api.listen);
+const interfaceIssue = computed(() => listenAddressIssue(apiHost.value, apiPort.value));
+const interfaceError = computed(() => {
+  if (interfaceIssue.value === "incomplete") return t("settings.listenIncomplete");
+  if (interfaceIssue.value === "invalid-port") return t("settings.listenPortInvalid");
+  return "";
+});
+const interfaceDirty = computed(() => apiListen.value !== props.api.listen.trim());
 const apiStateTone = computed(() => {
   if (props.api.state === "RUNNING") return "live";
   if (props.api.state === "ERROR") return "error";
@@ -283,7 +297,8 @@ async function showMCPToken() {
 }
 
 function applyInterface() {
-  emit("updateInterface", apiListen.value.trim());
+  if (props.interfaceBusy || interfaceIssue.value) return;
+  emit("updateInterface", apiListen.value);
 }
 
 function choosePermission(value: string) {
@@ -443,30 +458,52 @@ function closeRestoreDialog(force = false) {
             <StatusMark :label="interfaceStateLabel" :tone="interfaceStateTone" compact />
           </div>
         </div>
-        <UiField
-          :label="$t('settings.hostAndPort')"
-          :hint="$t('settings.hostAndPortHint')"
-        >
-          <div class="input-action">
+        <div class="listen-address-editor">
+          <UiField
+            :label="$t('settings.listenHost')"
+            :hint="$t('settings.listenHostHint')"
+          >
             <UiInput
-              v-model="apiListen"
+              v-model="apiHost"
               class="machine-value"
-              placeholder="127.0.0.1:17890"
+              placeholder="127.0.0.1"
               :disabled="interfaceBusy"
               :spellcheck="false"
+              :aria-invalid="Boolean(interfaceError)"
               @keydown.enter.prevent="applyInterface"
             />
-            <UiButton
-              variant="primary"
-              size="compact"
-              :busy="interfaceBusy"
-              @click="applyInterface"
-            >
-              <RadioTower :size="15" aria-hidden="true" />
-              {{ $t("settings.saveAndApply") }}
-            </UiButton>
-          </div>
-        </UiField>
+          </UiField>
+          <UiField :label="$t('settings.listenPort')">
+            <UiInput
+              v-model="apiPort"
+              class="machine-value"
+              input-mode="numeric"
+              placeholder="17890"
+              :disabled="interfaceBusy"
+              :spellcheck="false"
+              :aria-invalid="Boolean(interfaceError)"
+              @keydown.enter.prevent="applyInterface"
+            />
+          </UiField>
+          <UiButton
+            class="listen-address-editor__save"
+            variant="primary"
+            size="compact"
+            :busy="interfaceBusy"
+            :disabled="Boolean(interfaceError) || !interfaceDirty"
+            @click="applyInterface"
+          >
+            <RadioTower :size="15" aria-hidden="true" />
+            {{ $t("settings.saveAndApply") }}
+          </UiButton>
+        </div>
+        <p v-if="interfaceError" class="field-error section-action-error" role="alert">
+          {{ interfaceError }}
+        </p>
+        <div class="interface-mapping-hint">
+          <Info :size="15" aria-hidden="true" />
+          <span>{{ $t("settings.dockerListenHint") }}</span>
+        </div>
       </div>
 
       <div class="interface-protocol">
@@ -698,7 +735,7 @@ function closeRestoreDialog(force = false) {
 
     <details id="settings-webhooks" class="settings-section settings-section--webhooks">
       <summary class="settings-section__summary">
-        <span class="settings-section__glyph settings-section__glyph--webhook">
+        <span class="settings-section__glyph">
           <Webhook :size="18" aria-hidden="true" />
         </span>
         <span class="settings-section__copy">
@@ -722,7 +759,7 @@ function closeRestoreDialog(force = false) {
       <div class="webhook-settings">
         <div class="webhook-settings__heading">
         <div class="webhook-settings__identity">
-          <span class="interface-glyph interface-glyph--webhook">
+          <span class="interface-glyph">
             <Webhook :size="18" aria-hidden="true" />
           </span>
           <div>

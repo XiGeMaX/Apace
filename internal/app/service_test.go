@@ -528,6 +528,67 @@ func TestProviderDisableIsGlobalAndRejectsActiveRoutes(t *testing.T) {
 	}
 }
 
+func TestUpdateTunnelAllowsAddingProviderWhileRouteIsActive(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+
+	entered := make(chan domain.ProviderID, 1)
+	release := make(chan struct{})
+	close(release)
+	service.runners = map[domain.ProviderID]provider.Runner{
+		domain.ProviderCloudflare: blockedRunner{
+			id: domain.ProviderCloudflare, entered: entered, release: release,
+		},
+	}
+	profile, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "active provider addition",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartTunnel(ctx, profile.ID, domain.StartTunnelInput{}); err != nil {
+		t.Fatal(err)
+	}
+
+	active, err := service.GetTunnel(ctx, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := service.UpdateTunnel(ctx, profile.ID, domain.UpdateTunnelInput{
+		ProviderIDs: []domain.ProviderID{
+			domain.ProviderCloudflare,
+			domain.ProviderServeo,
+		},
+		Version: active.Version,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameProviderIDs(
+		added.ProviderIDs,
+		[]domain.ProviderID{domain.ProviderCloudflare, domain.ProviderServeo},
+	) {
+		t.Fatalf("providerIds after addition = %v", added.ProviderIDs)
+	}
+	if run := runForProvider(added.ProviderRuns, domain.ProviderCloudflare); !isActive(run) {
+		t.Fatalf("active cloudflare route changed during provider addition: %+v", added.ProviderRuns)
+	}
+
+	if _, err := service.UpdateTunnel(ctx, profile.ID, domain.UpdateTunnelInput{
+		ProviderIDs: []domain.ProviderID{domain.ProviderServeo},
+		Version:     added.Version,
+	}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("removing active provider error = %v, want conflict", err)
+	}
+}
+
 func TestRefreshTunnelProviderLinkOnlyRestartsSelectedRoute(t *testing.T) {
 	service := newTestService(t)
 	defer service.Close()

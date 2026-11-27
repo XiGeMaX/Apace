@@ -76,6 +76,14 @@ sha256_file() {
 	fi
 }
 
+sign_macos_app() {
+	local app="$1"
+
+	printf 'applying temporary macOS signature to %s\n' "$app"
+	codesign --force --sign - "$app"
+	codesign --verify --deep --strict --verbose=2 "$app"
+}
+
 download_checked() {
 	local url="$1"
 	local destination="$2"
@@ -360,9 +368,11 @@ EOF
 			exit 1
 		fi
 		printf 'APPL????' >"$app_dir/Contents/PkgInfo"
+		sign_macos_app "$app_dir"
+		dmg="$out_dir/apace_${version}_${goos}_${goarch}.dmg"
 		hdiutil create -quiet -volname "Apace $version ($goarch)" \
 			-srcfolder "$desktop_stage" -ov -format UDZO \
-			"$out_dir/apace_${version}_${goos}_${goarch}.dmg"
+			"$dmg"
 	elif [[ "$goos" == "windows" ]]; then
 		if [[ ! -s "$root/cmd/apace-desktop/rsrc_windows_${goarch}.syso" ]]; then
 			printf 'missing Windows resource for %s; run "make logo"\n' "$goarch" >&2

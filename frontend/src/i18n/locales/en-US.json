@@ -10,7 +10,6 @@
     "useDarkTheme": "Switch to dark mode",
     "useLightTheme": "Switch to light mode",
     "demoData": "Demo data",
-    "localBackend": "Local backend",
     "localRuntime": "Local runtime"
   },
   "common": {
@@ -67,7 +66,8 @@
     "usable": "Usable",
     "degraded": "Unhealthy",
     "stopped": "Stopped",
-    "unknown": "Not checked"
+    "unknown": "Not checked",
+    "checking": "Checking"
   },
   "tunnels": {
     "title": "Tunnels",
@@ -305,8 +305,12 @@
     "loopbackOnly": "Loopback access only",
     "listenAddress": "Listen address",
     "listenBody": "Saving restarts the local interfaces. Saving an empty address stops listening and disables both REST and MCP.",
-    "hostAndPort": "Host and port",
-    "hostAndPortHint": "Supports localhost, 127.0.0.1, or ::1, for example 127.0.0.1:17890.",
+    "listenHost": "Host",
+    "listenHostHint": "Supports localhost, 127.0.0.1, or ::1.",
+    "listenPort": "Port",
+    "listenIncomplete": "Enter both a host and a port, or leave both empty to stop listening.",
+    "listenPortInvalid": "The port must be an integer from 1 to 65535.",
+    "dockerListenHint": "For Docker, confirm that a host port is mapped to the container web port, usually 8080:8080. REST and MCP are proxied through that web entry, so this listener port does not need a separate mapping.",
     "saveAndApply": "Save and apply",
     "restDescription": "Provides a versioned control interface for local scripts and automation.",
     "baseUrl": "Base URL",

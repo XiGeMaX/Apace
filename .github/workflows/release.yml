@@ -142,6 +142,7 @@ jobs:
                 hdiutil attach "$package" -nobrowse -readonly -mountpoint "$mount_dir" >/dev/null
                 test -f "$mount_dir/Apace.app/Contents/Resources/apace.icns"
                 test "$(plutil -extract CFBundleIconFile raw "$mount_dir/Apace.app/Contents/Info.plist")" = "apace.icns"
+                codesign --verify --deep --strict --verbose=2 "$mount_dir/Apace.app"
                 hdiutil detach "$mount_dir" >/dev/null
                 ;;
               windows)

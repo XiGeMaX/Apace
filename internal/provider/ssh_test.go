@@ -72,7 +72,55 @@ func TestSSHRunnerRequestsLocalhostRemoteForward(t *testing.T) {
 	}
 }
 
+func TestSSHRunnerSupportsAnonymousKeyboardInteractiveAuth(t *testing.T) {
+	host, port, requests := startKeyboardInteractiveForwardTestServer(t)
+	runner := SSHRunner{ProviderID: domain.ProviderLocalhostRun, Name: "localhost.run"}
+	session, err := runner.Start(context.Background(), StartRequest{
+		Profile: domain.TunnelProfile{LocalURL: "http://127.0.0.1:8080"},
+		Provider: domain.Provider{
+			ID:      domain.ProviderLocalhostRun,
+			SSHHost: host,
+			SSHPort: port,
+			SSHUser: "nokey",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = session.Stop(ctx)
+	}()
+
+	select {
+	case <-requests:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSH server did not receive a tcpip-forward request")
+	}
+}
+
 func startForwardTestServer(t *testing.T) (string, int, <-chan forwardedPortRequest) {
+	t.Helper()
+	return startForwardTestServerWithConfig(t, &ssh.ServerConfig{NoClientAuth: true})
+}
+
+func startKeyboardInteractiveForwardTestServer(t *testing.T) (string, int, <-chan forwardedPortRequest) {
+	t.Helper()
+	return startForwardTestServerWithConfig(t, &ssh.ServerConfig{
+		KeyboardInteractiveCallback: func(
+			ssh.ConnMetadata,
+			ssh.KeyboardInteractiveChallenge,
+		) (*ssh.Permissions, error) {
+			return &ssh.Permissions{}, nil
+		},
+	})
+}
+
+func startForwardTestServerWithConfig(
+	t *testing.T,
+	config *ssh.ServerConfig,
+) (string, int, <-chan forwardedPortRequest) {
 	t.Helper()
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -82,7 +130,6 @@ func startForwardTestServer(t *testing.T) (string, int, <-chan forwardedPortRequ
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := &ssh.ServerConfig{NoClientAuth: true}
 	config.AddHostKey(signer)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

@@ -77,6 +77,7 @@ func TestAllowedPublicURL(t *testing.T) {
 		{name: "cloudflare", url: "https://demo.trycloudflare.com", want: true},
 		{name: "localtunnel", url: "https://demo.loca.lt", want: true},
 		{name: "serveo", url: "https://demo.serveo.net", want: true},
+		{name: "serveo user content", url: "https://demo.serveousercontent.com", want: true},
 		{name: "localhost run", url: "https://demo.lhr.life", want: true},
 		{name: "http rejected", url: "http://demo.trycloudflare.com", want: false},
 		{name: "arbitrary host rejected", url: "https://example.com", want: false},

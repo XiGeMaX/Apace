@@ -3,9 +3,12 @@ import {
   apiBaseURL,
   formatBackupSize,
   interfaceBaseURL,
+  joinListenAddress,
+  listenAddressIssue,
   mcpEndpoint,
   mcpPermissionCopy,
   needsFullPermissionRisk,
+  splitListenAddress,
 } from "./settings";
 
 describe("MCP settings", () => {
@@ -33,6 +36,33 @@ describe("MCP settings", () => {
     expect(interfaceBaseURL("")).toBe("");
     expect(apiBaseURL("   ")).toBe("");
     expect(mcpEndpoint("")).toBe("");
+  });
+
+  it("splits and joins host and port without losing IPv6 brackets", () => {
+    expect(splitListenAddress("127.0.0.1:17890")).toEqual({
+      host: "127.0.0.1",
+      port: "17890",
+    });
+    expect(splitListenAddress("[::1]:17890")).toEqual({
+      host: "::1",
+      port: "17890",
+    });
+    expect(splitListenAddress("localhost:8080")).toEqual({
+      host: "localhost",
+      port: "8080",
+    });
+    expect(joinListenAddress("::1", "17890")).toBe("[::1]:17890");
+    expect(joinListenAddress("localhost", "17890")).toBe("localhost:17890");
+  });
+
+  it("requires a complete valid port or a fully empty listener", () => {
+    expect(listenAddressIssue("", "")).toBeNull();
+    expect(listenAddressIssue("127.0.0.1", "")).toBe("incomplete");
+    expect(listenAddressIssue("", "17890")).toBe("incomplete");
+    expect(listenAddressIssue("127.0.0.1", "not-a-port")).toBe("invalid-port");
+    expect(listenAddressIssue("127.0.0.1", "0")).toBe("invalid-port");
+    expect(listenAddressIssue("127.0.0.1", "65536")).toBe("invalid-port");
+    expect(joinListenAddress("127.0.0.1", "")).toBe("");
   });
 
   it("formats backup sizes for compact display", () => {

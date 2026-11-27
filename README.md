@@ -167,7 +167,7 @@ docker compose up --build -d
 | --- | --- | --- | --- | --- |
 | 1 | Cloudflare Quick Tunnel | 托管或本地文件 | `*.trycloudflare.com` | 官方临时隧道，默认首选；支持检查、安装、更新、选择外部 `cloudflared` 和回滚上一版本。 |
 | 2 | localtunnel | 内置 | `*.loca.lt`、`*.localtunnel.me` | 内置 Go 客户端，直接向 localtunnel 公共服务申请隧道。 |
-| 3 | Serveo | 内置 SSH | `*.serveo.net` | 内置 SSH 客户端，通过 `serveo.net` 建立远端转发。 |
+| 3 | Serveo | 内置 SSH | `*.serveo.net`、`*.serveousercontent.com` | 内置 SSH 客户端，通过 `serveo.net` 建立远端转发。 |
 | 4 | localhost.run | 内置 SSH | `*.localhost.run`、`*.lhr.life` | 内置 SSH 客户端，通过 `localhost.run` 建立远端转发。 |
 
 服务商核心有三种模式：
@@ -414,6 +414,7 @@ docker compose start apace
 | 公网连续失败但进程仍在 | 这是 `DEGRADED` 的设计目标。检查公网域名、服务商状态和本地响应，Apace 不会自动切换链接。 |
 | Cloudflare 提示未安装 | 在服务商页面检查核心，再安装托管版本；也可选择本地 `cloudflared` 文件。更新会验证官方 SHA-256。 |
 | SSH 服务商拒绝连接 | 检查 `serveo.net` 或 `localhost.run` 的 SSH 可达性，并确认主机指纹没有被意外变更。 |
+| Docker 中 Serveo 或 localhost.run 失败 | Serveo 会优先尝试 SSH `22` 并在连接失败时回退到 `443`；localhost.run 需要容器可访问出站 SSH `22`。若目标是宿主机服务，目标地址必须使用 `host.docker.internal`，不能使用容器内的 `127.0.0.1`。 |
 | 数据目录写入失败 | 使用示例中的 `user: "0:0"`，或把宿主机目录所有者改为 UID `10001` 后使用镜像默认用户。 |
 
 ## 开发与构建
@@ -511,6 +512,10 @@ macOS 的 `.app` 内置 `apace.icns` 并由 `CFBundleIconFile` 引用；Windows
 CPU 架构的原生 Linux 机器或 CI runner 上执行。默认同时生成 `SHA256SUMS`，
 发布工作流会在合并全部平台后统一生成一次校验和。
 
+macOS `.app` 在生成 DMG 前会执行一次 ad-hoc 临时签名，修复构建产物自身的
+Bundle 签名错误。临时签名不包含 Developer ID、时间戳或 Apple 公证，下载版
+仍可能被 Gatekeeper 拦截并需要用户手动放行。
+
 Web 运行时只用于 Docker 镜像，不再为 macOS、Windows 或 Linux 生成独立 Web 包。
 
 推送与 `VERSION` 完全一致的 `v*` 标签后，GitHub Actions 会：
@@ -539,7 +544,9 @@ xigemax/apace:latest
 xigemax/apace:0.8.5
 ```
 
-桌面发布包不签名，macOS 构建也不经过 notarization。请先核对 `SHA256SUMS`，再按操作系统提示放行；不要通过关闭 Gatekeeper、SmartScreen 或系统完整性保护来规避验证。
+`com.apple.quarantine` 由用户所在 Mac 在下载完成后添加，GitHub Actions
+无法在发布端清除或影响该属性。请先核对 `SHA256SUMS`，再按操作系统提示放行；
+不要通过关闭 Gatekeeper、SmartScreen 或系统完整性保护来规避验证。
 
 ## 项目结构
 
