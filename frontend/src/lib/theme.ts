@@ -1,20 +1,48 @@
 import { ref } from "vue";
 
 export type Theme = "light" | "dark";
+export type ThemePreference = Theme | "system";
 
 export const themeStorageKey = "apace.theme";
 
+export const systemTheme = ref<Theme>("light");
+export const themePreference = ref<ThemePreference>("system");
 export const resolvedTheme = ref<Theme>("light");
 
 let initialized = false;
 let mediaQuery: MediaQueryList | undefined;
 
 export function resolveTheme(
-  storedTheme: string | null | undefined,
+  preference: string | null | undefined,
   prefersDark: boolean,
 ): Theme {
-  if (storedTheme === "light" || storedTheme === "dark") return storedTheme;
+  const normalized = normalizeThemePreference(preference);
+  if (normalized !== "system") return normalized;
   return prefersDark ? "dark" : "light";
+}
+
+export function normalizeThemePreference(
+  preference: string | null | undefined,
+): ThemePreference {
+  if (
+    preference === "system" ||
+    preference === "light" ||
+    preference === "dark"
+  ) {
+    return preference;
+  }
+  return "system";
+}
+
+export function nextThemePreference(
+  preference: ThemePreference,
+  currentSystemTheme: Theme,
+): ThemePreference {
+  if (preference === "system") {
+    return currentSystemTheme === "dark" ? "light" : "dark";
+  }
+  if (preference === currentSystemTheme) return "system";
+  return currentSystemTheme;
 }
 
 export function initTheme(): void {
@@ -25,39 +53,45 @@ export function initTheme(): void {
   mediaQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
 
   const sync = () => {
-    const storedTheme = readStoredTheme();
-    applyTheme(resolveTheme(storedTheme, mediaQuery?.matches ?? false));
+    systemTheme.value = mediaQuery?.matches ? "dark" : "light";
+    applyThemePreference(readStoredTheme());
   };
 
   sync();
-  mediaQuery?.addEventListener("change", () => {
-    if (readStoredTheme() === undefined) sync();
-  });
+  mediaQuery?.addEventListener("change", sync);
   window.addEventListener("storage", (event) => {
     if (event.key === themeStorageKey) sync();
   });
 }
 
 export function toggleTheme(): void {
-  const nextTheme: Theme = resolvedTheme.value === "dark" ? "light" : "dark";
-  applyTheme(nextTheme);
+  const nextPreference = nextThemePreference(
+    themePreference.value,
+    systemTheme.value,
+  );
+  applyThemePreference(nextPreference);
   try {
-    window.localStorage.setItem(themeStorageKey, nextTheme);
+    window.localStorage.setItem(themeStorageKey, nextPreference);
   } catch {
-    // The selected theme still applies for this session when storage is unavailable.
+    // The selected preference still applies for this session without storage.
   }
 }
 
-function readStoredTheme(): Theme | undefined {
+function readStoredTheme(): ThemePreference {
   try {
-    const value = window.localStorage.getItem(themeStorageKey);
-    return value === "light" || value === "dark" ? value : undefined;
+    return normalizeThemePreference(window.localStorage.getItem(themeStorageKey));
   } catch {
-    return undefined;
+    return "system";
   }
 }
 
-function applyTheme(theme: Theme): void {
+function applyThemePreference(preference: ThemePreference): void {
+  themePreference.value = preference;
+  const prefersDark = systemTheme.value === "dark";
+  applyResolvedTheme(resolveTheme(preference, prefersDark));
+}
+
+function applyResolvedTheme(theme: Theme): void {
   resolvedTheme.value = theme;
   const root = document.documentElement;
   root.dataset.theme = theme;

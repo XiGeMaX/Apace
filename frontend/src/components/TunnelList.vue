@@ -380,16 +380,6 @@ async function addHostPorts(group: HostGroup) {
         <p v-else>{{ $t("tunnels.emptyIntro") }}</p>
       </div>
       <div class="view-header__actions">
-        <StatusMark
-          v-if="tunnels.length"
-          :label="
-            attentionCount
-              ? $t('tunnels.attentionLabel', { count: attentionCount })
-              : $t('tunnels.stableLabel')
-          "
-          :tone="attentionCount ? 'warn' : 'live'"
-          compact
-        />
         <UiButton variant="primary" @click="emit('create')">
           <Plus class="button-plus" :size="16" aria-hidden="true" />
           {{ $t("tunnels.create") }}

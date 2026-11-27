@@ -522,7 +522,8 @@ export const useAppStore = defineStore("app", () => {
     const keys = healthKeys(id, providerIds);
     markHealthPending(id, providerIds);
     let succeeded = false;
-    markBusy(id, true);
+    const busyKey = `refresh:${id}`;
+    markBusy(busyKey, true);
     try {
       await backend.refreshTunnelLink(id);
       await refresh(false);
@@ -540,7 +541,7 @@ export const useAppStore = defineStore("app", () => {
       );
     } finally {
       if (!succeeded) clearHealthPending(keys);
-      markBusy(id, false);
+      markBusy(busyKey, false);
     }
   }
 
@@ -596,7 +597,8 @@ export const useAppStore = defineStore("app", () => {
     const keys = healthKeys(id, providerIds);
     if (enabled) markHealthPending(id, providerIds);
     let succeeded = false;
-    markBusy(id, true);
+    const busyKey = `toggle:${id}`;
+    markBusy(busyKey, true);
     try {
       if (enabled) {
         await backend.setTunnelEnabled(id, true);
@@ -624,7 +626,7 @@ export const useAppStore = defineStore("app", () => {
       throw error;
     } finally {
       if (enabled && !succeeded) clearHealthPending(keys);
-      markBusy(id, false);
+      markBusy(busyKey, false);
     }
   }
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import { enterView, leaveView } from "../lib/motion";
 import type { ViewID } from "../types";
 
 const props = defineProps<{
@@ -14,6 +15,7 @@ let activeView = props.viewId;
 let restoreFrame = 0;
 let settleFrame = 0;
 let switching = false;
+let viewDirection = 1;
 
 function rememberScroll() {
   if (!viewport.value || switching) return;
@@ -31,8 +33,7 @@ watch(
     const currentScroll = viewport.value?.scrollTop ?? 0;
     const direction =
       viewOrder.indexOf(nextView) >= viewOrder.indexOf(previousView) ? 1 : -1;
-    viewport.value?.style.setProperty("--view-enter-x", `${direction * 8}px`);
-    viewport.value?.style.setProperty("--view-leave-x", `${direction * -6}px`);
+    viewDirection = direction;
 
     // Restore before Vue swaps the view so a shorter page cannot first clamp
     // the shared scroll container and pull the layout upward.
@@ -54,6 +55,14 @@ watch(
   { flush: "sync" },
 );
 
+function onEnter(element: Element, done: () => void) {
+  enterView(element, viewDirection, done);
+}
+
+function onLeave(element: Element, done: () => void) {
+  leaveView(element, viewDirection, done);
+}
+
 onBeforeUnmount(() => {
   window.cancelAnimationFrame(restoreFrame);
   window.cancelAnimationFrame(settleFrame);
@@ -70,7 +79,12 @@ onBeforeUnmount(() => {
     @scroll.passive="rememberScroll"
   >
     <div class="view-frame">
-      <Transition name="view-swap">
+      <Transition
+        name="view-swap"
+        :css="false"
+        @enter="onEnter"
+        @leave="onLeave"
+      >
         <div :key="viewId" class="view-stage">
           <slot />
         </div>

@@ -69,6 +69,16 @@ let known = false;
 const providerEnabled = computed(
   () => new Map(props.providers.map((provider) => [provider.id, provider.isEnabled !== false])),
 );
+const tunnelActionBusy = computed(
+  () =>
+    Boolean(
+      props.busy[props.tunnel.id] ||
+        props.busy[toggleBusyKey(props.tunnel.id)] ||
+        props.busy[refreshBusyKey(props.tunnel.id)],
+    ),
+);
+const tunnelToggleBusy = computed(() => Boolean(props.busy[toggleBusyKey(props.tunnel.id)]));
+const tunnelRefreshBusy = computed(() => Boolean(props.busy[refreshBusyKey(props.tunnel.id)]));
 
 watch(
   () =>
@@ -119,6 +129,14 @@ function isProviderEnabled(providerId: ProviderId) {
 
 function providerRefreshKey(tunnel: TunnelProfile, providerId: ProviderId) {
   return `refresh-provider:${tunnel.id}:${providerId}`;
+}
+
+function toggleBusyKey(tunnelId: string) {
+  return `toggle:${tunnelId}`;
+}
+
+function refreshBusyKey(tunnelId: string) {
+  return `refresh:${tunnelId}`;
 }
 
 function refreshProvider(tunnel: TunnelProfile, providerId: ProviderId) {
@@ -237,22 +255,79 @@ function sourceMeta(tunnel: TunnelProfile) {
         </span>
       </div>
 
-      <UiIconButton
-        class="tunnel-disclosure"
-        :label="
-          expanded
-            ? $t('tunnels.entry.collapse', { name: tunnel.name })
-            : $t('tunnels.entry.expand', { name: tunnel.name })
-        "
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        <ChevronDown
-          class="tunnel-disclosure__icon"
-          :class="{ 'tunnel-disclosure__icon--open': expanded }"
-          :size="17"
-        />
-      </UiIconButton>
+      <div class="tunnel-entry__header-actions">
+        <UiIconButton
+          :label="$t('tunnels.entry.editTunnel')"
+          size="compact"
+          :disabled="tunnelActionBusy"
+          @click="emit('edit', tunnel)"
+        >
+          <Pencil :size="15" />
+        </UiIconButton>
+
+        <Transition name="tunnel-action">
+          <UiIconButton
+            v-if="tunnel.isEnabled"
+            :label="$t('tunnels.entry.refreshAllLinks')"
+            size="compact"
+            :disabled="tunnelActionBusy"
+            :aria-busy="tunnelRefreshBusy"
+            @click="emit('refresh', tunnel.id)"
+          >
+            <RefreshCw :class="{ spin: tunnelRefreshBusy }" :size="15" />
+          </UiIconButton>
+        </Transition>
+
+        <UiIconButton
+          v-if="removable"
+          :label="$t('tunnels.entry.deleteTunnel')"
+          tone="danger"
+          size="compact"
+          :disabled="tunnelActionBusy"
+          @click="emit('remove', tunnel.id)"
+        >
+          <Trash2 :size="15" />
+        </UiIconButton>
+
+        <span class="tunnel-entry__action-divider" aria-hidden="true"></span>
+
+        <UiIconButton
+          class="tunnel-power"
+          :class="{ 'tunnel-power--on': tunnel.isEnabled }"
+          :label="
+            tunnel.isEnabled
+              ? $t('tunnels.entry.disableTunnel')
+              : $t('tunnels.entry.enableTunnel')
+          "
+          :tone="tunnel.isEnabled ? 'default' : 'start'"
+          size="compact"
+          :aria-pressed="tunnel.isEnabled"
+          :aria-busy="tunnelToggleBusy"
+          :disabled="tunnelActionBusy"
+          @click="emit('toggleEnabled', tunnel.id, !tunnel.isEnabled)"
+        >
+          <LoaderCircle v-if="tunnelToggleBusy" class="spin" :size="16" />
+          <Power v-else :size="16" />
+        </UiIconButton>
+
+        <UiIconButton
+          class="tunnel-disclosure"
+          :label="
+            expanded
+              ? $t('tunnels.entry.collapse', { name: tunnel.name })
+              : $t('tunnels.entry.expand', { name: tunnel.name })
+          "
+          size="compact"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          <ChevronDown
+            class="tunnel-disclosure__icon"
+            :class="{ 'tunnel-disclosure__icon--open': expanded }"
+            :size="17"
+          />
+        </UiIconButton>
+      </div>
     </header>
 
     <div
@@ -268,15 +343,6 @@ function sourceMeta(tunnel: TunnelProfile) {
               <span>{{ originLabel(tunnel) }}</span>
               <strong class="machine-value">{{ originValue(tunnel) }}</strong>
               <small v-if="isStatic(tunnel)">{{ sourceMeta(tunnel) }}</small>
-              <UiButton
-                variant="inline"
-                class="tunnel-edit-action"
-                :aria-label="$t('tunnels.entry.editTunnel')"
-                @click="emit('edit', tunnel)"
-              >
-                <Pencil :size="13" aria-hidden="true" />
-                <span>{{ $t("tunnels.entry.editTunnel") }}</span>
-              </UiButton>
             </div>
 
             <div class="provider-route-list">
@@ -426,7 +492,7 @@ function sourceMeta(tunnel: TunnelProfile) {
                     size="compact"
                     :aria-busy="Boolean(busy[providerRefreshKey(tunnel, route.providerId)])"
                     :disabled="
-                      busy[tunnel.id] ||
+                      tunnelActionBusy ||
                       busy[providerRefreshKey(tunnel, route.providerId)]
                     "
                     @click="refreshProvider(tunnel, route.providerId)"
@@ -446,7 +512,7 @@ function sourceMeta(tunnel: TunnelProfile) {
                     tone="danger"
                     size="compact"
                     :disabled="
-                      busy[tunnel.id] ||
+                      tunnelActionBusy ||
                       busy[providerRefreshKey(tunnel, route.providerId)]
                     "
                     @click="emit('removeProvider', tunnel.id, route.providerId)"
@@ -456,45 +522,6 @@ function sourceMeta(tunnel: TunnelProfile) {
                 </div>
               </div>
             </div>
-          </div>
-
-          <div class="tunnel-actions">
-            <UiIconButton
-              class="tunnel-power"
-              :class="{ 'tunnel-power--on': tunnel.isEnabled }"
-              :label="
-                tunnel.isEnabled
-                  ? $t('tunnels.entry.disableTunnel')
-                  : $t('tunnels.entry.enableTunnel')
-              "
-              :tone="tunnel.isEnabled ? 'default' : 'start'"
-              :aria-pressed="tunnel.isEnabled"
-              :disabled="busy[tunnel.id]"
-              @click="emit('toggleEnabled', tunnel.id, !tunnel.isEnabled)"
-            >
-              <LoaderCircle v-if="busy[tunnel.id]" class="spin" :size="16" />
-              <Power v-else :size="16" />
-            </UiIconButton>
-            <Transition name="tunnel-action">
-              <UiIconButton
-                v-if="tunnel.isEnabled"
-                :label="$t('tunnels.entry.refreshAllLinks')"
-                :disabled="busy[tunnel.id]"
-                :aria-busy="Boolean(busy[tunnel.id])"
-                @click="emit('refresh', tunnel.id)"
-              >
-                <RefreshCw :class="{ spin: busy[tunnel.id] }" :size="16" />
-              </UiIconButton>
-            </Transition>
-            <UiIconButton
-              v-if="removable"
-              :label="$t('tunnels.entry.deleteTunnel')"
-              tone="danger"
-              :disabled="busy[tunnel.id]"
-              @click="emit('remove', tunnel.id)"
-            >
-              <Trash2 :size="16" />
-            </UiIconButton>
           </div>
         </div>
       </div>

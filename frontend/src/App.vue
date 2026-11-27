@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "./stores/app";
 import { useBodyScrollLock } from "./lib/scroll-lock";
 import { localizedErrorMessage } from "./lib/errors";
 import { restoreFocus as restoreElementFocus } from "./lib/focus";
+import { installGlobalMotion } from "./lib/motion";
 import { providerNames } from "./lib/format";
 import type { PendingStaticFile } from "./lib/static-files";
 import type {
@@ -18,6 +27,7 @@ import AppHeader from "./components/AppHeader.vue";
 import ToastStack from "./components/ToastStack.vue";
 import TunnelList from "./components/TunnelList.vue";
 import WorkspaceStage from "./components/WorkspaceStage.vue";
+import UiButton from "./ui/UiButton.vue";
 import UiConfirmDialog from "./ui/UiConfirmDialog.vue";
 import UiLoadingView from "./ui/UiLoadingView.vue";
 
@@ -49,6 +59,7 @@ const QrDialog = defineAsyncComponent({
 
 const { t } = useI18n();
 const store = useAppStore();
+const appShell = useTemplateRef<HTMLElement>("app-shell");
 const drawerOpen = ref(false);
 const editingTunnel = ref<TunnelProfile>();
 const qrMounted = ref(false);
@@ -62,6 +73,7 @@ const drawerMounted = ref(false);
 let drawerSession = 0;
 let drawerReturnFocus: HTMLElement | null = null;
 let qrReturnFocus: HTMLElement | null = null;
+let disposeGlobalMotion: (() => void) | undefined;
 
 const drawerSaving = computed(() =>
   editingTunnel.value ? Boolean(store.busy[editingTunnel.value.id]) : Boolean(store.busy.create),
@@ -90,7 +102,14 @@ const overlayOpen = computed(
 useBodyScrollLock(() => overlayOpen.value);
 
 onMounted(() => {
+  if (appShell.value) {
+    disposeGlobalMotion = installGlobalMotion(appShell.value);
+  }
   void store.init();
+});
+
+onBeforeUnmount(() => {
+  disposeGlobalMotion?.();
 });
 
 watch(
@@ -275,10 +294,9 @@ async function copyMCPToken() {
 
 <template>
   <a class="skip-link" href="#main-content">{{ $t("app.skipToContent") }}</a>
-  <div class="app-shell" :inert="overlayOpen">
+  <div ref="app-shell" class="app-shell" :inert="overlayOpen">
     <AppHeader
       :active="store.activeView"
-      :version="store.version"
       @navigate="navigate"
     />
 

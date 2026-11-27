@@ -2,6 +2,7 @@
 import { Check, ChevronDown } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { enterPopover, leavePopover } from "../lib/motion";
 
 export interface SelectOption {
   value: string | number;
@@ -290,7 +291,12 @@ onBeforeUnmount(() => {
     </button>
 
     <Teleport to="body">
-      <Transition name="select-pop">
+      <Transition
+        name="select-pop"
+        :css="false"
+        @enter="enterPopover"
+        @leave="leavePopover"
+      >
         <div
           v-if="open"
           :id="listboxID"

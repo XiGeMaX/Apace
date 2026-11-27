@@ -6,15 +6,18 @@ import {
   ScrollText,
   Settings2,
   Sun,
+  SunMoon,
 } from "lucide-vue-next";
-import {
-  computed,
-  useTemplateRef,
-} from "vue";
+import { computed, useTemplateRef } from "vue";
 import type { Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { useSlidingIndicator } from "../composables/useSlidingIndicator";
-import { resolvedTheme, toggleTheme } from "../lib/theme";
+import {
+  nextThemePreference,
+  systemTheme,
+  themePreference,
+  toggleTheme,
+} from "../lib/theme";
 import type { ViewID } from "../types";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -27,17 +30,30 @@ interface NavItem {
 
 const props = defineProps<{
   active: ViewID;
-  version: string;
 }>();
 
 const emit = defineEmits<{
   navigate: [view: ViewID];
 }>();
 const { t } = useI18n();
-const darkMode = computed(() => resolvedTheme.value === "dark");
-const themeLabel = computed(() =>
-  darkMode.value ? t("app.useLightTheme") : t("app.useDarkTheme"),
+const nextPreference = computed(() =>
+  nextThemePreference(themePreference.value, systemTheme.value),
 );
+const themeLabel = computed(() => {
+  const mode =
+    themePreference.value === "system"
+      ? t("app.themeFollowSystem")
+      : themePreference.value === "light"
+        ? t("app.themeFixedLight")
+        : t("app.themeFixedDark");
+  const action =
+    nextPreference.value === "system"
+      ? t("app.useSystemTheme")
+      : nextPreference.value === "light"
+        ? t("app.useLightTheme")
+        : t("app.useDarkTheme");
+  return `${mode} · ${action}`;
+});
 const primaryNav = useTemplateRef<HTMLElement>("primaryNav");
 const navIndicator = useTemplateRef<HTMLElement>("navIndicator");
 const { indicatorReady } = useSlidingIndicator({
@@ -102,10 +118,18 @@ const navItems = computed<NavItem[]>(() => [
           :label="themeLabel"
           @click="toggleTheme"
         >
-          <Sun v-if="darkMode" :size="16" aria-hidden="true" />
+          <SunMoon
+            v-if="themePreference === 'system'"
+            :size="16"
+            aria-hidden="true"
+          />
+          <Sun
+            v-else-if="themePreference === 'light'"
+            :size="16"
+            aria-hidden="true"
+          />
           <Moon v-else :size="16" aria-hidden="true" />
         </UiIconButton>
-        <span v-if="version" class="version-label machine-value">v{{ version }}</span>
       </div>
     </div>
   </header>
