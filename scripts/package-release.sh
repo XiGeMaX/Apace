@@ -126,7 +126,7 @@ run_nfpm() {
 }
 
 create_linux_assets() {
-	if [[ -f "$work_dir/apace.desktop" ]]; then
+	if [[ -f "$work_dir/apace.desktop" && -f "$work_dir/apace.png" ]]; then
 		return
 	fi
 
@@ -138,9 +138,10 @@ Comment=Manage temporary public tunnels
 Exec=apace-desktop
 Icon=apace
 Terminal=false
-Categories=Network;Utility;
+Categories=Network;
 StartupNotify=true
 EOF
+	cp "$linux_icon" "$work_dir/apace.png"
 }
 
 write_nfpm_config() {
@@ -274,7 +275,7 @@ package_linux() {
 
 	wails3 generate appimage \
 		-binary "$appimage_binary" \
-		-icon "$linux_icon" \
+		-icon "$work_dir/apace.png" \
 		-desktopfile "$work_dir/apace.desktop" \
 		-outputdir "$appimage_output" \
 		-builddir "$appimage_build"

@@ -276,7 +276,9 @@ jobs:
             test -x squashfs-root/AppRun
             test -x squashfs-root/usr/bin/apace-desktop
             test -f squashfs-root/apace.desktop
+            test -s squashfs-root/apace.png
             test -s squashfs-root/.DirIcon
+            grep -qx 'Icon=apace' squashfs-root/apace.desktop
             desktop-file-validate squashfs-root/apace.desktop
           )
           rm -rf "$extract_dir"
