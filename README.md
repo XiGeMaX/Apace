@@ -1,6 +1,5 @@
 <div align="center">
   <img src="brand/logo/exports/app-icons/apace-256.png" alt="Apace" width="88" height="88" />
-  <img src="docs/images/tunnels.png" alt="Apace 快速隧道控制台" width="100%" />
   <h1>Apace 快速隧道</h1>
   <p><strong>把本机服务变成多条可观测的临时公网链接。</strong></p>
   <p>一个持久化隧道配置，同时管理 Cloudflare Quick Tunnel、localtunnel、Serveo 和 localhost.run。</p>
@@ -13,7 +12,6 @@
   </p>
   <p>
     <a href="#快速开始">快速开始</a> ·
-    <a href="#界面预览">界面预览</a> ·
     <a href="#核心能力">核心能力</a> ·
     <a href="#rest-api-与-mcp">REST API 与 MCP</a> ·
     <a href="#数据备份与恢复">数据与备份</a> ·
@@ -121,41 +119,6 @@ docker compose up --build -d
 ```
 
 浏览器入口仍然是 `http://127.0.0.1:8080/`，数据保存在 Docker 命名卷 `apace_apace-data` 中。这个流程适合开发或在本地构建镜像；日常部署优先使用上面的单文件示例。
-
-## 界面预览
-
-主界面把服务商路由、链接、健康分数和操作集中在同一个工作区：
-
-<div align="center">
-  <img src="docs/images/tunnels.png" alt="Apace 隧道工作区" width="100%" />
-</div>
-
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/providers.png" alt="服务商管理" width="100%" />
-      <br />
-      <sub>服务商、核心状态与 SSH 主机指纹</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/settings.png" alt="REST API 与 MCP 设置" width="100%" />
-      <br />
-      <sub>本机 REST API、MCP 权限与 Token</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/logs.png" alt="运行日志" width="100%" />
-      <br />
-      <sub>按隧道、级别和关键字筛选运行日志</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/mobile.png" alt="移动端布局" width="280" />
-      <br />
-      <sub>窄屏下仍可创建、查看和控制隧道</sub>
-    </td>
-  </tr>
-</table>
 
 ## 核心能力
 
@@ -312,7 +275,7 @@ REST API 提供 OpenAPI 3.1 契约、游标分页、乐观版本控制和 `Idemp
 模板使用安全的 `{namespace.name}` 变量语法，不执行 JavaScript、Go 模板或任意命令。可用于系统、服务、隧道、健康、运行结果和事件上下文，并按文本、URL、Header、JSON 或脚本参数目标进行编码。
 
 ```text
-https://hooks.example.com/apace?tunnel={tunnel.name}&event={event.type}
+https://YOUR-WEBHOOK-HOST/apace?tunnel={tunnel.name}&event={event.type}
 ```
 
 详细规范：
@@ -442,13 +405,21 @@ make build-desktop
 ./bin/apace-desktop
 ```
 
-只预览前端界面：
+连接真实本地服务调试前端界面：
+
+```bash
+make frontend
+go run ./cmd/apace-web
+```
+
+在另一个终端启动 Vite：
 
 ```bash
 make dev
 ```
 
-Vite 默认运行在 `http://127.0.0.1:9245/`。该模式使用显式演示数据，不会启动 Go 服务、SQLite 或真实的隧道运行器。
+Vite 默认运行在 `http://127.0.0.1:9245/`，并将 `/ui-api` 代理到
+`http://127.0.0.1:8080`。页面直接读取当前本地 SQLite 数据和真实隧道状态。
 
 直接运行浏览器版：
 
@@ -464,7 +435,7 @@ go run ./cmd/apace-web
 | 命令 | 作用 |
 | --- | --- |
 | `make install` | 安装前端依赖。 |
-| `make dev` | 启动 Vite 演示界面。 |
+| `make dev` | 启动连接本地 Apace 服务的 Vite 开发界面。 |
 | `make frontend` | 类型检查并构建 Vue 前端。 |
 | `make logo` | 从品牌 SVG 重建应用图标、浏览器图标和 Windows 资源。 |
 | `make test` | 构建前端、运行 Go 测试和 Vitest。 |
@@ -482,7 +453,7 @@ go run ./cmd/apace-web
 
 ## 版本与发布
 
-当前版本：`0.8.6`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
+当前版本：`0.8.7`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
 
 本地生成桌面发布包：
 
@@ -514,7 +485,8 @@ CPU 架构的原生 Linux 机器或 CI runner 上执行。默认同时生成 `SH
 
 macOS `.app` 在生成 DMG 前会执行一次 ad-hoc 临时签名，修复构建产物自身的
 Bundle 签名错误。临时签名不包含 Developer ID、时间戳或 Apple 公证，下载版
-仍可能被 Gatekeeper 拦截并需要用户手动放行。
+仍可能被 Gatekeeper 拦截并需要用户手动放行。DMG 根目录同时包含指向
+`/Applications` 的快捷链接，用户可将 `Apace.app` 直接拖入该链接完成安装。
 
 Web 运行时只用于 Docker 镜像，不再为 macOS、Windows 或 Linux 生成独立 Web 包。
 
@@ -531,17 +503,17 @@ GHCR 使用工作流自带的 `GITHUB_TOKEN`。Docker Hub 发布前需要在仓�
 示例：
 
 ```bash
-git tag v0.8.6
-git push origin v0.8.6
+git tag v0.8.7
+git push origin v0.8.7
 ```
 
 镜像地址：
 
 ```text
 ghcr.io/xigemax/apace:latest
-ghcr.io/xigemax/apace:0.8.6
+ghcr.io/xigemax/apace:0.8.7
 xigemax/apace:latest
-xigemax/apace:0.8.6
+xigemax/apace:0.8.7
 ```
 
 `com.apple.quarantine` 由用户所在 Mac 在下载完成后添加，GitHub Actions
