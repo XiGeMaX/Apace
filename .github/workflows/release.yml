@@ -146,8 +146,10 @@ jobs:
                 ;;
               windows)
                 package="${package}.exe"
-                file "$package" | grep -q 'PE32'
-                objdump -h "$package" | grep -q '\.rsrc'
+                file_output="$(file "$package")"
+                objdump_output="$(objdump -h "$package")"
+                grep -q 'PE32' <<<"$file_output"
+                grep -q '\.rsrc' <<<"$objdump_output"
                 ;;
             esac
             test -s "$package"
@@ -261,12 +263,15 @@ jobs:
           test -s "$rpm"
           test -x "$appimage"
           dpkg-deb --info "$deb" >/dev/null
-          dpkg-deb --contents "$deb" | grep -q '/usr/share/icons/hicolor/scalable/apps/apace.svg'
-          dpkg-deb --contents "$deb" | grep -q '/usr/share/icons/hicolor/512x512/apps/apace.png'
+          deb_contents="$(dpkg-deb --contents "$deb")"
+          grep -q '/usr/share/icons/hicolor/scalable/apps/apace.svg' <<<"$deb_contents"
+          grep -q '/usr/share/icons/hicolor/512x512/apps/apace.png' <<<"$deb_contents"
           rpm -qip "$rpm" >/dev/null
-          rpm -qlp "$rpm" | grep -q '/usr/share/icons/hicolor/scalable/apps/apace.svg'
-          rpm -qlp "$rpm" | grep -q '/usr/share/icons/hicolor/512x512/apps/apace.png'
-          file "$appimage" | grep -q 'ELF'
+          rpm_contents="$(rpm -qlp "$rpm")"
+          grep -q '/usr/share/icons/hicolor/scalable/apps/apace.svg' <<<"$rpm_contents"
+          grep -q '/usr/share/icons/hicolor/512x512/apps/apace.png' <<<"$rpm_contents"
+          file_output="$(file "$appimage")"
+          grep -q 'ELF' <<<"$file_output"
 
           extract_dir="$(mktemp -d)"
           appimage_path="$(realpath "$appimage")"
