@@ -17,10 +17,10 @@ describe("MCP settings", () => {
   });
 
   it("describes the three permission levels without ambiguity", () => {
-    expect(mcpPermissionCopy.BASIC.summary).toContain("last month");
-    expect(mcpPermissionCopy.ADVANCED.summary).toContain("create access");
-    expect(mcpPermissionCopy.FULL.summary).toContain("All resource data");
-    expect(mcpPermissionCopy.FULL.detail).toContain("changed only in app settings");
+    expect(mcpPermissionCopy("BASIC").summary).toContain("last month");
+    expect(mcpPermissionCopy("ADVANCED").summary).toContain("create access");
+    expect(mcpPermissionCopy("FULL").summary).toContain("All resource data");
+    expect(mcpPermissionCopy("FULL").detail).toContain("changed only in app settings");
   });
 
   it("builds the MCP endpoint from the shared listen address", () => {

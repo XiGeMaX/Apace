@@ -6,12 +6,10 @@ import {
   Copy,
   LoaderCircle,
   Pencil,
-  Play,
   Power,
   QrCode,
   RefreshCw,
   ScrollText,
-  Square,
   Trash2,
 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
@@ -55,12 +53,12 @@ const emit = defineEmits<{
   qr: [tunnel: TunnelProfile, run: TunnelRun];
   logs: [tunnel: TunnelProfile];
   copy: [url: string];
-  start: [id: string];
-  stop: [id: string];
+  open: [url: string];
   toggleEnabled: [id: string, enabled: boolean];
   refresh: [id: string];
   health: [id: string, runId?: string];
   remove: [id: string];
+  removeProvider: [id: string, providerId: ProviderId];
 }>();
 const { t } = useI18n();
 
@@ -108,6 +106,10 @@ function routeTone(tunnel: TunnelProfile, run?: TunnelRun) {
 
 function copyURL(url?: string) {
   if (url) emit("copy", url);
+}
+
+function openURL(url?: string) {
+  if (url) emit("open", url);
 }
 
 function openQR(tunnel: TunnelProfile, run?: TunnelRun) {
@@ -241,6 +243,15 @@ function sourceMeta(tunnel: TunnelProfile) {
               <span>{{ originLabel(tunnel) }}</span>
               <strong class="machine-value">{{ originValue(tunnel) }}</strong>
               <small v-if="isStatic(tunnel)">{{ sourceMeta(tunnel) }}</small>
+              <UiButton
+                variant="inline"
+                class="tunnel-edit-action"
+                :aria-label="$t('tunnels.entry.editTunnel')"
+                @click="emit('edit', tunnel)"
+              >
+                <Pencil :size="13" aria-hidden="true" />
+                <span>{{ $t("tunnels.entry.editTunnel") }}</span>
+              </UiButton>
             </div>
 
             <div class="provider-route-list">
@@ -263,11 +274,16 @@ function sourceMeta(tunnel: TunnelProfile) {
 
                 <div class="provider-route__endpoint">
                   <UiButton
-                    v-if="route.run?.publicUrl"
+                    v-if="tunnel.isEnabled && route.run?.publicUrl"
                     variant="inline"
                     class="public-link machine-value"
                     :title="route.run.publicUrl"
-                    @click="copyURL(route.run.publicUrl)"
+                    :aria-label="
+                      $t('tunnels.entry.openProviderLink', {
+                        provider: providerNames[route.providerId],
+                      })
+                    "
+                    @click="openURL(route.run.publicUrl)"
                   >
                     <span class="public-link__text">{{ displayUrl(route.run.publicUrl, 52) }}</span>
                     <ArrowUpRight :size="13" aria-hidden="true" />
@@ -305,7 +321,7 @@ function sourceMeta(tunnel: TunnelProfile) {
 
                 <div class="provider-route__actions">
                   <UiIconButton
-                    v-if="route.run?.publicUrl"
+                    v-if="tunnel.isEnabled && route.run?.publicUrl"
                     :label="$t('tunnels.entry.copyProviderLink')"
                     size="compact"
                     @click="copyURL(route.run.publicUrl)"
@@ -313,7 +329,7 @@ function sourceMeta(tunnel: TunnelProfile) {
                     <Copy :size="15" />
                   </UiIconButton>
                   <UiIconButton
-                    v-if="route.run?.publicUrl"
+                    v-if="tunnel.isEnabled && route.run?.publicUrl"
                     :label="$t('tunnels.entry.showProviderQr')"
                     size="compact"
                     @click="openQR(tunnel, route.run)"
@@ -330,6 +346,20 @@ function sourceMeta(tunnel: TunnelProfile) {
                   >
                     <Activity :size="15" />
                   </UiIconButton>
+                  <UiIconButton
+                    v-if="configuredProviderIDs(tunnel).length > 1"
+                    :label="
+                      $t('tunnels.entry.removeProvider', {
+                        provider: providerNames[route.providerId],
+                      })
+                    "
+                    tone="danger"
+                    size="compact"
+                    :disabled="busy[tunnel.id]"
+                    @click="emit('removeProvider', tunnel.id, route.providerId)"
+                  >
+                    <Trash2 :size="15" />
+                  </UiIconButton>
                 </div>
               </div>
             </div>
@@ -337,64 +367,37 @@ function sourceMeta(tunnel: TunnelProfile) {
 
           <div class="tunnel-actions">
             <UiIconButton
-              v-if="
-                activeRouteCount(tunnel) > 0 &&
-                activeRouteCount(tunnel) < configuredProviderIDs(tunnel).length
-              "
-              :label="$t('tunnels.entry.startMissingRoutes')"
-              tone="start"
-              :disabled="busy[tunnel.id] || !tunnel.isEnabled"
-              @click="emit('start', tunnel.id)"
-            >
-              <Play :size="16" />
-            </UiIconButton>
-            <UiIconButton
-              v-if="activeRouteCount(tunnel) > 0"
-              :label="$t('tunnels.entry.refreshAllLinks')"
-              :disabled="busy[tunnel.id]"
-              @click="emit('refresh', tunnel.id)"
-            >
-              <RefreshCw :size="16" />
-            </UiIconButton>
-            <UiIconButton
-              v-if="activeRouteCount(tunnel) > 0"
-              :label="$t('tunnels.entry.stopAllRoutes')"
-              :disabled="busy[tunnel.id]"
-              @click="emit('stop', tunnel.id)"
-            >
-              <Square :size="15" />
-            </UiIconButton>
-            <UiIconButton
-              v-else
-              :label="$t('tunnels.entry.startAllRoutes')"
-              tone="start"
-              :disabled="busy[tunnel.id] || !tunnel.isEnabled"
-              @click="emit('start', tunnel.id)"
-            >
-              <Play :size="16" />
-            </UiIconButton>
-            <UiIconButton
+              class="tunnel-power"
+              :class="{ 'tunnel-power--on': tunnel.isEnabled }"
               :label="
                 tunnel.isEnabled
                   ? $t('tunnels.entry.disableTunnel')
                   : $t('tunnels.entry.enableTunnel')
               "
               :tone="tunnel.isEnabled ? 'default' : 'start'"
-              :class="{ 'icon-button--start': !tunnel.isEnabled }"
+              :aria-pressed="tunnel.isEnabled"
               :disabled="busy[tunnel.id]"
               @click="emit('toggleEnabled', tunnel.id, !tunnel.isEnabled)"
             >
-              <Power :size="16" />
+              <LoaderCircle v-if="busy[tunnel.id]" class="spin" :size="16" />
+              <Power v-else :size="16" />
             </UiIconButton>
-            <UiIconButton :label="$t('tunnels.entry.editTunnel')" @click="emit('edit', tunnel)">
-              <Pencil :size="16" />
-            </UiIconButton>
+            <Transition name="tunnel-action">
+              <UiIconButton
+                v-if="tunnel.isEnabled"
+                :label="$t('tunnels.entry.refreshAllLinks')"
+                :disabled="busy[tunnel.id]"
+                @click="emit('refresh', tunnel.id)"
+              >
+                <RefreshCw :size="16" />
+              </UiIconButton>
+            </Transition>
             <UiIconButton :label="$t('tunnels.entry.viewLogs')" @click="emit('logs', tunnel)">
               <ScrollText :size="16" />
             </UiIconButton>
             <UiIconButton
-              v-if="nested && removable"
-              :label="$t('tunnels.entry.deletePortTunnel')"
+              v-if="removable"
+              :label="$t('tunnels.entry.deleteTunnel')"
               tone="danger"
               :disabled="busy[tunnel.id]"
               @click="emit('remove', tunnel.id)"

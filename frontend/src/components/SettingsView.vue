@@ -9,6 +9,7 @@ import {
   HardDrive,
   Info,
   KeyRound,
+  Languages,
   LockKeyhole,
   MonitorSmartphone,
   RadioTower,
@@ -22,6 +23,7 @@ import {
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { setLocale, type SupportedLocale } from "../i18n";
 import { localizedErrorMessage } from "../lib/errors";
 import { useBodyScrollLock } from "../lib/scroll-lock";
 import { relativeTime } from "../lib/format";
@@ -95,7 +97,7 @@ const emit = defineEmits<{
   open: [url: string];
   backup: [];
 }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const apiListen = ref(props.api.listen);
 const revealed = ref(false);
@@ -126,6 +128,7 @@ const settingsSections = computed(() => [
   { id: "settings-interface", label: t("settings.interface"), icon: Braces },
   { id: "settings-webhooks", label: t("settings.webhooks"), icon: Webhook },
   { id: "settings-storage", label: t("settings.storage"), icon: HardDrive },
+  { id: "settings-language", label: t("settings.language"), icon: Languages },
   { id: "settings-application", label: t("settings.application"), icon: Info },
 ]);
 const activeSettingsSection = ref(settingsSections.value[0]!.id);
@@ -233,11 +236,18 @@ const mcpStateTone = computed(() => {
 });
 const apiStateLabel = computed(() => stateLabel(props.api.state));
 const mcpStateLabel = computed(() => stateLabel(props.mcp.state));
-const permission = computed(() => mcpPermissionCopy[permissionDraft.value]);
-const permissionItems = (["BASIC", "ADVANCED", "FULL"] as const).map((value) => ({
-  value,
-  label: mcpPermissionCopy[value].label,
-}));
+const permission = computed(() => mcpPermissionCopy(permissionDraft.value));
+const permissionItems = computed(() =>
+  (["BASIC", "ADVANCED", "FULL"] as const).map((value) => ({
+    value,
+    label: mcpPermissionCopy(value).label,
+  })),
+);
+const activeLocale = computed(() => locale.value as SupportedLocale);
+const languageItems = computed(() => [
+  { value: "en-US", label: t("settings.languageEnglish") },
+  { value: "zh-CN", label: t("settings.languageChinese") },
+]);
 const permissionDirty = computed(() => permissionDraft.value !== props.mcp.permission);
 const anyInterfaceEnabled = computed(() => props.api.enabled || props.mcp.enabled);
 const interfaceStateTone = computed(() => {
@@ -306,6 +316,11 @@ function savePermission() {
     return;
   }
   emit("updateMcp", props.mcp.enabled, permissionDraft.value, false);
+}
+
+function chooseLocale(value: string) {
+  if (value === activeLocale.value) return;
+  setLocale(value as SupportedLocale);
 }
 
 function confirmFullPermission() {
@@ -629,7 +644,7 @@ function closeRestoreDialog(force = false) {
           <p v-if="permissionDirty" class="permission-dirty">
             {{
               $t("settings.permissionPending", {
-                current: mcpPermissionCopy[mcp.permission].label,
+                current: mcpPermissionCopy(mcp.permission).label,
               })
             }}
           </p>
@@ -908,6 +923,29 @@ function closeRestoreDialog(force = false) {
           <span>{{ $t("settings.permissionsBoundaryBody") }}</span>
         </div>
         <span class="setting-value">{{ $t("settings.loopback") }}</span>
+      </div>
+    </div>
+
+    <div id="settings-language" class="settings-section">
+      <div class="section-heading">
+        <div>
+          <h2>{{ $t("settings.languageTitle") }}</h2>
+          <p>{{ $t("settings.languageBody") }}</p>
+        </div>
+      </div>
+      <div class="setting-row language-setting">
+        <div class="setting-row__icon"><Languages :size="18" aria-hidden="true" /></div>
+        <div class="setting-row__copy">
+          <strong>{{ $t("settings.languageLabel") }}</strong>
+          <span>{{ $t("settings.languageHint") }}</span>
+        </div>
+        <UiSegmented
+          :model-value="activeLocale"
+          :items="languageItems"
+          :label="$t('settings.languageLabel')"
+          class="language-setting__switch"
+          @update:model-value="chooseLocale"
+        />
       </div>
     </div>
 

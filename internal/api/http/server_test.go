@@ -226,6 +226,90 @@ func TestCreateTunnelIdempotencyAndPagination(t *testing.T) {
 	}
 }
 
+func TestRemoveTunnelProviderAPI(t *testing.T) {
+	t.Parallel()
+	service, tokenValue := newTestService(t)
+	defer service.Close()
+	server := New(service, "127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	httpServer := httptest.NewServer(server.routes())
+	defer httpServer.Close()
+
+	multiBody := []byte(`{
+		"name":"API provider removal",
+		"localUrl":"http://127.0.0.1:8083",
+		"providerId":"cloudflare",
+		"providerIds":["cloudflare","localtunnel","serveo","localhost.run"]
+	}`)
+	created := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels",
+		tokenValue,
+		"create-provider-removal",
+		multiBody,
+	)
+	if created.StatusCode != http.StatusCreated {
+		t.Fatalf("create status = %d body=%s", created.StatusCode, created.Body)
+	}
+	var createdPayload struct {
+		Data domain.TunnelProfile `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(created.Body), &createdPayload)
+
+	removed := requestJSON(
+		t,
+		http.MethodDelete,
+		httpServer.URL+"/api/v1/tunnels/"+createdPayload.Data.ID+"/providers/serveo",
+		tokenValue,
+		nil,
+	)
+	if removed.StatusCode != http.StatusOK {
+		t.Fatalf("remove provider status = %d body=%s", removed.StatusCode, removed.Body)
+	}
+	var removedPayload struct {
+		Data domain.TunnelProfile `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(removed.Body), &removedPayload)
+	wantProviders := []domain.ProviderID{
+		domain.ProviderCloudflare,
+		domain.ProviderLocaltunnel,
+		domain.ProviderLocalhostRun,
+	}
+	if len(removedPayload.Data.ProviderIDs) != len(wantProviders) {
+		t.Fatalf("removed providerIds = %v, want %v", removedPayload.Data.ProviderIDs, wantProviders)
+	}
+	for index, providerID := range wantProviders {
+		if removedPayload.Data.ProviderIDs[index] != providerID {
+			t.Fatalf("removed providerIds = %v, want %v", removedPayload.Data.ProviderIDs, wantProviders)
+		}
+	}
+
+	singleBody := []byte(`{"name":"API last route","localUrl":"http://127.0.0.1:8084","providerId":"cloudflare"}`)
+	single := writeRequest(
+		t,
+		httpServer.URL+"/api/v1/tunnels",
+		tokenValue,
+		"create-last-route",
+		singleBody,
+	)
+	if single.StatusCode != http.StatusCreated {
+		t.Fatalf("single create status = %d body=%s", single.StatusCode, single.Body)
+	}
+	var singlePayload struct {
+		Data domain.TunnelProfile `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(single.Body), &singlePayload)
+	lastRoute := requestJSON(
+		t,
+		http.MethodDelete,
+		httpServer.URL+"/api/v1/tunnels/"+singlePayload.Data.ID+"/providers/cloudflare",
+		tokenValue,
+		nil,
+	)
+	if lastRoute.StatusCode != http.StatusConflict {
+		t.Fatalf("last route delete status = %d body=%s, want 409", lastRoute.StatusCode, lastRoute.Body)
+	}
+}
+
 func TestRunsAndLogsPaginateWithSQLOffset(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

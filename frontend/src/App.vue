@@ -254,12 +254,12 @@ async function copyMCPToken() {
           @qr="showQR"
           @logs="showLogs"
           @copy="(url) => store.copyText(url, $t('toasts.publicLinkCopied'))"
-          @start="(id) => store.startTunnel(id)"
-          @stop="(id) => store.stopTunnel(id)"
+          @open="(url) => store.openExternal(url)"
           @toggle-enabled="(id, enabled) => store.setTunnelEnabled(id, enabled)"
           @refresh="(id) => store.refreshTunnel(id)"
           @health="(id, runId) => store.checkHealth(id, runId)"
           @remove="deleteTunnel"
+          @remove-provider="(id, providerId) => store.removeTunnelProvider(id, providerId)"
         />
 
         <ProvidersView

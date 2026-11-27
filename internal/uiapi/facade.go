@@ -163,6 +163,10 @@ func (u *Facade) ChangeTunnelProvider(id, providerID string) (domain.TunnelProfi
 	return u.service.ChangeTunnelProvider(u.ctx, id, domain.ProviderID(providerID))
 }
 
+func (u *Facade) RemoveTunnelProvider(id, providerID string) (domain.TunnelProfile, error) {
+	return u.service.RemoveTunnelProvider(u.ctx, id, domain.ProviderID(providerID))
+}
+
 func (u *Facade) CheckTunnelHealth(id string) (domain.HealthSnapshot, error) {
 	return u.service.CheckTunnelHealth(u.ctx, id)
 }

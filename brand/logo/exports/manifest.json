@@ -14,9 +14,34 @@
     512,
     1024
   ],
+  "appIcons": {
+    "directory": "brand/logo/exports/app-icons",
+    "pngSizes": [
+      16,
+      32,
+      48,
+      64,
+      128,
+      256,
+      512,
+      1024
+    ],
+    "windows": "apace.ico",
+    "macos": "apace.icns",
+    "runtime": "apace-512.png"
+  },
   "consumers": [
+    "cmd/apace-desktop/main.go",
+    "cmd/apace-desktop/rsrc_windows_386.syso",
+    "cmd/apace-desktop/rsrc_windows_amd64.syso",
+    "cmd/apace-desktop/rsrc_windows_arm64.syso",
+    "scripts/package-release.sh",
     "frontend/public/apace-logo.svg",
-    "frontend/public/favicon.svg"
+    "frontend/public/favicon.svg",
+    "frontend/public/favicon.ico",
+    "frontend/public/favicon-16.png",
+    "frontend/public/favicon-32.png",
+    "frontend/public/apple-touch-icon.png"
   ],
   "palette": {
     "ink": "#102a32",

@@ -48,12 +48,12 @@ const emit = defineEmits<{
   qr: [tunnel: TunnelProfile, run: TunnelRun];
   logs: [tunnel: TunnelProfile];
   copy: [url: string];
-  start: [id: string];
-  stop: [id: string];
+  open: [url: string];
   toggleEnabled: [id: string, enabled: boolean];
   refresh: [id: string];
   health: [id: string, runId?: string];
   remove: [id: string];
+  removeProvider: [id: string, providerId: TunnelProfile["providerId"]];
 }>();
 const { t } = useI18n();
 
@@ -562,12 +562,12 @@ async function addHostPorts(group: HostGroup) {
                     @qr="(item, run) => emit('qr', item, run)"
                     @logs="(item) => emit('logs', item)"
                     @copy="(url) => emit('copy', url)"
-                    @start="(id) => emit('start', id)"
-                    @stop="(id) => emit('stop', id)"
+                    @open="(url) => emit('open', url)"
                     @toggle-enabled="(id, enabled) => emit('toggleEnabled', id, enabled)"
                     @refresh="(id) => emit('refresh', id)"
                     @health="(id, runId) => emit('health', id, runId)"
                     @remove="(id) => emit('remove', id)"
+                    @remove-provider="(id, providerId) => emit('removeProvider', id, providerId)"
                   />
                 </div>
               </div>
@@ -579,15 +579,17 @@ async function addHostPorts(group: HostGroup) {
           v-else
           :tunnel="group.tunnel"
           :busy="busy"
+          removable
           @edit="(item) => emit('edit', item)"
           @qr="(item, run) => emit('qr', item, run)"
           @logs="(item) => emit('logs', item)"
           @copy="(url) => emit('copy', url)"
-          @start="(id) => emit('start', id)"
-          @stop="(id) => emit('stop', id)"
+          @open="(url) => emit('open', url)"
           @toggle-enabled="(id, enabled) => emit('toggleEnabled', id, enabled)"
           @refresh="(id) => emit('refresh', id)"
           @health="(id, runId) => emit('health', id, runId)"
+          @remove="(id) => emit('remove', id)"
+          @remove-provider="(id, providerId) => emit('removeProvider', id, providerId)"
         />
       </template>
     </div>

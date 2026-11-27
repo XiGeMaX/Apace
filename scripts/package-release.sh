@@ -12,6 +12,10 @@ work_dir="$root/dist/.release-work"
 nfpm_version="${NFPM_VERSION:-2.46.3}"
 linuxdeploy_version="${LINUXDEPLOY_VERSION:-1-alpha-20251107-1}"
 create_checksums="${CREATE_CHECKSUMS:-1}"
+app_icon_dir="$root/brand/logo/exports/app-icons"
+macos_icon="$app_icon_dir/apace.icns"
+windows_icon="$app_icon_dir/apace.ico"
+linux_icon="$app_icon_dir/apace-512.png"
 
 host_goos="$(go env GOHOSTOS)"
 host_goarch="$(go env GOHOSTARCH)"
@@ -20,6 +24,13 @@ if [[ ! -d "$root/frontend/dist" ]]; then
 	printf 'frontend/dist is missing; run "pnpm --dir frontend build" first\n' >&2
 	exit 1
 fi
+
+for required_icon in "$macos_icon" "$windows_icon" "$linux_icon"; do
+	if [[ ! -s "$required_icon" ]]; then
+		printf 'missing packaged application icon %s; run "make logo"\n' "$required_icon" >&2
+		exit 1
+	fi
+done
 
 rm -rf "$work_dir"
 mkdir -p "$out_dir" "$work_dir"
@@ -115,7 +126,7 @@ run_nfpm() {
 }
 
 create_linux_assets() {
-	if [[ -f "$work_dir/apace.desktop" && -f "$work_dir/apace.png" ]]; then
+	if [[ -f "$work_dir/apace.desktop" ]]; then
 		return
 	fi
 
@@ -130,21 +141,6 @@ Terminal=false
 Categories=Network;Utility;
 StartupNotify=true
 EOF
-
-	if command -v rsvg-convert >/dev/null 2>&1; then
-		rsvg-convert -w 512 -h 512 \
-			"$root/brand/logo/exports/apace-logo/apace-logo.svg" \
-			-o "$work_dir/apace.png"
-	elif command -v magick >/dev/null 2>&1; then
-		magick "$root/brand/logo/exports/apace-logo/apace-logo.svg" \
-			-resize 512x512 "$work_dir/apace.png"
-	elif command -v convert >/dev/null 2>&1; then
-		convert "$root/brand/logo/exports/apace-logo/apace-logo.svg" \
-			-resize 512x512 "$work_dir/apace.png"
-	else
-		printf 'AppImage packaging requires rsvg-convert, ImageMagick magick, or convert\n' >&2
-		exit 1
-	fi
 }
 
 write_nfpm_config() {
@@ -176,6 +172,30 @@ contents:
       mode: 0644
   - src: "$root/brand/logo/exports/apace-logo/apace-logo.svg"
     dst: "/usr/share/icons/hicolor/scalable/apps/apace.svg"
+    file_info:
+      mode: 0644
+  - src: "$app_icon_dir/apace-32.png"
+    dst: "/usr/share/icons/hicolor/32x32/apps/apace.png"
+    file_info:
+      mode: 0644
+  - src: "$app_icon_dir/apace-48.png"
+    dst: "/usr/share/icons/hicolor/48x48/apps/apace.png"
+    file_info:
+      mode: 0644
+  - src: "$app_icon_dir/apace-64.png"
+    dst: "/usr/share/icons/hicolor/64x64/apps/apace.png"
+    file_info:
+      mode: 0644
+  - src: "$app_icon_dir/apace-128.png"
+    dst: "/usr/share/icons/hicolor/128x128/apps/apace.png"
+    file_info:
+      mode: 0644
+  - src: "$app_icon_dir/apace-256.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/apace.png"
+    file_info:
+      mode: 0644
+  - src: "$linux_icon"
+    dst: "/usr/share/icons/hicolor/512x512/apps/apace.png"
     file_info:
       mode: 0644
   - src: "$root/README.md"
@@ -254,7 +274,7 @@ package_linux() {
 
 	wails3 generate appimage \
 		-binary "$appimage_binary" \
-		-icon "$work_dir/apace.png" \
+		-icon "$linux_icon" \
 		-desktopfile "$work_dir/apace.desktop" \
 		-outputdir "$appimage_output" \
 		-builddir "$appimage_build"
@@ -288,11 +308,17 @@ for target in "${targets[@]}"; do
 			printf 'macOS DMG packaging requires hdiutil; run this target on macOS\n' >&2
 			exit 1
 		fi
+		if ! command -v iconutil >/dev/null 2>&1; then
+			printf 'macOS app packaging requires iconutil from Xcode Command Line Tools\n' >&2
+			exit 1
+		fi
 		desktop_stage="$work_dir/desktop-$goos-$goarch"
 		mkdir -p "$desktop_stage"
 		cp README.md VERSION "$desktop_stage/"
 		app_dir="$desktop_stage/Apace.app"
 		mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
+		iconutil -c iconset "$macos_icon" -o "$work_dir/apace-$goarch.iconset"
+		cp "$macos_icon" "$app_dir/Contents/Resources/apace.icns"
 		CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
 			go build -tags "production,purego" -trimpath -buildvcs=false \
 			-ldflags "${desktop_ldflags[*]}" \
@@ -308,6 +334,8 @@ for target in "${targets[@]}"; do
 	<string>Apace</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.apace.app</string>
+	<key>CFBundleIconFile</key>
+	<string>apace.icns</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -325,11 +353,20 @@ for target in "${targets[@]}"; do
 </dict>
 </plist>
 EOF
+		plutil -lint "$app_dir/Contents/Info.plist" >/dev/null
+		if [[ "$(plutil -extract CFBundleIconFile raw "$app_dir/Contents/Info.plist")" != "apace.icns" ]]; then
+			printf 'macOS app bundle does not reference apace.icns\n' >&2
+			exit 1
+		fi
 		printf 'APPL????' >"$app_dir/Contents/PkgInfo"
 		hdiutil create -quiet -volname "Apace $version ($goarch)" \
 			-srcfolder "$desktop_stage" -ov -format UDZO \
 			"$out_dir/apace_${version}_${goos}_${goarch}.dmg"
 	elif [[ "$goos" == "windows" ]]; then
+		if [[ ! -s "$root/cmd/apace-desktop/rsrc_windows_${goarch}.syso" ]]; then
+			printf 'missing Windows resource for %s; run "make logo"\n' "$goarch" >&2
+			exit 1
+		fi
 		desktop_binary="$out_dir/apace_${version}_${goos}_${goarch}.exe"
 		CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
 			go build -tags "production" -trimpath -buildvcs=false \

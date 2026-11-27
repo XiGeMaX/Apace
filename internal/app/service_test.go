@@ -450,6 +450,104 @@ func TestStartTunnelStartsProvidersConcurrentlyAndToleratesPartialFailure(t *tes
 	}
 }
 
+func TestRemoveTunnelProviderStopsOnlySelectedRoute(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+
+	entered := make(chan domain.ProviderID, 4)
+	release := make(chan struct{})
+	close(release)
+	service.runners = map[domain.ProviderID]provider.Runner{
+		domain.ProviderCloudflare:   blockedRunner{id: domain.ProviderCloudflare, entered: entered, release: release},
+		domain.ProviderLocaltunnel:  blockedRunner{id: domain.ProviderLocaltunnel, entered: entered, release: release},
+		domain.ProviderServeo:       blockedRunner{id: domain.ProviderServeo, entered: entered, release: release},
+		domain.ProviderLocalhostRun: blockedRunner{id: domain.ProviderLocalhostRun, entered: entered, release: release},
+	}
+
+	profile, err := service.CreateTunnel(context.Background(), domain.CreateTunnelInput{
+		Name:       "独立移除路由",
+		LocalURL:   "http://127.0.0.1:8080",
+		ProviderID: domain.ProviderCloudflare,
+		ProviderIDs: []domain.ProviderID{
+			domain.ProviderCloudflare,
+			domain.ProviderLocaltunnel,
+			domain.ProviderServeo,
+			domain.ProviderLocalhostRun,
+		},
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetTunnelEnabled(context.Background(), profile.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartTunnel(context.Background(), profile.ID, domain.StartTunnelInput{}); err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := service.RemoveTunnelProvider(context.Background(), profile.ID, domain.ProviderServeo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantProviders := []domain.ProviderID{
+		domain.ProviderCloudflare,
+		domain.ProviderLocaltunnel,
+		domain.ProviderLocalhostRun,
+	}
+	if !sameProviderIDs(updated.ProviderIDs, wantProviders) {
+		t.Fatalf("providerIds after remove = %v, want %v", updated.ProviderIDs, wantProviders)
+	}
+	if len(updated.ProviderRuns) != len(wantProviders) {
+		t.Fatalf("provider run count after remove = %d, want %d", len(updated.ProviderRuns), len(wantProviders))
+	}
+
+	runs, err := service.ListRuns(context.Background(), profile.ID, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateByProvider := make(map[domain.ProviderID]domain.RunState, len(runs))
+	for _, run := range runs {
+		stateByProvider[run.ProviderID] = run.State
+	}
+	if stateByProvider[domain.ProviderServeo] != domain.RunStopped {
+		t.Fatalf("serveo state = %s, want STOPPED", stateByProvider[domain.ProviderServeo])
+	}
+	for _, providerID := range wantProviders {
+		if stateByProvider[providerID] != domain.RunStarting {
+			t.Fatalf("%s state = %s, want STARTING", providerID, stateByProvider[providerID])
+		}
+	}
+}
+
+func TestRemoveTunnelProviderRequiresAnotherRoute(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+
+	profile, err := service.CreateTunnel(context.Background(), domain.CreateTunnelInput{
+		Name:                  "最后一条路由",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RemoveTunnelProvider(
+		context.Background(),
+		profile.ID,
+		domain.ProviderCloudflare,
+	); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("last provider removal error = %v, want conflict", err)
+	}
+}
+
 func TestStaticSiteTunnelLifecycle(t *testing.T) {
 	service := newTestService(t)
 	defer service.Close()

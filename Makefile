@@ -20,7 +20,7 @@ else
 DESKTOP_LDFLAGS := $(LDFLAGS)
 endif
 
-.PHONY: install dev frontend test test-race vet build-desktop package-release openapi verify docker-build docker-up docker-down docker-logs docker-verify
+.PHONY: install dev frontend logo test test-race vet build-desktop package-release openapi verify docker-build docker-up docker-down docker-logs docker-verify
 
 install:
 	$(PNPM) --dir $(FRONTEND_DIR) install
@@ -30,6 +30,10 @@ dev:
 
 frontend:
 	$(PNPM) --dir $(FRONTEND_DIR) build
+
+logo:
+	node brand/logo/scripts/export-logos.mjs
+	./brand/logo/scripts/generate-windows-resources.sh
 
 test: frontend
 	$(GO) test ./...

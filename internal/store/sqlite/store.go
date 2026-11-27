@@ -40,6 +40,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite: %w", err)
 	}
+	db.SetMaxOpenConns(1)
+	if err := enableWAL(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	db.SetMaxOpenConns(8)
 	db.SetMaxIdleConns(4)
 	db.SetConnMaxLifetime(30 * time.Minute)
@@ -66,8 +71,18 @@ func sqliteConnectionString(path string) string {
 	return path + separator +
 		"_pragma=busy_timeout(5000)" +
 		"&_pragma=foreign_keys(ON)" +
-		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=synchronous(NORMAL)"
+}
+
+func enableWAL(ctx context.Context, db *sql.DB) error {
+	var mode string
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode); err != nil {
+		return fmt.Errorf("enabling sqlite WAL: %w", err)
+	}
+	if !strings.EqualFold(mode, "wal") {
+		return fmt.Errorf("enabling sqlite WAL: journal mode is %q", mode)
+	}
+	return nil
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

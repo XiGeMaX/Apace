@@ -5,38 +5,48 @@ on:
     tags:
       - "v*"
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   validate:
     name: Validate release
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 11.25.0
+          cache: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.11.1
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Enable pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
 
       - name: Verify tag matches VERSION
         shell: bash
         run: |
+          set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
           tag_version="${GITHUB_REF_NAME#v}"
           if [[ "$version" != "$tag_version" ]]; then
@@ -46,6 +56,9 @@ jobs:
 
       - name: Verify repository version metadata
         run: go test ./internal/version
+
+      - name: Verify brand assets
+        run: node brand/logo/scripts/export-logos.mjs --check
 
       - name: Install frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
@@ -65,28 +78,34 @@ jobs:
   package-native:
     name: Package macOS and Windows
     needs: validate
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 11.25.0
+          cache: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.11.1
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Enable pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
 
       - name: Install frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
@@ -100,13 +119,42 @@ jobs:
           TARGETS: darwin/amd64 darwin/arm64 windows/386 windows/amd64 windows/arm64
           CREATE_CHECKSUMS: "0"
         run: |
+          set -euo pipefail
           VERSION="$(tr -d '[:space:]' < VERSION)" \
           COMMIT="${GITHUB_SHA}" \
           BUILD_DATE="$(git log -1 --format=%cI)" \
             bash scripts/package-release.sh
 
+      - name: Validate native packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          for target in darwin/amd64 darwin/arm64 windows/386 windows/amd64 windows/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            package="dist/release/apace_${version}_${goos}_${goarch}"
+            case "$goos" in
+              darwin)
+                package="${package}.dmg"
+                hdiutil verify "$package" >/dev/null
+                mount_dir="$(mktemp -d)"
+                hdiutil attach "$package" -nobrowse -readonly -mountpoint "$mount_dir" >/dev/null
+                test -f "$mount_dir/Apace.app/Contents/Resources/apace.icns"
+                test "$(plutil -extract CFBundleIconFile raw "$mount_dir/Apace.app/Contents/Info.plist")" = "apace.icns"
+                hdiutil detach "$mount_dir" >/dev/null
+                ;;
+              windows)
+                package="${package}.exe"
+                file "$package" | grep -q 'PE32'
+                objdump -h "$package" | grep -q '\.rsrc'
+                ;;
+            esac
+            test -s "$package"
+          done
+
       - name: Upload macOS and Windows artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos-windows
           path: dist/release/*
@@ -116,6 +164,10 @@ jobs:
   package-linux:
     name: Package Linux (${{ matrix.arch }})
     needs: validate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -124,31 +176,35 @@ jobs:
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 11.25.0
+          cache: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.11.1
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Enable pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
 
       - name: Install Linux desktop and packaging dependencies
+        shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install --yes \
             build-essential \
@@ -165,6 +221,7 @@ jobs:
       - name: Install pinned release tools
         shell: bash
         run: |
+          set -euo pipefail
           wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${wails_version}"
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.46.3
@@ -182,6 +239,7 @@ jobs:
           TARGETS: linux/${{ matrix.arch }}
           CREATE_CHECKSUMS: "0"
         run: |
+          set -euo pipefail
           VERSION="$(tr -d '[:space:]' < VERSION)" \
           COMMIT="${GITHUB_SHA}" \
           BUILD_DATE="$(git log -1 --format=%cI)" \
@@ -192,6 +250,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
+          set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
           deb="dist/release/apace_${version}_linux_${ARCH}.deb"
           rpm="dist/release/apace_${version}_linux_${ARCH}.rpm"
@@ -202,7 +261,11 @@ jobs:
           test -s "$rpm"
           test -x "$appimage"
           dpkg-deb --info "$deb" >/dev/null
+          dpkg-deb --contents "$deb" | grep -q '/usr/share/icons/hicolor/scalable/apps/apace.svg'
+          dpkg-deb --contents "$deb" | grep -q '/usr/share/icons/hicolor/512x512/apps/apace.png'
           rpm -qip "$rpm" >/dev/null
+          rpm -qlp "$rpm" | grep -q '/usr/share/icons/hicolor/scalable/apps/apace.svg'
+          rpm -qlp "$rpm" | grep -q '/usr/share/icons/hicolor/512x512/apps/apace.png'
           file "$appimage" | grep -q 'ELF'
 
           extract_dir="$(mktemp -d)"
@@ -213,12 +276,13 @@ jobs:
             test -x squashfs-root/AppRun
             test -x squashfs-root/usr/bin/apace-desktop
             test -f squashfs-root/apace.desktop
+            test -s squashfs-root/.DirIcon
             desktop-file-validate squashfs-root/apace.desktop
           )
           rm -rf "$extract_dir"
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-${{ matrix.arch }}
           path: dist/release/*
@@ -230,28 +294,47 @@ jobs:
     needs:
       - package-native
       - package-linux
+    environment: release
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
-      contents: write
+      contents: write # create the GitHub release and upload assets
     steps:
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           merge-multiple: true
           path: release-artifacts
 
       - name: Generate and verify checksums
+        shell: bash
         working-directory: release-artifacts
         run: |
-          find . -maxdepth 1 -type f ! -name SHA256SUMS -exec basename {} \; |
-            sort | xargs sha256sum >SHA256SUMS
+          set -euo pipefail
+          mapfile -t checksum_files < <(
+            find . -maxdepth 1 -type f ! -name SHA256SUMS -exec basename {} \; | sort
+          )
+          sha256sum -- "${checksum_files[@]}" >SHA256SUMS
           sha256sum --check SHA256SUMS
 
       - name: Publish release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: release-artifacts/*
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          fail_on_unmatched_files: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ contains(github.ref_name, '-') }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-artifacts/* \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            if [[ "$PRERELEASE" == "true" ]]; then
+              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" release-artifacts/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --generate-notes \
+              --verify-tag \
+              --prerelease="$PRERELEASE"
+          fi

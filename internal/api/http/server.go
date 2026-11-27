@@ -112,6 +112,10 @@ func (s *Server) routes() http.Handler {
 	protected.HandleFunc("GET /api/v1/tunnels/{tunnelId}", s.handleTunnel)
 	protected.HandleFunc("PATCH /api/v1/tunnels/{tunnelId}", s.handleUpdateTunnel)
 	protected.HandleFunc("DELETE /api/v1/tunnels/{tunnelId}", s.handleDeleteTunnel)
+	protected.HandleFunc(
+		"DELETE /api/v1/tunnels/{tunnelId}/providers/{providerId}",
+		s.handleRemoveTunnelProvider,
+	)
 	protected.HandleFunc("GET /api/v1/tunnels/{tunnelId}/runs", s.handleRuns)
 	protected.HandleFunc("POST /api/v1/tunnels/{tunnelId}/runs", s.handleStartRun)
 	protected.HandleFunc("POST /api/v1/tunnels/{tunnelId}/health-checks", s.handleHealthCheck)
@@ -743,6 +747,19 @@ func (s *Server) handleDeleteTunnel(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	writer.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleRemoveTunnelProvider(writer http.ResponseWriter, request *http.Request) {
+	tunnel, err := s.service.RemoveTunnelProvider(
+		request.Context(),
+		request.PathValue("tunnelId"),
+		domain.ProviderID(request.PathValue("providerId")),
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, tunnel)
 }
 
 func (s *Server) handleRuns(writer http.ResponseWriter, request *http.Request) {

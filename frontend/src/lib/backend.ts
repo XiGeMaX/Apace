@@ -1,4 +1,4 @@
-import { Call, Events } from "@wailsio/runtime";
+import { Call, Clipboard, Events } from "@wailsio/runtime";
 import { BackendError, LocalizedError } from "./errors";
 import type {
   APISettings,
@@ -114,6 +114,46 @@ export function onBackendEvent(name: string, listener: () => void) {
   }
 }
 
+async function copyText(value: string): Promise<boolean> {
+  if (backendMode === "desktop") {
+    try {
+      await Clipboard.SetText(value);
+      return true;
+    } catch {
+      // Fall through to browser clipboard APIs when the native bridge is unavailable.
+    }
+  }
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      // Fall through for WebViews that require a user gesture or do not grant permission.
+    }
+  }
+  if (typeof document === "undefined") return false;
+
+  const previousFocus = document.activeElement as HTMLElement | null;
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.readOnly = true;
+  textarea.setAttribute("aria-hidden", "true");
+  textarea.style.position = "fixed";
+  textarea.style.inset = "0 auto auto -9999px";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, value.length);
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+    previousFocus?.focus({ preventScroll: true });
+  }
+}
+
 export const backend = {
   get available() {
     return backendMode !== "unavailable";
@@ -150,10 +190,13 @@ export const backend = {
   refreshTunnelLink: (id: string) => call<TunnelRun>("RefreshTunnelLink", id),
   changeTunnelProvider: (id: string, providerId: string) =>
     call<TunnelProfile>("ChangeTunnelProvider", id, providerId),
+  removeTunnelProvider: (id: string, providerId: string) =>
+    call<TunnelProfile>("RemoveTunnelProvider", id, providerId),
   checkTunnelHealth: (id: string, runId?: string) =>
     runId
       ? call<HealthSnapshot>("CheckTunnelRunHealth", id, runId)
       : call<HealthSnapshot>("CheckTunnelHealth", id),
+  copyText,
   listLogs: (id: string, limit = 200) => call<LogEntry[]>("ListLogs", id, limit),
   getAPISettings: () => call<APISettings>("GetAPISettings"),
   updateAPISettings: (enabled: boolean, listen: string) =>

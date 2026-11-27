@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
-import { computed, ref, toRaw } from "vue";
-import { formatDateTime, t } from "../i18n";
+import { computed, ref, toRaw, watch } from "vue";
+import { currentLocale, formatDateTime, t } from "../i18n";
 import { backend, onBackendEvent } from "../lib/backend";
 import {
   LocalizedError,
@@ -10,6 +10,7 @@ import {
   activeTunnelRuns,
   configuredProviderIDs,
   latestRunMap,
+  providerNames,
 } from "../lib/format";
 import {
   fileToBase64,
@@ -49,6 +50,59 @@ import type {
 } from "../types";
 
 const now = Date.now();
+
+function demoTunnelName(id: string): string {
+  switch (id) {
+    case "tunnel-portal":
+      return t("demo.tunnelDesignPreview");
+    case "tunnel-api":
+      return t("demo.tunnelOrderApi");
+    case "tunnel-webhook":
+      return t("demo.tunnelWebhookReplay");
+    default:
+      return id;
+  }
+}
+
+function demoWebhookName(id: string): string {
+  switch (id) {
+    case "webhook-portal-ops":
+      return t("demo.webhookRelease");
+    case "webhook-api-audit":
+      return t("demo.webhookAudit");
+    default:
+      return id;
+  }
+}
+
+function demoRunError(id: string): string | undefined {
+  return id === "run-portal-serveo" || id === "run-api"
+    ? t("demo.publicTimeout")
+    : undefined;
+}
+
+function demoWebhookError(id: string): string | undefined {
+  return id === "webhook-api-audit"
+    ? t("demo.webhookEndpointError")
+    : undefined;
+}
+
+function demoLogMessage(id: number): string | undefined {
+  switch (id) {
+    case 5:
+      return t("demo.logHealth");
+    case 4:
+      return t("demo.logUrl");
+    case 3:
+      return t("demo.logCloudflared");
+    case 2:
+      return t("demo.logDegraded");
+    case 1:
+      return t("demo.logSsh");
+    default:
+      return undefined;
+  }
+}
 
 const demoPortalCloudflare: TunnelRun = {
   id: "run-portal-cloudflare",
@@ -92,7 +146,7 @@ const demoPortalServeo: TunnelRun = {
   localReachable: true,
   publicReachable: false,
   lastHealthAt: new Date(now - 38_000).toISOString(),
-  lastError: t("demo.publicTimeout"),
+  lastError: demoRunError("run-portal-serveo"),
   startedAt: new Date(now - 1_910_000).toISOString(),
 };
 
@@ -113,7 +167,7 @@ const demoPortalLocalhostRun: TunnelRun = {
 const demoTunnels: TunnelProfile[] = [
   {
     id: "tunnel-portal",
-    name: t("demo.tunnelDesignPreview"),
+    name: demoTunnelName("tunnel-portal"),
     sourceType: "LOCAL",
     localUrl: "http://127.0.0.1:5173",
     providerId: "cloudflare",
@@ -137,7 +191,7 @@ const demoTunnels: TunnelProfile[] = [
   },
   {
     id: "tunnel-api",
-    name: t("demo.tunnelOrderApi"),
+    name: demoTunnelName("tunnel-api"),
     sourceType: "LOCAL",
     localUrl: "http://127.0.0.1:8088",
     providerId: "serveo",
@@ -163,13 +217,13 @@ const demoTunnels: TunnelProfile[] = [
       localReachable: true,
       publicReachable: false,
       lastHealthAt: new Date(now - 46_000).toISOString(),
-      lastError: t("demo.publicTimeout"),
+      lastError: demoRunError("run-api"),
       startedAt: new Date(now - 4_100_000).toISOString(),
     },
   },
   {
     id: "tunnel-webhook",
-    name: t("demo.tunnelWebhookReplay"),
+    name: demoTunnelName("tunnel-webhook"),
     sourceType: "LOCAL",
     localUrl: "http://127.0.0.1:4010",
     providerId: "localtunnel",
@@ -331,7 +385,7 @@ const demoWebhooks: Record<string, Webhook[]> = {
     {
       id: "webhook-portal-ops",
       tunnelId: "tunnel-portal",
-      name: t("demo.webhookRelease"),
+      name: demoWebhookName("webhook-portal-ops"),
       state: "ACTIVE",
       urlTemplate: "https://hooks.example.com/apace?name={tunnel.name}",
       bodyTemplate:
@@ -355,7 +409,7 @@ const demoWebhooks: Record<string, Webhook[]> = {
     {
       id: "webhook-api-audit",
       tunnelId: "tunnel-api",
-      name: t("demo.webhookAudit"),
+      name: demoWebhookName("webhook-api-audit"),
       state: "PAUSED",
       urlTemplate: "https://audit.example.com/apace/{event.type}",
       eventTypes: ["tunnel.log.created", "tunnel.run.ended"],
@@ -364,7 +418,7 @@ const demoWebhooks: Record<string, Webhook[]> = {
       version: 1,
       consecutiveFailures: 2,
       lastDeliveryAt: new Date(now - 3_600_000).toISOString(),
-      lastError: t("demo.webhookEndpointError"),
+      lastError: demoWebhookError("webhook-api-audit"),
       createdAt: new Date(now - 259_200_000).toISOString(),
       updatedAt: new Date(now - 3_600_000).toISOString(),
     },
@@ -377,7 +431,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-portal",
     providerId: "cloudflare",
     level: "INFO",
-    message: t("demo.logHealth"),
+    message: demoLogMessage(5)!,
     createdAt: new Date(now - 12_000).toISOString(),
   },
   {
@@ -385,7 +439,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-portal",
     providerId: "cloudflare",
     level: "INFO",
-    message: t("demo.logUrl"),
+    message: demoLogMessage(4)!,
     createdAt: new Date(now - 1_900_000).toISOString(),
   },
   {
@@ -393,7 +447,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-portal",
     providerId: "cloudflare",
     level: "INFO",
-    message: t("demo.logCloudflared"),
+    message: demoLogMessage(3)!,
     createdAt: new Date(now - 1_920_000).toISOString(),
   },
   {
@@ -401,7 +455,7 @@ const demoLogs: LogEntry[] = [
     runId: "run-api",
     providerId: "serveo",
     level: "WARN",
-    message: t("demo.logDegraded"),
+    message: demoLogMessage(2)!,
     createdAt: new Date(now - 46_000).toISOString(),
   },
   {
@@ -409,14 +463,14 @@ const demoLogs: LogEntry[] = [
     runId: "run-api",
     providerId: "serveo",
     level: "INFO",
-    message: t("demo.logSsh"),
+    message: demoLogMessage(1)!,
     createdAt: new Date(now - 4_100_000).toISOString(),
   },
 ];
 
 export const useAppStore = defineStore("app", () => {
   const activeView = ref<ViewID>("tunnels");
-  const version = ref("0.8.1-dev");
+  const version = ref("0.8.2-dev");
   const providers = ref<Provider[]>([]);
   const tunnels = ref<TunnelProfile[]>([]);
   const api = ref<APISettings>(demoApi);
@@ -440,6 +494,44 @@ export const useAppStore = defineStore("app", () => {
   const selectedTunnelId = ref("");
   let toastID = 0;
   let eventRefreshTimer: number | undefined;
+
+  function localizeDemoRun(run: TunnelRun): TunnelRun {
+    const lastError = demoRunError(run.id);
+    return lastError ? { ...run, lastError } : run;
+  }
+
+  function refreshDemoLocalization() {
+    if (!demoMode.value) return;
+    tunnels.value = tunnels.value.map((tunnel) => ({
+      ...tunnel,
+      name: demoTunnelName(tunnel.id),
+      currentRun: tunnel.currentRun
+        ? localizeDemoRun(tunnel.currentRun)
+        : tunnel.currentRun,
+      providerRuns: tunnel.providerRuns?.map(localizeDemoRun),
+    }));
+    demoWebhookStore.value = Object.fromEntries(
+      Object.entries(demoWebhookStore.value).map(([tunnelID, entries]) => [
+        tunnelID,
+        entries.map((webhook) => ({
+          ...webhook,
+          name: demoWebhookName(webhook.id),
+          lastError: demoWebhookError(webhook.id),
+        })),
+      ]),
+    );
+    logs.value = Object.fromEntries(
+      Object.entries(logs.value).map(([tunnelID, entries]) => [
+        tunnelID,
+        entries.map((entry) => {
+          const message = demoLogMessage(entry.id);
+          return message ? { ...entry, message } : entry;
+        }),
+      ]),
+    );
+  }
+
+  watch(() => currentLocale(), refreshDemoLocalization);
 
   const selectedTunnel = computed(
     () => tunnels.value.find((tunnel) => tunnel.id === selectedTunnelId.value) ?? tunnels.value[0],
@@ -488,7 +580,7 @@ export const useAppStore = defineStore("app", () => {
   function useDemoData() {
     demoMode.value = true;
     applySnapshot({
-      version: "0.8.1-demo",
+      version: "0.8.2-demo",
       providers: structuredClone(demoProviders),
       tunnels: structuredClone(demoTunnels),
       api: structuredClone(demoApi),
@@ -922,7 +1014,11 @@ export const useAppStore = defineStore("app", () => {
     markBusy(id, true);
     try {
       if (demoMode.value) {
-        if (!enabled) {
+        if (enabled) {
+          simulateStart(id);
+          tunnel.version += 1;
+          tunnel.updatedAt = new Date().toISOString();
+        } else {
           const endedAt = new Date().toISOString();
           tunnel.providerRuns = tunnel.providerRuns?.map((run) => ({
             ...run,
@@ -930,15 +1026,18 @@ export const useAppStore = defineStore("app", () => {
             endedAt,
           }));
           tunnel.currentRun = undefined;
+          tunnel.isEnabled = false;
+          tunnel.version += 1;
+          tunnel.updatedAt = new Date().toISOString();
         }
-        tunnel.isEnabled = enabled;
-        tunnel.version += 1;
-        tunnel.updatedAt = new Date().toISOString();
       } else {
-        if (!enabled && activeTunnelRuns(tunnel).length) {
+        if (enabled) {
+          await backend.setTunnelEnabled(id, true);
+          await backend.startTunnel(id);
+        } else {
           await backend.stopTunnel(id);
+          await backend.setTunnelEnabled(id, false);
         }
-        await backend.setTunnelEnabled(id, enabled);
         await refresh(false);
       }
       notify(
@@ -949,9 +1048,51 @@ export const useAppStore = defineStore("app", () => {
           : t("toasts.tunnelDisabledDetail"),
       );
     } catch (error) {
+      if (!demoMode.value) await refresh(false);
       notify(
         "error",
         enabled ? t("toasts.enableFailed") : t("toasts.disableFailed"),
+        localizedErrorMessage(error),
+      );
+      throw error;
+    } finally {
+      markBusy(id, false);
+    }
+  }
+
+  async function removeTunnelProvider(id: string, providerId: TunnelProfile["providerId"]) {
+    const tunnel = tunnels.value.find((item) => item.id === id);
+    if (!tunnel) return;
+    const providerIds = configuredProviderIDs(tunnel);
+    if (providerIds.length <= 1 || !providerIds.includes(providerId)) return;
+
+    markBusy(id, true);
+    try {
+      if (demoMode.value) {
+        const remaining = providerIds.filter((candidate) => candidate !== providerId);
+        tunnel.providerIds = remaining;
+        tunnel.providerId = remaining[0]!;
+        tunnel.providerRuns = tunnel.providerRuns?.filter(
+          (run) => run.providerId !== providerId,
+        );
+        tunnel.currentRun = tunnel.providerRuns?.find(
+          (run) => run.providerId === tunnel.providerId,
+        );
+        tunnel.version += 1;
+        tunnel.updatedAt = new Date().toISOString();
+      } else {
+        await backend.removeTunnelProvider(id, providerId);
+        await refresh(false);
+      }
+      notify(
+        "success",
+        t("toasts.providerRemoved"),
+        t("toasts.providerRemovedDetail", { provider: providerNames[providerId] }),
+      );
+    } catch (error) {
+      notify(
+        "error",
+        t("toasts.providerRemoveFailed"),
         localizedErrorMessage(error),
       );
       throw error;
@@ -1672,7 +1813,8 @@ export const useAppStore = defineStore("app", () => {
 
   async function copyText(value: string, label = t("toasts.copied")) {
     try {
-      await navigator.clipboard.writeText(value);
+      const copied = await backend.copyText(value);
+      if (!copied) throw new Error("clipboard unavailable");
       notify("success", label);
     } catch {
       notify(
@@ -1768,6 +1910,7 @@ export const useAppStore = defineStore("app", () => {
     stopTunnel,
     refreshTunnel,
     changeProvider,
+    removeTunnelProvider,
     setTunnelEnabled,
     checkHealth,
     loadLogs,

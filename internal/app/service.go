@@ -594,6 +594,54 @@ func (s *Service) SetTunnelEnabled(ctx context.Context, id string, enabled bool)
 	return s.GetTunnel(ctx, id)
 }
 
+func (s *Service) RemoveTunnelProvider(
+	ctx context.Context,
+	id string,
+	providerID domain.ProviderID,
+) (domain.TunnelProfile, error) {
+	lock := s.tunnelLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
+	profile, err := s.store.Tunnel(ctx, id)
+	if err != nil {
+		return domain.TunnelProfile{}, err
+	}
+	if !providerID.Valid() {
+		return domain.TunnelProfile{}, fmt.Errorf("%w: unknown provider", domain.ErrInvalidInput)
+	}
+	providerIDs := providerIDsForProfile(profile)
+	if !containsProviderID(providerIDs, providerID) {
+		return domain.TunnelProfile{}, fmt.Errorf("%w: provider is not configured for this tunnel", domain.ErrNotFound)
+	}
+	if len(providerIDs) == 1 {
+		return domain.TunnelProfile{}, fmt.Errorf("%w: a tunnel requires at least one provider", domain.ErrConflict)
+	}
+
+	for _, run := range profile.ProviderRuns {
+		if run.ProviderID != providerID || !isActive(&run) {
+			continue
+		}
+		if err := s.stopRunLocked(ctx, run); err != nil {
+			return domain.TunnelProfile{}, err
+		}
+		break
+	}
+
+	remaining := make([]domain.ProviderID, 0, len(providerIDs)-1)
+	for _, configuredProviderID := range providerIDs {
+		if configuredProviderID != providerID {
+			remaining = append(remaining, configuredProviderID)
+		}
+	}
+	profile.ProviderIDs = remaining
+	profile.ProviderID = remaining[0]
+	if err := s.store.UpdateTunnel(ctx, profile); err != nil {
+		return domain.TunnelProfile{}, err
+	}
+	return s.store.Tunnel(ctx, id)
+}
+
 func (s *Service) StartTunnel(ctx context.Context, id string, input domain.StartTunnelInput) (domain.TunnelRun, error) {
 	lock := s.tunnelLock(id)
 	lock.Lock()

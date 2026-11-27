@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Apace REST API
-  version: 0.8.1
+  version: 0.8.2
   description: |
     Local-first temporary tunnel management API. All resource endpoints use a
     REST bearer token. Mutating requests accept an `Idempotency-Key` header; replaying
@@ -414,6 +414,35 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /tunnels/{tunnelId}/providers/{providerId}:
+    parameters:
+      - $ref: "#/components/parameters/TunnelId"
+      - $ref: "#/components/parameters/ProviderId"
+    delete:
+      summary: Remove one provider route from a tunnel
+      description: |
+        Stops only the active run for the selected provider and removes that
+        provider from the tunnel. At least one provider must remain configured.
+      operationId: removeTunnelProvider
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Tunnel updated with the provider route removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TunnelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
   /tunnels/{tunnelId}/runs:
     parameters:
       - $ref: "#/components/parameters/TunnelId"

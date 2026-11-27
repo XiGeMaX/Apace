@@ -1,4 +1,5 @@
 <div align="center">
+  <img src="brand/logo/exports/app-icons/apace-256.png" alt="Apace" width="88" height="88" />
   <img src="docs/images/tunnels.png" alt="Apace 快速隧道控制台" width="100%" />
   <h1>Apace 快速隧道</h1>
   <p><strong>把本机服务变成多条可观测的临时公网链接。</strong></p>
@@ -464,6 +465,7 @@ go run ./cmd/apace-web
 | `make install` | 安装前端依赖。 |
 | `make dev` | 启动 Vite 演示界面。 |
 | `make frontend` | 类型检查并构建 Vue 前端。 |
+| `make logo` | 从品牌 SVG 重建应用图标、浏览器图标和 Windows 资源。 |
 | `make test` | 构建前端、运行 Go 测试和 Vitest。 |
 | `make test-race` | 运行 Go 竞态检测。 |
 | `make vet` | 运行 `go vet`。 |
@@ -479,7 +481,7 @@ go run ./cmd/apace-web
 
 ## 版本与发布
 
-当前版本：`0.8.1`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
+当前版本：`0.8.2`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
 
 本地生成桌面发布包：
 
@@ -501,7 +503,13 @@ TARGETS="windows/386 windows/amd64 windows/arm64" make package-release
 | macOS | Intel（amd64）、Apple Silicon（arm64） | `.dmg` |
 | Linux | amd64、ARM64 | 无扩展名的 ELF、`.deb`、`.rpm`、`.AppImage` |
 
-Linux 包安装到 `/usr/bin/apace-desktop`，同时包含桌面入口和图标。DEB/RPM 声明 GTK4 与 WebKitGTK 6.0 运行依赖；AppImage 打包 GTK/WebKit 运行库。Linux 构建使用 cgo，并要求在相同 CPU 架构的原生 Linux 机器或 CI runner 上执行。默认同时生成 `SHA256SUMS`，发布工作流会在合并全部平台后统一生成一次校验和。
+macOS 的 `.app` 内置 `apace.icns` 并由 `CFBundleIconFile` 引用；Windows
+`.exe` 嵌入多尺寸 ICO；Wails 运行时同时加载同一品牌 PNG，用于 Dock、
+任务栏、窗口和系统对话框。Linux 包安装到 `/usr/bin/apace-desktop`，同时
+包含桌面入口以及 SVG 和多尺寸 PNG 图标。DEB/RPM 声明 GTK4 与 WebKitGTK 6.0
+运行依赖；AppImage 打包 GTK/WebKit 运行库。Linux 构建使用 cgo，并要求在相同
+CPU 架构的原生 Linux 机器或 CI runner 上执行。默认同时生成 `SHA256SUMS`，
+发布工作流会在合并全部平台后统一生成一次校验和。
 
 Web 运行时只用于 Docker 镜像，不再为 macOS、Windows 或 Linux 生成独立 Web 包。
 
@@ -518,17 +526,17 @@ GHCR 使用工作流自带的 `GITHUB_TOKEN`。Docker Hub 发布前需要在仓�
 示例：
 
 ```bash
-git tag v0.8.1
-git push origin v0.8.1
+git tag v0.8.2
+git push origin v0.8.2
 ```
 
 镜像地址：
 
 ```text
 ghcr.io/xigemax/apace:latest
-ghcr.io/xigemax/apace:0.8.1
+ghcr.io/xigemax/apace:0.8.2
 xigemax/apace:latest
-xigemax/apace:0.8.1
+xigemax/apace:0.8.2
 ```
 
 桌面发布包不签名，macOS 构建也不经过 notarization。请先核对 `SHA256SUMS`，再按操作系统提示放行；不要通过关闭 Gatekeeper、SmartScreen 或系统完整性保护来规避验证。

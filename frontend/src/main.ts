@@ -1,10 +1,9 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App.vue";
-import { currentLocale, i18n, t } from "./i18n";
+import { i18n, syncLocaleEnvironment } from "./i18n";
 import "./styles.css";
 
-document.documentElement.lang = currentLocale();
-document.title = t("app.title");
+syncLocaleEnvironment();
 
 createApp(App).use(createPinia()).use(i18n).mount("#app");

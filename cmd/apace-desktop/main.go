@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/xigemax/apace/brand/logo"
 	frontendassets "github.com/xigemax/apace/frontend"
 	httpapi "github.com/xigemax/apace/internal/api/http"
 	"github.com/xigemax/apace/internal/app"
@@ -48,6 +49,7 @@ func run() error {
 	wailsApp = application.New(application.Options{
 		Name:        "Apace Quick Tunnels",
 		Description: "Local-first temporary tunnel control plane",
+		Icon:        logo.Icon,
 		Services: []application.Service{
 			application.NewService(ui),
 		},

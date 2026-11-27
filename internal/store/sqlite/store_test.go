@@ -31,6 +31,24 @@ func TestOpenSeedsProvidersInCloudflareFirstOrder(t *testing.T) {
 	}
 }
 
+func TestOpenEnablesWAL(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "apace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	var mode string
+	if err := store.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "wal" {
+		t.Fatalf("journal_mode = %q, want wal", mode)
+	}
+}
+
 func TestTunnelVersionConflictAndLastLocalURL(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

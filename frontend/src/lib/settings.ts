@@ -7,23 +7,28 @@ export interface MCPPermissionCopy {
   detail: string;
 }
 
-export const mcpPermissionCopy: Record<MCPPermission, MCPPermissionCopy> = {
-  BASIC: {
-    label: t("settings.permissionBasicLabel"),
-    summary: t("settings.permissionBasicSummary"),
-    detail: t("settings.permissionBasicDetail"),
-  },
-  ADVANCED: {
-    label: t("settings.permissionAdvancedLabel"),
-    summary: t("settings.permissionAdvancedSummary"),
-    detail: t("settings.permissionAdvancedDetail"),
-  },
-  FULL: {
-    label: t("settings.permissionFullLabel"),
-    summary: t("settings.permissionFullSummary"),
-    detail: t("settings.permissionFullDetail"),
-  },
-};
+export function mcpPermissionCopy(permission: MCPPermission): MCPPermissionCopy {
+  switch (permission) {
+    case "ADVANCED":
+      return {
+        label: t("settings.permissionAdvancedLabel"),
+        summary: t("settings.permissionAdvancedSummary"),
+        detail: t("settings.permissionAdvancedDetail"),
+      };
+    case "FULL":
+      return {
+        label: t("settings.permissionFullLabel"),
+        summary: t("settings.permissionFullSummary"),
+        detail: t("settings.permissionFullDetail"),
+      };
+    default:
+      return {
+        label: t("settings.permissionBasicLabel"),
+        summary: t("settings.permissionBasicSummary"),
+        detail: t("settings.permissionBasicDetail"),
+      };
+  }
+}
 
 export function needsFullPermissionRisk(
   current: MCPPermission,
