@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Apace REST API
-  version: 0.8.4
+  version: 0.8.5
   description: |
     Local-first temporary tunnel management API. All resource endpoints use a
     REST bearer token. Mutating requests accept an `Idempotency-Key` header; replaying
