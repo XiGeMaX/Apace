@@ -575,6 +575,33 @@ func TestStaticSiteMultipartAndTunnelCreation(t *testing.T) {
 	if created.Data.FileCount != 2 || created.Data.EntryPath != "index.html" {
 		t.Fatalf("unexpected static site: %+v", created.Data)
 	}
+	listRequest, _ := http.NewRequest(
+		http.MethodGet,
+		httpServer.URL+"/api/v1/static-sites?limit=1",
+		nil,
+	)
+	listRequest.Header.Set("Authorization", "Bearer "+tokenValue)
+	listResponse, err := http.DefaultClient.Do(listRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed struct {
+		Data       []domain.StaticSite `json:"data"`
+		Pagination pageMetadata        `json:"pagination"`
+	}
+	decodeBody(t, listResponse.Body, &listed)
+	listResponse.Body.Close()
+	if listResponse.StatusCode != http.StatusOK ||
+		len(listed.Data) != 1 ||
+		listed.Data[0].ID != created.Data.ID ||
+		listed.Pagination.HasMore {
+		t.Fatalf(
+			"listed static sites status=%d data=%+v pagination=%+v",
+			listResponse.StatusCode,
+			listed.Data,
+			listed.Pagination,
+		)
+	}
 
 	body := []byte(`{
 		"name":"Static upload",
@@ -622,6 +649,37 @@ func TestStaticSiteMultipartAndTunnelCreation(t *testing.T) {
 	deleteSiteResponse.Body.Close()
 	if deleteSiteResponse.StatusCode != http.StatusConflict {
 		t.Fatalf("in-use static delete status = %d, want 409", deleteSiteResponse.StatusCode)
+	}
+
+	draft, err := service.BeginStaticSite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AddStaticSiteFile(
+		context.Background(),
+		draft.ID,
+		"index.html",
+		[]byte("<!doctype html><title>Unused</title>"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	unused, err := service.CompleteStaticSite(context.Background(), draft.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleteUnusedRequest, _ := http.NewRequest(
+		http.MethodDelete,
+		httpServer.URL+"/api/v1/static-sites/"+unused.ID,
+		nil,
+	)
+	deleteUnusedRequest.Header.Set("Authorization", "Bearer "+tokenValue)
+	deleteUnusedResponse, err := http.DefaultClient.Do(deleteUnusedRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleteUnusedResponse.Body.Close()
+	if deleteUnusedResponse.StatusCode != http.StatusNoContent {
+		t.Fatalf("unused static delete status = %d, want 204", deleteUnusedResponse.StatusCode)
 	}
 }
 

@@ -118,7 +118,7 @@ const stagedFiles = ref<PendingStaticFile[]>([]);
 const uploadedSite = ref<StaticSite>();
 const staticError = ref("");
 const dragActive = ref(false);
-const sourceMode = ref<"HOST" | "LOCAL" | "STATIC">("LOCAL");
+const sourceMode = ref<"HOST" | "LOCAL" | "STATIC">("HOST");
 const hostAddress = ref("");
 const hostPorts = ref<number[]>([]);
 const hostPortDraft = ref("");
@@ -173,7 +173,6 @@ const sourceItems = computed(() =>
         { value: "STATIC", label: t("tunnels.drawer.staticFiles") },
       ]
     : [
-        { value: "LOCAL", label: t("tunnels.drawer.localTarget") },
         { value: "HOST", label: t("tunnels.drawer.serviceHost") },
         { value: "STATIC", label: t("tunnels.drawer.staticFiles") },
       ],
@@ -249,8 +248,8 @@ watch(
       hostPorts.value = [];
     } else {
       const input = defaultTunnelInput(props.defaultLocalUrl, props.providers);
-      Object.assign(form, { ...input, providerIds: [] });
-      sourceMode.value = "LOCAL";
+      Object.assign(form, input);
+      sourceMode.value = "HOST";
       const target = hostTargetFromAddress(props.defaultLocalUrl);
       hostAddress.value = target?.baseUrl ?? props.defaultLocalUrl;
       hostPorts.value = [];
@@ -548,7 +547,6 @@ function hasDraggedFiles(event: DragEvent) {
                 v-model="sourceMode"
                 :items="sourceItems"
                 :label="$t('tunnels.drawer.creationModeLabel')"
-                :class="{ 'tunnel-source-switch--three': sourceItems.length === 3 }"
               />
             </UiField>
 

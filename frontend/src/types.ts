@@ -83,6 +83,11 @@ export interface StaticSite {
   updatedAt: string;
 }
 
+export interface StaticSitePage {
+  sites: StaticSite[];
+  hasMore: boolean;
+}
+
 export interface StaticSiteDraft {
   id: string;
   fileCount: number;

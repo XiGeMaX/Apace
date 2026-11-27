@@ -84,6 +84,7 @@ func TestOpenAPIPublicContract(t *testing.T) {
 		"WebhookList",
 		"WebhookDeliveryList",
 		"WebhookEventTypeList",
+		"StaticSiteList",
 	} {
 		schema := document.Components.Schemas[list]
 		if _, ok := schema.Properties["pagination"]; !ok {

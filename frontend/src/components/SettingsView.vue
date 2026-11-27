@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   HardDrive,
   Info,
   KeyRound,
@@ -19,10 +20,11 @@ import {
   Shield,
   ShieldAlert,
   TimerReset,
+  Trash2,
   Webhook,
   X,
 } from "lucide-vue-next";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { setLocale, type SupportedLocale } from "../i18n";
 import { localizedErrorMessage } from "../lib/errors";
@@ -50,6 +52,7 @@ import type {
   MCPSettings,
   MCPPermission,
   RestoreInfo,
+  StaticSite,
   VariableCatalogEntry,
   VariablePreviewInput,
   VariablePreviewResult,
@@ -59,6 +62,7 @@ import type {
 import StatusMark from "./StatusMark.vue";
 import VariableInspector from "./VariableInspector.vue";
 import UiButton from "../ui/UiButton.vue";
+import UiConfirmDialog from "../ui/UiConfirmDialog.vue";
 import UiField from "../ui/UiField.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiInput from "../ui/UiInput.vue";
@@ -73,6 +77,12 @@ const props = defineProps<{
   webhooks: WebhookSettings;
   webhookEvents: WebhookEventTypeEntry[];
   variables: VariableCatalogEntry[];
+  staticSites: StaticSite[];
+  staticSitesLoading: boolean;
+  staticSitesHasMore: boolean;
+  staticSitesError: string;
+  staticSiteUsage: Record<string, string[]>;
+  deleteStaticSite: (id: string) => Promise<void>;
   token: string;
   mcpToken: string;
   interfaceBusy: boolean;
@@ -99,6 +109,8 @@ const emit = defineEmits<{
   copy: [value: string, label?: string];
   open: [url: string];
   backup: [];
+  loadStaticSites: [];
+  loadMoreStaticSites: [];
 }>();
 const { t, locale } = useI18n();
 
@@ -125,11 +137,16 @@ const restoreConfirmed = ref(false);
 const restoreError = ref("");
 const restorePanel = ref<HTMLElement>();
 const restoreInput = ref<HTMLInputElement>();
+const pendingStaticSiteDelete = ref<StaticSite>();
+const deletingStaticSite = ref(false);
+const staticSiteDeleteError = ref("");
 let previousFocus: HTMLElement | null = null;
 let previousShellInert = false;
 let restorePreviousFocus: HTMLElement | null = null;
 let restorePreviousShellInert = false;
 useBodyScrollLock(() => riskOpen.value || restoreOpen.value);
+
+onMounted(() => emit("loadStaticSites"));
 
 watch(
   () => props.api,
@@ -394,6 +411,41 @@ function closeRestoreDialog(force = false) {
   restoreConfirmed.value = false;
   restoreError.value = "";
 }
+
+function requestStaticSiteDelete(site: StaticSite) {
+  if (staticSiteInUse(site)) return;
+  staticSiteDeleteError.value = "";
+  pendingStaticSiteDelete.value = site;
+}
+
+function staticSiteInUse(site: StaticSite): boolean {
+  return Boolean(props.staticSiteUsage[site.id]?.length);
+}
+
+function staticSiteUsers(site: StaticSite): string {
+  return (props.staticSiteUsage[site.id] ?? []).join(", ");
+}
+
+async function confirmStaticSiteDelete() {
+  const site = pendingStaticSiteDelete.value;
+  if (!site || deletingStaticSite.value) return;
+  deletingStaticSite.value = true;
+  staticSiteDeleteError.value = "";
+  try {
+    await props.deleteStaticSite(site.id);
+    pendingStaticSiteDelete.value = undefined;
+  } catch (error) {
+    staticSiteDeleteError.value = localizedErrorMessage(error);
+    pendingStaticSiteDelete.value = undefined;
+  } finally {
+    deletingStaticSite.value = false;
+  }
+}
+
+function closeStaticSiteDelete() {
+  if (deletingStaticSite.value) return;
+  pendingStaticSiteDelete.value = undefined;
+}
 </script>
 
 <template>
@@ -459,8 +511,8 @@ function closeRestoreDialog(force = false) {
         </div>
         <div class="listen-address-editor">
           <UiField
+            class="listen-address-editor__host"
             :label="$t('settings.listenHost')"
-            :hint="$t('settings.listenHostHint')"
           >
             <UiInput
               v-model="apiHost"
@@ -472,7 +524,7 @@ function closeRestoreDialog(force = false) {
               @keydown.enter.prevent="applyInterface"
             />
           </UiField>
-          <UiField :label="$t('settings.listenPort')">
+          <UiField class="listen-address-editor__port" :label="$t('settings.listenPort')">
             <UiInput
               v-model="apiPort"
               class="machine-value"
@@ -496,6 +548,7 @@ function closeRestoreDialog(force = false) {
             {{ $t("settings.saveAndApply") }}
           </UiButton>
         </div>
+        <p class="listen-address-hint">{{ $t("settings.listenHostHint") }}</p>
         <p v-if="interfaceError" class="field-error section-action-error" role="alert">
           {{ interfaceError }}
         </p>
@@ -940,6 +993,125 @@ function closeRestoreDialog(force = false) {
         </div>
         <span class="setting-value">{{ $t("settings.loopback") }}</span>
       </div>
+
+      <section class="static-site-inventory" aria-labelledby="static-site-inventory-title">
+        <div class="static-site-inventory__heading">
+          <div>
+            <h3 id="static-site-inventory-title">
+              {{ $t("settings.staticSiteInventory") }}
+            </h3>
+            <p>
+              {{
+                $t("settings.staticSiteInventoryBody", {
+                  count: staticSites.length,
+                })
+              }}
+            </p>
+          </div>
+          <UiButton
+            variant="secondary"
+            size="compact"
+            :disabled="staticSitesLoading"
+            @click="emit('loadStaticSites')"
+          >
+            <RefreshCw
+              :size="14"
+              :class="{ spin: staticSitesLoading }"
+              aria-hidden="true"
+            />
+            {{
+              staticSitesLoading
+                ? $t("settings.staticSitesRefreshing")
+                : $t("settings.staticSitesRefresh")
+            }}
+          </UiButton>
+        </div>
+
+        <p
+          v-if="staticSitesError || staticSiteDeleteError"
+          class="field-error section-action-error"
+          role="alert"
+        >
+          {{ staticSiteDeleteError || staticSitesError }}
+        </p>
+
+        <div
+          v-if="staticSitesLoading && !staticSites.length"
+          class="static-site-inventory__skeleton"
+          role="status"
+          :aria-label="$t('settings.staticSitesLoading')"
+        >
+          <span v-for="index in 2" :key="index"></span>
+        </div>
+
+        <div v-else-if="!staticSites.length" class="static-site-inventory__empty">
+          <FileText :size="18" aria-hidden="true" />
+          <span>{{ $t("settings.staticSitesEmpty") }}</span>
+        </div>
+
+        <div v-else class="static-site-inventory__ledger">
+          <div
+            v-for="site in staticSites"
+            :key="site.id"
+            class="static-site-inventory__row"
+          >
+            <span class="static-site-inventory__mark" aria-hidden="true">
+              <FileText :size="16" />
+            </span>
+            <div class="static-site-inventory__copy">
+              <code :title="site.entryPath">{{ site.entryPath }}</code>
+              <span>
+                {{
+                  $t("settings.staticSiteMeta", {
+                    count: site.fileCount,
+                    size: formatFileSize(site.totalSize),
+                    time: relativeTime(site.updatedAt),
+                  })
+                }}
+              </span>
+              <small v-if="staticSiteInUse(site)">
+                {{ $t("settings.staticSiteUsedBy", { names: staticSiteUsers(site) }) }}
+              </small>
+            </div>
+            <code class="static-site-inventory__id machine-value">
+              {{ site.id.slice(0, 8) }}
+            </code>
+            <UiIconButton
+              class="icon-button--danger"
+              :label="
+                staticSiteInUse(site)
+                  ? $t('settings.staticSiteDeleteBlocked')
+                  : $t('settings.deleteStaticSite')
+              "
+              size="compact"
+              :disabled="
+                staticSiteInUse(site) ||
+                deletingStaticSite
+              "
+              @click="requestStaticSiteDelete(site)"
+            >
+              <Trash2 :size="15" />
+            </UiIconButton>
+          </div>
+        </div>
+
+        <div v-if="staticSitesHasMore" class="static-site-inventory__more">
+          <UiButton
+            variant="secondary"
+            size="compact"
+            :disabled="staticSitesLoading"
+            @click="emit('loadMoreStaticSites')"
+          >
+            <RefreshCw
+              v-if="staticSitesLoading"
+              class="spin"
+              :size="14"
+              aria-hidden="true"
+            />
+            {{ $t("settings.staticSitesLoadMore") }}
+          </UiButton>
+        </div>
+      </section>
       </div>
     </details>
 
@@ -991,7 +1163,6 @@ function closeRestoreDialog(force = false) {
           <span>{{ $t("settings.appBody") }}</span>
         </span>
         <span class="settings-section__end">
-          <StatusMark :label="$t('app.localRuntime')" tone="live" compact />
           <ChevronRight class="settings-section__chevron" :size="17" aria-hidden="true" />
         </span>
       </summary>
@@ -1198,4 +1369,18 @@ function closeRestoreDialog(force = false) {
       </div>
     </Transition>
   </Teleport>
+
+  <UiConfirmDialog
+    :open="Boolean(pendingStaticSiteDelete)"
+    :title="$t('settings.deleteStaticSiteTitle')"
+    :description="
+      $t('settings.deleteStaticSiteDescription', {
+        entry: pendingStaticSiteDelete?.entryPath ?? '',
+      })
+    "
+    :confirm-label="$t('settings.deleteStaticSite')"
+    :busy="deletingStaticSite"
+    @cancel="closeStaticSiteDelete"
+    @confirm="confirmStaticSiteDelete"
+  />
 </template>

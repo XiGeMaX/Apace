@@ -9,15 +9,11 @@ import {
 } from "lucide-vue-next";
 import {
   computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
   useTemplateRef,
-  watch,
 } from "vue";
 import type { Component } from "vue";
 import { useI18n } from "vue-i18n";
+import { useSlidingIndicator } from "../composables/useSlidingIndicator";
 import { resolvedTheme, toggleTheme } from "../lib/theme";
 import type { ViewID } from "../types";
 import UiButton from "../ui/UiButton.vue";
@@ -44,8 +40,13 @@ const themeLabel = computed(() =>
 );
 const primaryNav = useTemplateRef<HTMLElement>("primaryNav");
 const navIndicator = useTemplateRef<HTMLElement>("navIndicator");
-const indicatorReady = ref(false);
-let navResizeObserver: ResizeObserver | undefined;
+const { indicatorReady } = useSlidingIndicator({
+  container: primaryNav,
+  indicator: navIndicator,
+  itemSelector: ".nav-item",
+  activeSelector: '[aria-current="page"]',
+  activeKey: () => props.active,
+});
 
 const navItems = computed<NavItem[]>(() => [
   { id: "tunnels", label: t("nav.tunnels"), icon: Route },
@@ -54,45 +55,6 @@ const navItems = computed<NavItem[]>(() => [
   { id: "settings", label: t("nav.settings"), icon: Settings2 },
 ]);
 
-function updateNavIndicator(reveal = false) {
-  const indicator = navIndicator.value;
-  const activeButton = primaryNav.value?.querySelector<HTMLElement>(
-    `[data-view="${props.active}"]`,
-  );
-  if (!indicator || !activeButton) return;
-  indicator.style.width = `${activeButton.offsetWidth}px`;
-  indicator.style.transform = `translate3d(${activeButton.offsetLeft}px, 0, 0)`;
-  if (reveal) {
-    window.requestAnimationFrame(() => {
-      indicatorReady.value = true;
-    });
-  }
-}
-
-watch(
-  () => props.active,
-  async () => {
-    await nextTick();
-    updateNavIndicator();
-  },
-  { flush: "post" },
-);
-
-onMounted(async () => {
-  await nextTick();
-  updateNavIndicator(true);
-  navResizeObserver = new ResizeObserver(() => updateNavIndicator());
-  if (primaryNav.value) {
-    navResizeObserver.observe(primaryNav.value);
-    primaryNav.value
-      .querySelectorAll<HTMLElement>(".nav-item")
-      .forEach((button) => navResizeObserver?.observe(button));
-  }
-});
-
-onBeforeUnmount(() => {
-  navResizeObserver?.disconnect();
-});
 </script>
 
 <template>

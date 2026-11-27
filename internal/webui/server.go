@@ -402,6 +402,7 @@ var uiMethods = map[string]struct{}{
 	"ListLogs":                     {},
 	"ListProviders":                {},
 	"ListRuns":                     {},
+	"ListStaticSites":              {},
 	"ListTunnels":                  {},
 	"ListVariables":                {},
 	"ListWebhookDeliveries":        {},

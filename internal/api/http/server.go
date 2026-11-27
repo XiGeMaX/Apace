@@ -104,6 +104,7 @@ func (s *Server) routes() http.Handler {
 	protected.HandleFunc("PATCH /api/v1/webhook-settings", s.handleUpdateWebhookSettings)
 
 	protected.HandleFunc("POST /api/v1/static-sites", s.handleCreateStaticSite)
+	protected.HandleFunc("GET /api/v1/static-sites", s.handleStaticSites)
 	protected.HandleFunc("GET /api/v1/static-sites/{siteId}", s.handleStaticSite)
 	protected.HandleFunc("DELETE /api/v1/static-sites/{siteId}", s.handleDeleteStaticSite)
 
@@ -675,6 +676,27 @@ func (s *Server) handleCreateStaticSite(writer http.ResponseWriter, request *htt
 	completed = true
 	writer.Header().Set("Location", "/api/v1/static-sites/"+site.ID)
 	s.data(writer, http.StatusCreated, site)
+}
+
+func (s *Server) handleStaticSites(writer http.ResponseWriter, request *http.Request) {
+	limit, offset, err := pageParameters(request)
+	if err != nil {
+		s.problem(
+			writer,
+			request,
+			http.StatusBadRequest,
+			"INVALID_CURSOR",
+			"Pagination parameters are invalid",
+			err.Error(),
+		)
+		return
+	}
+	sites, hasMore, err := s.service.ListStaticSites(request.Context(), limit, offset)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.paginatedPage(writer, request, sites, limit, offset, hasMore)
 }
 
 func (s *Server) handleStaticSite(writer http.ResponseWriter, request *http.Request) {

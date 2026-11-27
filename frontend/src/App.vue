@@ -72,6 +72,15 @@ const qrTitle = computed(() =>
     ? `${qrTunnel.value.name} · ${providerNames[qrRun.value.providerId]}`
     : t("tunnels.fallbackName"),
 );
+const staticSiteUsage = computed(() => {
+  const usage: Record<string, string[]> = {};
+  for (const tunnel of store.tunnels) {
+    const siteID = tunnel.staticSiteId;
+    if (!siteID) continue;
+    (usage[siteID] ??= []).push(tunnel.name);
+  }
+  return usage;
+});
 const overlayOpen = computed(
   () =>
     drawerOpen.value ||
@@ -353,6 +362,12 @@ async function copyMCPToken() {
           :webhooks="store.webhookSettings"
           :webhook-events="store.webhookEvents"
           :variables="store.variables"
+          :static-sites="store.staticSites"
+          :static-sites-loading="Boolean(store.busy['static-sites'])"
+          :static-sites-has-more="store.staticSitesHasMore"
+          :static-sites-error="store.staticSitesError"
+          :static-site-usage="staticSiteUsage"
+          :delete-static-site="store.deleteSavedStaticSite"
           :token="store.apiToken"
           :mcp-token="store.mcpToken"
           :interface-busy="Boolean(store.busy.interface)"
@@ -379,6 +394,8 @@ async function copyMCPToken() {
           @copy="(value, label) => store.copyText(value, label)"
           @open="(url) => store.openExternal(url)"
           @backup="store.backupData"
+          @load-static-sites="store.loadStaticSites()"
+          @load-more-static-sites="store.loadStaticSites(false)"
         />
       </template>
     </WorkspaceStage>

@@ -17,6 +17,7 @@ import type {
   RestoreInfo,
   StaticSite,
   StaticSiteDraft,
+  StaticSitePage,
   TunnelProfile,
   TunnelRun,
   UpdateWebhookInput,
@@ -246,6 +247,8 @@ export const backend = {
   completeStaticSite: (draftId: string) => call<StaticSite>("CompleteStaticSite", draftId),
   discardStaticSiteDraft: (draftId: string) => call<void>("DiscardStaticSiteDraft", draftId),
   getStaticSite: (id: string) => call<StaticSite>("GetStaticSite", id),
+  listStaticSites: (limit = 100, offset = 0) =>
+    call<StaticSitePage>("ListStaticSites", limit, offset),
   deleteStaticSite: (id: string) => call<void>("DeleteStaticSite", id),
   createTunnel: (input: CreateTunnelInput) => call<TunnelProfile>("CreateTunnel", input),
   updateTunnel: (id: string, input: UpdateTunnelInput) => call<TunnelProfile>("UpdateTunnel", id, input),

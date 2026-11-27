@@ -80,6 +80,10 @@ export const useAppStore = defineStore("app", () => {
   const variables = ref<VariableCatalogEntry[]>([]);
   const webhookRevision = ref(0);
   const lastLocalURL = ref("");
+  const staticSites = ref<StaticSite[]>([]);
+  const staticSitesHasMore = ref(false);
+  const staticSitesLoaded = ref(false);
+  const staticSitesError = ref("");
   const logs = ref<Record<string, LogEntry[]>>({});
   const loading = ref(true);
   const backendUnavailable = ref(false);
@@ -286,6 +290,12 @@ export const useAppStore = defineStore("app", () => {
       }
       const site = await backend.completeStaticSite(draftID);
       staticUploadProgress.value = 100;
+      if (staticSitesLoaded.value) {
+        staticSites.value = [
+          site,
+          ...staticSites.value.filter((existing) => existing.id !== site.id),
+        ];
+      }
       return site;
     } catch (error) {
       if (draftID) {
@@ -300,6 +310,53 @@ export const useAppStore = defineStore("app", () => {
   async function deleteStaticSite(id: string) {
     if (!id) return;
     await backend.deleteStaticSite(id);
+    staticSites.value = staticSites.value.filter((site) => site.id !== id);
+  }
+
+  async function loadStaticSites(reset = true) {
+    if (busy.value["static-sites"]) return;
+    markBusy("static-sites", true);
+    staticSitesError.value = "";
+    try {
+      const page = await backend.listStaticSites(
+        100,
+        reset ? 0 : staticSites.value.length,
+      );
+      const existingIDs = new Set(
+        reset ? [] : staticSites.value.map((site) => site.id),
+      );
+      const sites = page.sites.filter((site) => !existingIDs.has(site.id));
+      staticSites.value = reset ? sites : [...staticSites.value, ...sites];
+      staticSitesHasMore.value = page.hasMore;
+      staticSitesLoaded.value = true;
+    } catch (error) {
+      staticSitesError.value = localizedErrorMessage(error);
+      notify(
+        "error",
+        t("toasts.staticSitesLoadFailed"),
+        staticSitesError.value,
+      );
+    } finally {
+      markBusy("static-sites", false);
+    }
+  }
+
+  async function deleteSavedStaticSite(id: string) {
+    const busyKey = `static-site-delete:${id}`;
+    markBusy(busyKey, true);
+    try {
+      await deleteStaticSite(id);
+      notify("info", t("toasts.staticSiteDeleted"));
+    } catch (error) {
+      notify(
+        "error",
+        t("toasts.staticSiteDeleteFailed"),
+        localizedErrorMessage(error),
+      );
+      throw error;
+    } finally {
+      markBusy(busyKey, false);
+    }
   }
 
   async function createTunnel(input: CreateTunnelInput) {
@@ -955,6 +1012,11 @@ export const useAppStore = defineStore("app", () => {
         lastLocalURL.value = await backend.lastLocalURL();
         apiToken.value = "";
         mcpToken.value = "";
+        staticSites.value = [];
+        staticSitesHasMore.value = false;
+        staticSitesLoaded.value = false;
+        staticSitesError.value = "";
+        await loadStaticSites();
         logs.value = {};
       } catch (error) {
         info.warnings = [
@@ -1080,6 +1142,9 @@ export const useAppStore = defineStore("app", () => {
     api,
     mcp,
     lastLocalURL,
+    staticSites,
+    staticSitesHasMore,
+    staticSitesError,
     logs,
     loading,
     backendUnavailable,
@@ -1104,6 +1169,8 @@ export const useAppStore = defineStore("app", () => {
     refresh,
     uploadStaticSite,
     deleteStaticSite,
+    loadStaticSites,
+    deleteSavedStaticSite,
     createTunnel,
     createTunnels,
     updateTunnel,

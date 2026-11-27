@@ -206,6 +206,23 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
   /static-sites:
+    get:
+      summary: List static site metadata
+      operationId: listStaticSites
+      parameters:
+        - $ref: "#/components/parameters/PageLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Static site metadata ordered by newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaticSiteList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
     post:
       summary: Publish an uploaded static site
       description: |
@@ -1124,6 +1141,16 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/StaticSite"
+    StaticSiteList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaticSite"
+        pagination:
+          $ref: "#/components/schemas/PageMetadata"
     StaticSite:
       type: object
       required:

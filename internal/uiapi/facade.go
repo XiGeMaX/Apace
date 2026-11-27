@@ -15,6 +15,11 @@ import (
 
 type URLHandler func(string) error
 
+type StaticSitePage struct {
+	Sites   []domain.StaticSite `json:"sites"`
+	HasMore bool                `json:"hasMore"`
+}
+
 // Facade exposes the desktop service methods to both Wails and the browser UI.
 type Facade struct {
 	ctx     context.Context
@@ -125,6 +130,14 @@ func (u *Facade) DiscardStaticSiteDraft(draftID string) error {
 
 func (u *Facade) GetStaticSite(id string) (domain.StaticSite, error) {
 	return u.service.GetStaticSite(u.ctx, id)
+}
+
+func (u *Facade) ListStaticSites(limit int, offset int) (StaticSitePage, error) {
+	sites, hasMore, err := u.service.ListStaticSites(u.ctx, limit, offset)
+	if err != nil {
+		return StaticSitePage{}, err
+	}
+	return StaticSitePage{Sites: sites, HasMore: hasMore}, nil
 }
 
 func (u *Facade) DeleteStaticSite(id string) error {
