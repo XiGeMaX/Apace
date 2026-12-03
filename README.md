@@ -548,3 +548,8 @@ docs/                    设计、Webhook、运行时变量等文档
 - [Webhook 投递规范](docs/WEBHOOKS.md)
 - [运行时变量规范](docs/RUNTIME_VARIABLES.md)
 - [OpenAPI 3.1 契约](api/openapi.yaml)
+
+## 许可证
+
+Apace 使用 [GNU General Public License v3.0](LICENSE) 发布，SPDX
+标识符为 `GPL-3.0-only`。
