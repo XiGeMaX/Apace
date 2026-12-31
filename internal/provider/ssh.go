@@ -20,6 +20,20 @@ var sshURL = regexp.MustCompile(`https://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s]*)?`)
 
 const sshRemoteForwardAddress = "localhost:80"
 
+// tcpipForwardRequest 是 RFC 4254 §7.1 的 tcpip-forward 全局请求负载。
+type tcpipForwardRequest struct {
+	Addr string
+	Port uint32
+}
+
+// forwardedTCPIPPayload 是 RFC 4254 §7.2 的 forwarded-tcpip 通道负载。
+type forwardedTCPIPPayload struct {
+	Addr       string
+	Port       uint32
+	OriginAddr string
+	OriginPort uint32
+}
+
 type SSHRunner struct {
 	ProviderID domain.ProviderID
 	Name       string
@@ -110,14 +124,33 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 	}
 	session.log("INFO", "SSH connected")
 
-	listener, err := client.Listen("tcp", sshRemoteForwardAddress)
+	// 不用 (*ssh.Client).Listen：它把 forwarded-tcpip 的来源地址按 RFC 用
+	// netip.ParseAddr 严格解析，而 serveo 会在 OriginAddr 里带上端口
+	// （实测 "35.79.67.226:33448"，OriginPort 另有 80），x/crypto 于是直接
+	// Reject 通道，公网访问只拿到 502。这里自行发 tcpip-forward，并接管
+	// forwarded-tcpip 通道，对来源地址宽松解析（仅用于日志）。
+	forwards := client.HandleChannelOpen("forwarded-tcpip")
+	if forwards == nil {
+		_ = client.Close()
+		session.finish()
+		return nil, fmt.Errorf("requesting remote forward: forwarded-tcpip channel already handled")
+	}
+	ok, _, err := client.SendRequest(
+		"tcpip-forward",
+		true,
+		ssh.Marshal(&tcpipForwardRequest{Addr: "localhost", Port: 80}),
+	)
 	if err != nil {
 		_ = client.Close()
 		session.finish()
 		return nil, fmt.Errorf("requesting remote forward: %w", err)
 	}
+	if !ok {
+		_ = client.Close()
+		session.finish()
+		return nil, fmt.Errorf("requesting remote forward: tcpip-forward request denied by peer")
+	}
 	session.setStopFunc(func() {
-		_ = listener.Close()
 		_ = client.Close()
 	})
 	session.log("INFO", "SSH remote forwarding created at "+sshRemoteForwardAddress)
@@ -137,8 +170,7 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		return nil, fmt.Errorf("SSH session could not start")
 	}
 	go func() {
-		s.acceptForwarded(session, listener, local)
-		_ = listener.Close()
+		s.acceptForwarded(session, forwards, local)
 		_ = client.Close()
 		session.wg.Done()
 		session.finish()
@@ -181,8 +213,13 @@ func (s SSHRunner) connect(
 
 func (s SSHRunner) connectionPorts(port int) []int {
 	ports := []int{port}
-	if s.ProviderID == domain.ProviderServeo && port == 22 {
-		ports = append(ports, 443)
+	// serveo.net 与 localhost.run 都在 443 端口提供 SSH；默认端口 22 被网络
+	// 屏蔽时自动回退到 443，否则用户只能看到连接超时。
+	if port == 22 {
+		switch s.ProviderID {
+		case domain.ProviderServeo, domain.ProviderLocalhostRun:
+			ports = append(ports, 443)
+		}
 	}
 	return ports
 }
@@ -229,22 +266,30 @@ func (s SSHRunner) readBanner(session *session, client *ssh.Client) {
 	_ = sshSession.Wait()
 }
 
-func (s SSHRunner) acceptForwarded(session *session, listener net.Listener, local target) {
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			if session.ctx.Err() == nil {
-				session.emit(Event{Type: EventError, Error: "SSH forwarding connection ended: " + err.Error()})
-			}
-			return
+func (s SSHRunner) acceptForwarded(session *session, forwards <-chan ssh.NewChannel, local target) {
+	for newChannel := range forwards {
+		if newChannel.ChannelType() != "forwarded-tcpip" {
+			_ = newChannel.Reject(ssh.UnknownChannelType, "forwarded-tcpip required")
+			continue
 		}
+		var payload forwardedTCPIPPayload
+		if err := ssh.Unmarshal(newChannel.ExtraData(), &payload); err != nil {
+			_ = newChannel.Reject(ssh.ConnectionFailed, "could not parse forwarded-tcpip payload: "+err.Error())
+			continue
+		}
+		channel, requests, err := newChannel.Accept()
+		if err != nil {
+			session.log("WARN", "Could not accept forwarded connection: "+err.Error())
+			continue
+		}
+		go ssh.DiscardRequests(requests)
 		if !session.addWorker() {
-			_ = conn.Close()
+			_ = channel.Close()
 			return
 		}
 		go func() {
 			defer session.wg.Done()
-			defer conn.Close()
+			defer channel.Close()
 			localConn, err := local.dial(session.ctx)
 			if err != nil {
 				session.log("WARN", "Local target is unreachable: "+err.Error())
@@ -253,15 +298,18 @@ func (s SSHRunner) acceptForwarded(session *session, listener net.Listener, loca
 			defer localConn.Close()
 			done := make(chan struct{}, 2)
 			go func() {
-				_, _ = io.Copy(localConn, conn)
+				_, _ = io.Copy(localConn, channel)
 				done <- struct{}{}
 			}()
 			go func() {
-				_, _ = io.Copy(conn, localConn)
+				_, _ = io.Copy(channel, localConn)
 				done <- struct{}{}
 			}()
 			<-done
 		}()
+	}
+	if session.ctx.Err() == nil {
+		session.emit(Event{Type: EventError, Error: "SSH forwarding connection ended"})
 	}
 }
 

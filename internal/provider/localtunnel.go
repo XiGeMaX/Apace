@@ -132,6 +132,7 @@ func (l Localtunnel) worker(session *session, remoteHost string, remotePort int,
 			return
 		default:
 		}
+		connectedAt := time.Now()
 		remote, err := (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext(
 			session.ctx, "tcp", net.JoinHostPort(remoteHost, strconv.Itoa(remotePort)),
 		)
@@ -151,6 +152,18 @@ func (l Localtunnel) worker(session *session, remoteHost string, remotePort int,
 				return
 			}
 			defer localConn.Close()
+			// 会话结束时主动关闭两端，让下面的 io.Copy 立即返回；否则 Stop 只能
+			// 等远端连接自然断开（最长卡到 8 秒超时）。
+			stopWatch := make(chan struct{})
+			defer close(stopWatch)
+			go func() {
+				select {
+				case <-session.ctx.Done():
+					_ = remote.Close()
+					_ = localConn.Close()
+				case <-stopWatch:
+				}
+			}()
 			var wg sync.WaitGroup
 			wg.Add(2)
 			go func() {
@@ -165,7 +178,10 @@ func (l Localtunnel) worker(session *session, remoteHost string, remotePort int,
 			}()
 			wg.Wait()
 		}()
-		if !sleepContext(session.ctx, time.Second) {
+		// localtunnel 服务端在所有隧道连接断开 1 秒后就回收客户端（Client 的
+		// graceTimeout），所以连接结束必须立刻重连；只有连接瞬间就被关闭时才
+		// 短暂退避，避免在服务端拒绝时忙等。
+		if time.Since(connectedAt) < time.Second && !sleepContext(session.ctx, 200*time.Millisecond) {
 			return
 		}
 	}

@@ -69,6 +69,9 @@ func (Cloudflare) Start(ctx context.Context, request StartRequest) (Session, err
 	}
 	s := newSession(ctx)
 	command := exec.CommandContext(s.ctx, path, "tunnel", "--url", request.Profile.LocalURL, "--no-autoupdate")
+	// cloudflared 退出后它派生的子进程（若存在）可能仍持有 stdout/stderr 管道，
+	// 让 Wait 无限期等不到 EOF。WaitDelay 给这段收尾时间封顶，保证 Stop 不会被拖到超时。
+	command.WaitDelay = 2 * time.Second
 	reader, writer := io.Pipe()
 	command.Stdout = writer
 	command.Stderr = writer
@@ -113,6 +116,13 @@ func (Cloudflare) Start(ctx context.Context, request StartRequest) (Session, err
 	}
 	go func() {
 		err := command.Wait()
+		// 进程退出后必须关闭写入端，否则读取 stdout/stderr 的 scanner 会永久
+		// 阻塞在 io.Pipe 上：session.wg 永远不归零，Stop 只能等满 8 秒超时。
+		_ = writer.Close()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			// 进程已退出，只是残余管道没能及时关闭；不算启动失败。
+			err = nil
+		}
 		if err != nil && !errors.Is(s.ctx.Err(), context.Canceled) {
 			s.emit(Event{Type: EventError, Error: fmt.Sprintf("cloudflared exited: %v", err)})
 		}
