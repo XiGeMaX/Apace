@@ -455,7 +455,7 @@ go run ./cmd/apace-web
 
 ## 版本与发布
 
-当前版本：`0.8.92`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
+当前版本：`0.9.0`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
 
 本地生成桌面发布包：
 
@@ -505,17 +505,17 @@ GHCR 使用工作流自带的 `GITHUB_TOKEN`。Docker Hub 发布前需要在仓�
 示例：
 
 ```bash
-git tag v0.8.92
-git push origin v0.8.92
+git tag v0.9.0
+git push origin v0.9.0
 ```
 
 镜像地址：
 
 ```text
 ghcr.io/xigemax/apace:latest
-ghcr.io/xigemax/apace:0.8.92
+ghcr.io/xigemax/apace:0.9.0
 xigemax/apace:latest
-xigemax/apace:0.8.92
+xigemax/apace:0.9.0
 ```
 
 `com.apple.quarantine` 由用户所在 Mac 在下载完成后添加，GitHub Actions
