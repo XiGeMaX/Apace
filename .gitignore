@@ -6,6 +6,7 @@
 vendor/
 bin/
 dist/
+.fnos-bin/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/

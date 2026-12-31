@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+keep_home() {
+  if [[ -n "${TRIM_TEMP_LOGFILE:-}" ]]; then
+    printf '%s\n' "$1" >> "${TRIM_TEMP_LOGFILE}" 2>/dev/null || true
+  fi
+  exit 0
+}
+
+choice_file="${TRIM_PKGVAR:-}/uninstall-choice"
+choice="keep"
+if [[ -f "${choice_file}" ]]; then
+  choice="$(tr -d '[:space:]' < "${choice_file}" 2>/dev/null || printf keep)"
+fi
+
+[[ "${choice}" == "delete" ]] || keep_home "Apace application data preserved."
+
+if [[ -f "${TRIM_PKGVAR:-}/apace.pid" ]]; then
+  pid="$(sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' "${TRIM_PKGVAR}/apace.pid" 2>/dev/null | head -n 1)"
+  if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
+    keep_home "Apace service is still running; application data was preserved."
+  fi
+fi
+
+case "${TRIM_PKGHOME:-}" in
+  /*)
+    [[ "${TRIM_PKGHOME}" != "/" ]] || keep_home "Refusing to clean an unsafe data directory."
+    rm -rf -- "${TRIM_PKGHOME}/data"
+    ;;
+  *)
+    keep_home "fnOS application home is unavailable; application data was preserved."
+    ;;
+esac
+
+case "${TRIM_PKGVAR:-}" in
+  /*)
+    [[ "${TRIM_PKGVAR}" != "/" ]] || keep_home "Refusing to clean an unsafe runtime directory."
+    rm -f -- "${TRIM_PKGVAR}/apace.pid" "${TRIM_PKGVAR}/apace.log" "${TRIM_PKGVAR}/uninstall-choice"
+    ;;
+  *)
+    keep_home "fnOS runtime directory is unavailable; runtime files were preserved."
+    ;;
+esac
+exit 0

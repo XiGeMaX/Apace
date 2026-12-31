@@ -1,0 +1,17 @@
+appname=apace
+version=@VERSION@
+display_name=Apace 快速隧道
+desc=Apace 是本地优先的临时公网隧道控制台，统一管理 Cloudflare Quick Tunnel、localtunnel、Serveo 与 localhost.run，提供健康检查、日志、Webhook、REST API 与 MCP。飞牛版通过统一网关访问，数据与隧道配置保存在 NAS 本机，支持 x86_64 与 ARM64。
+source=thirdparty
+platform=@PLATFORM@
+os_min_version=1.1.3100
+maintainer=XiGeMaX
+maintainer_url=https://github.com/XiGeMaX/Apace
+distributor=XiGeMaX
+distributor_url=https://github.com/XiGeMaX/Apace
+ctl_stop=true
+checkport=false
+desktop_uidir=ui
+desktop_applaunchname=apace.main
+disable_authorization_path=true
+changelog=@CHANGELOG@

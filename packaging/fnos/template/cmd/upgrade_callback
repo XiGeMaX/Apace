@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+umask 077
+install -d -m 0700 "${TRIM_PKGETC}" "${TRIM_PKGVAR}" "${TRIM_PKGTMP}" "${TRIM_PKGHOME}"
+install -d -m 0700 "${TRIM_PKGHOME}/data"
+
+# SQLite migrations are part of the shared application core and run on start.
+exit 0

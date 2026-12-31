@@ -39,16 +39,25 @@ type Options struct {
 	Assets  fs.FS
 	Events  *EventHub
 	Logger  *slog.Logger
+	// BasePath mounts every route below a path prefix such as "/app/apace".
+	BasePath string
+	// Gateway selects the trusted-gateway transport profile: the listener is
+	// reachable only through an authenticating reverse proxy on a Unix socket,
+	// the page may be framed by the gateway UI, and loopback REST/MCP routes
+	// are not proxied.
+	Gateway bool
 }
 
 type Server struct {
-	version string
-	service *app.Service
-	facade  *uiapi.Facade
-	assets  fs.FS
-	events  *EventHub
-	logger  *slog.Logger
-	server  *http.Server
+	version  string
+	service  *app.Service
+	facade   *uiapi.Facade
+	assets   fs.FS
+	events   *EventHub
+	logger   *slog.Logger
+	basePath string
+	gateway  bool
+	server   *http.Server
 }
 
 func New(options Options) *Server {
@@ -61,12 +70,14 @@ func New(options Options) *Server {
 		events = NewEventHub()
 	}
 	server := &Server{
-		version: options.Version,
-		service: options.Service,
-		facade:  options.Facade,
-		assets:  options.Assets,
-		events:  events,
-		logger:  logger,
+		version:  options.Version,
+		service:  options.Service,
+		facade:   options.Facade,
+		assets:   options.Assets,
+		events:   events,
+		logger:   logger,
+		basePath: strings.TrimSuffix(options.BasePath, "/"),
+		gateway:  options.Gateway,
 	}
 	server.server = &http.Server{
 		Addr:              options.Listen,
@@ -99,17 +110,67 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.server.Shutdown(ctx)
 }
 
+// Handler returns the HTTP handler served by Start. Platform entries such as
+// the fnOS gateway mount it on their own listener.
+func (s *Server) Handler() http.Handler {
+	return s.server.Handler
+}
+
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /ui-api/info", s.handleInfo)
 	mux.HandleFunc("POST /ui-api/rpc", s.handleRPC)
 	mux.HandleFunc("GET /ui-api/events", s.handleEvents)
-	mux.HandleFunc("/api/v1/", s.handleAPISettingsProxy(s.handleAPIProxy))
-	mux.HandleFunc("/mcp", s.handleMCPProxy)
-	mux.HandleFunc("/mcp/", s.handleMCPProxy)
+	if !s.gateway {
+		mux.HandleFunc("/api/v1/", s.handleAPISettingsProxy(s.handleAPIProxy))
+		mux.HandleFunc("/mcp", s.handleMCPProxy)
+		mux.HandleFunc("/mcp/", s.handleMCPProxy)
+	}
 	mux.HandleFunc("/", s.handleUI)
-	return s.withCommon(mux)
+
+	var handler http.Handler = mux
+	if s.gateway {
+		handler = gatewayRoutes(handler)
+	}
+	if s.basePath != "" {
+		handler = mountAt(s.basePath, handler)
+	}
+	return s.withCommon(handler)
+}
+
+func gatewayRoutes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		path := request.URL.Path
+		if path == "/api" || strings.HasPrefix(path, "/api/") ||
+			path == "/mcp" || strings.HasPrefix(path, "/mcp/") {
+			http.NotFound(writer, request)
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
+
+func mountAt(basePath string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		path := request.URL.Path
+		if path == basePath {
+			target := basePath + "/"
+			if request.URL.RawQuery != "" {
+				target += "?" + request.URL.RawQuery
+			}
+			http.Redirect(writer, request, target, http.StatusPermanentRedirect)
+			return
+		}
+		if !strings.HasPrefix(path, basePath+"/") {
+			http.NotFound(writer, request)
+			return
+		}
+		cloned := request.Clone(request.Context())
+		cloned.URL.Path = strings.TrimPrefix(path, basePath)
+		cloned.URL.RawPath = ""
+		next.ServeHTTP(writer, cloned)
+	})
 }
 
 func (s *Server) handleHealth(writer http.ResponseWriter, _ *http.Request) {
@@ -127,7 +188,7 @@ func (s *Server) handleInfo(writer http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleRPC(writer http.ResponseWriter, request *http.Request) {
-	if !isSameOrigin(request) || request.Header.Get("X-Apace-UI") != "1" {
+	if !s.isSameOrigin(request) || request.Header.Get("X-Apace-UI") != "1" {
 		writeError(writer, http.StatusForbidden, "FORBIDDEN", "UI request origin is not allowed")
 		return
 	}
@@ -162,7 +223,7 @@ func (s *Server) handleRPC(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *Server) handleEvents(writer http.ResponseWriter, request *http.Request) {
-	if !isSameOrigin(request) {
+	if !s.isSameOrigin(request) {
 		writeError(writer, http.StatusForbidden, "FORBIDDEN", "event stream origin is not allowed")
 		return
 	}
@@ -227,7 +288,7 @@ func (s *Server) handleAPIProxy(writer http.ResponseWriter, request *http.Reques
 }
 
 func (s *Server) handleMCPProxy(writer http.ResponseWriter, request *http.Request) {
-	if !isSameOrigin(request) {
+	if !s.isSameOrigin(request) {
 		writeError(writer, http.StatusForbidden, "FORBIDDEN", "MCP request origin is not allowed")
 		return
 	}
@@ -319,12 +380,19 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 				writeError(writer, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
 			}
 		}()
+		frameAncestors := "frame-ancestors 'none'"
+		frameOptions := "DENY"
+		if s.gateway {
+			// The fnOS WebUI frames the gateway page on the same NAS origin.
+			frameAncestors = "frame-ancestors 'self'"
+			frameOptions = "SAMEORIGIN"
+		}
 		writer.Header().Set("Content-Security-Policy",
 			"default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "+
-				"font-src 'self' data:; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+				"font-src 'self' data:; script-src 'self'; object-src 'none'; base-uri 'none'; "+frameAncestors)
 		writer.Header().Set("Referrer-Policy", "no-referrer")
 		writer.Header().Set("X-Content-Type-Options", "nosniff")
-		writer.Header().Set("X-Frame-Options", "DENY")
+		writer.Header().Set("X-Frame-Options", frameOptions)
 		next.ServeHTTP(writer, request)
 	})
 }
@@ -477,16 +545,73 @@ func callMethod(target any, name string, args []json.RawMessage) (any, error) {
 	}
 }
 
-func isSameOrigin(request *http.Request) bool {
+func (s *Server) isSameOrigin(request *http.Request) bool {
 	origin := strings.TrimSpace(request.Header.Get("Origin"))
 	if origin == "" {
 		return true
 	}
 	parsed, err := url.Parse(origin)
-	if err != nil {
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return false
 	}
-	return parsed.Host == request.Host && (parsed.Scheme == "http" || parsed.Scheme == "https")
+	if parsed.Host == request.Host {
+		return true
+	}
+	if !s.gateway {
+		return false
+	}
+	return forwardedAuthorityMatches(parsed, request)
+}
+
+// forwardedAuthorityMatches trusts X-Forwarded-* only in the gateway profile.
+// The fnOS gateway forwards the browser-visible authority while the socket
+// request itself carries the gateway's internal Host value.
+func forwardedAuthorityMatches(origin *url.URL, request *http.Request) bool {
+	host := firstForwarded(request.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		return false
+	}
+	proto := strings.ToLower(firstForwarded(request.Header.Get("X-Forwarded-Proto")))
+	if proto != "" && proto != origin.Scheme {
+		return false
+	}
+	candidateHost, candidatePort := splitHostPort(host)
+	if candidatePort == "" {
+		candidatePort = firstForwarded(request.Header.Get("X-Forwarded-Port"))
+	}
+	if candidatePort == "" {
+		candidatePort = defaultPort(proto)
+	}
+	originHost, originPort := splitHostPort(origin.Host)
+	if originPort == "" {
+		originPort = defaultPort(origin.Scheme)
+	}
+	return strings.EqualFold(candidateHost, originHost) && candidatePort == originPort
+}
+
+func firstForwarded(value string) string {
+	if comma := strings.IndexByte(value, ','); comma >= 0 {
+		value = value[:comma]
+	}
+	return strings.TrimSpace(value)
+}
+
+func splitHostPort(value string) (string, string) {
+	if host, port, err := net.SplitHostPort(value); err == nil {
+		return strings.Trim(host, "[]"), port
+	}
+	return strings.Trim(strings.TrimSpace(value), "[]"), ""
+}
+
+func defaultPort(scheme string) string {
+	switch scheme {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
 }
 
 func writeJSON(writer http.ResponseWriter, status int, value any) {

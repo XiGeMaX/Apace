@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "apace.main": {
+      "title": "Apace",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/apace",
+      "gatewaySocket": "app.sock",
+      "url": "/app/apace",
+      "allUsers": true
+    }
+  }
+}

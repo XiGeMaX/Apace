@@ -1,0 +1,118 @@
+# 飞牛 fnOS 打包与隔离设计
+
+发布流水线把飞牛 fnOS 作为独立构建目标：可复用的 `reusable-fnos-build.yml` 在原生 x86_64 与 aarch64 runner 上构建前端、运行默认与 `fnos` 标签测试并编译两个静态服务二进制；`fnos-debug.yml` 只生成无签名调试包；`release.yml` 的 `package-fnos` 在受保护环境中用官方 `fnpack` 合成并签名一个 `platform=all` 的正式 FPK。macOS、Windows、Linux 桌面版、Docker 与普通 Web 构建仍使用原有的默认构建路径。
+
+## 产物与架构
+
+- 正式签名版（GitHub Release）：`apace_<version>_fnos_all.fpk` 与配套的 `apace_<version>_fnos_all.fpk.sha256`
+- 无签名调试版（仅 Actions 调试产物）：`apace_<version>-<run_number>_fnos_all-unsigned.fpk` 与配套的 `.fpk.sha256`
+- 版本号规则：fnpack 只接受 `x.y.z` 或 `x.y.z-<整数>`，因此正式标签直接使用 `VERSION` 的 `x.y.z`，调试构建映射为 `x.y.z-<run_number>`。
+- 单个 FPK 同时携带 `apace-fnos-x86`（x86_64）与 `apace-fnos-arm`（aarch64），manifest 的 `platform=all`，`os_min_version=1.1.3100`（统一网关所需最低版本）。`cmd/main` 按 `TRIM_SYS_ARCH`（回退 `uname -m`）选择实际启动的二进制。
+- 两个服务二进制都以 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 -tags fnos` 编译，是静态 ELF：SQLite 使用纯 Go 驱动，不依赖 fnOS 宿主的 glibc 版本。打包脚本用 `file` 检查 ELF 架构与 `statically linked`，与默认 Linux 桌面/AppImage 的 CGO 构建完全分离。
+- 作者与发布者统一为 `XiGeMaX`，链接统一为 `https://github.com/XiGeMaX/Apace`：manifest 写入 `maintainer` / `maintainer_url` 与 `distributor` / `distributor_url`。
+- 包图标 `ICON.PNG`、`ICON_256.PNG` 与入口图标 `app/ui/images/icon_64.png`、`icon_256.png` 均使用品牌 256 x 256 px 母版；`icon_64.png` 保留文件名以匹配入口配置的 `{0}` 占位，内容仍为 256 x 256。
+
+## 构建隔离
+
+飞牛运行时全部位于 `//go:build fnos` 文件中，默认 `go build ./...` 与 `go test ./...` 不会编译它们：
+
+- `cmd/apace-fnos`：独立服务入口，支持 `serve`、`lifecycle start|stop|status` 与 `version`，不依赖 Wails、GTK 或桌面打包依赖。
+- `internal/fnos`：`TRIM_*` 路径解析、Unix Socket 监听、网关边界、进程生命周期与 Socket 清理。
+- `internal/webui` 只增加显式的传输选项：`Options.BasePath` 把全部路由挂到前缀下，`Options.Gateway` 选择受信任网关形态（放行同源转发 authority、允许同源 iframe、关闭回环 REST/MCP 代理）。只有 fnOS 入口传入这两个选项，默认 Web 与桌面行为不变。
+- 前端不需要第二份构建：`frontend/index.html` 的图标与 `frontend/app/app.js` 的 `ui-api/rpc`、`ui-api/events`、`ui-api/info` 均使用相对路径。页面挂在 `/` 或 `/app/apace/` 时解析结果分别落在对应前缀下；`frontend/tests/rules.test.mjs` 会拒绝新增根绝对路径。
+
+`reusable-fnos-build.yml` 的 `frontend` 任务会先证明默认构建图不含 `internal/fnos` 与 `cmd/apace-fnos`（`go list` 必须失败），再确认 `-tags fnos` 可以列出两个包，然后构建默认 `apace-web`、运行默认与带标签测试及 `vet`；`binary` 矩阵在原生 x86_64 / aarch64 runner 上编译并上传二进制。普通发布 `validate` 仍只运行原有的默认前端构建与默认测试，两条产物互不覆盖。
+
+## 运行架构与网关
+
+### 数据与目录
+
+| 用途 | 位置 |
+| --- | --- |
+| 持久数据（`apace.db`、日志、cores、static、`api-token`、`mcp-token`、`webhook.key`） | `${TRIM_PKGHOME}/data`（`APACE_DATA_DIR` 语义相同） |
+| 服务日志与 PID 文件 | `${TRIM_PKGVAR}/apace.log`、`${TRIM_PKGVAR}/apace.pid` |
+| 网关 Socket | `${TRIM_APPDEST}/app.sock`（权限 0660） |
+| 配置目录与临时目录 | `${TRIM_PKGETC}`、`${TRIM_PKGTMP}`（由生命周期脚本创建，当前不写入应用配置） |
+
+数据目录是 fnOS profile 私有的：与桌面、Docker 的数据库和密钥互不共享，切换 profile 需要按“数据、备份与恢复”流程使用原密钥导出/导入，不能直接复制数据库。
+
+### 统一网关
+
+默认且唯一对浏览器开放的入口是 Unix Socket `${TRIM_APPDEST}/app.sock`；Apace 在 fnOS 上不创建任何 TCP Web 监听。`app/ui/config` 声明：
+
+- 入口 `apace.main`，类型 `iframe`，`gatewayPrefix=/app/apace`，`gatewaySocket=app.sock`，`url=/app/apace`，`allUsers=true`。
+- `/app/apace` 重定向到 `/app/apace/`；前缀之外的请求返回 404。
+- 网关前缀下提供静态页面与资源、`/app/apace/healthz`、`/app/apace/ui-api/info`、`/app/apace/ui-api/rpc`、`/app/apace/ui-api/events`。
+- `/app/apace/api`、`/app/apace/api/...`、`/app/apace/mcp`、`/app/apace/mcp/...` 一律返回 404。Apace 的回环 REST/MCP 监听仍按共享设置只在回环地址启动，不通过 fnOS 网关代理，也不从局域网暴露。
+- 网关模式下 CSP 使用 `frame-ancestors 'self'`，`X-Frame-Options: SAMEORIGIN`，允许飞牛 WebUI 在同源 iframe 中加载；默认 Web/桌面测试仍为 `frame-ancestors 'none'` 与 `DENY`。
+- RPC 与事件流继续要求同源。网关 Socket 请求的 `Host` 是网关内部值，浏览器实际打开的地址由 `X-Forwarded-Host`、`X-Forwarded-Proto`、`X-Forwarded-Port` 给出；同源校验只在 `Gateway` 配置下接受这些转发头，默认配置伪造它们不会放宽校验。`Origin: null` 继续拒绝。
+- 来自飞牛网关的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 在适配器边缘全部移除，不进入共享处理器。Apace 是单工作区、无应用账户的产品：网关负责 NAS 登录态与访问控制，应用内没有 fnOS 用户映射、改密、PIN 恢复或按用户隔离；这是能力边界，不是缺失实现。
+- SSE（`/ui-api/events`）是实时刷新通道；前端已内置 3 秒轮询兜底，因此即使网关或中间层缓冲事件流，隧道状态与日志仍可更新。真实网关对 SSE 的行为需要在设备上验收。
+
+### 外部依赖
+
+Cloudflare Quick Tunnel 需要 `cloudflared`：共享核心会探测 `PATH` 并支持在应用内安装/回滚 core 到数据目录；fnOS 包不额外内嵌该二进制，首次使用需要 NAS 可访问外网，缺失时由服务商检查返回可诊断状态。localtunnel、Serveo 与 localhost.run 由共享核心在进程内通过 HTTP/SSH 实现，不依赖 Node.js、Python 或系统 `ssh` 命令。
+
+## 生命周期与卸载
+
+- `cmd/main` 按架构找到 `apace-fnos-x86` 或 `apace-fnos-arm`，把 `start` / `stop` / `status` 交给 `lifecycle` 子命令。
+- `lifecycle start` 先确保数据目录存在，已有匹配进程时幂等返回；否则以 `Setsid` 启动自身 `serve`，将输出写入 `${TRIM_PKGVAR}/apace.log`，把 PID 写入 `${TRIM_PKGVAR}/apace.pid`，并在 15 秒内轮询 Unix Socket 上的 `/app/apace/healthz` 直到返回 200。子进程提前退出或超时会返回可诊断错误并清理 PID 文件。
+- `lifecycle stop` 用 PID 文件定位进程，并通过 `/proc/<pid>/exe`（兼容升级后的 `(deleted)` 后缀）与 `/proc/<pid>/cmdline` 中的 `serve` 参数确认是本应用进程，避免误杀其它进程；先 `SIGTERM`，12 秒后仍未退出才 `SIGKILL`。重复 `stop` 幂等。
+- `lifecycle status` 运行中返回 `0`，未运行返回 `3`，无法定位可执行文件等错误返回 `1`。
+- `install_init` 校验五类 `TRIM_*` 目录；`install_callback` 以 0700 创建配置、运行、临时、用户目录与 `${TRIM_PKGHOME}/data`。
+- `upgrade_init` 不做额外写入，`upgrade_callback` 重新确认目录存在；数据库迁移属于共享核心，随 `serve` 启动按版本执行，升级不得覆盖已有数据。
+- 卸载向导 `wizard/uninstall` 默认“保留数据”。`uninstall_init` 先停止服务，再把 `keep` / `delete` 选择写入 `${TRIM_PKGVAR}/uninstall-choice`；`uninstall_callback` 只有在明确选择删除、且 PID 文件中的服务进程确实不在运行时，才删除 `${TRIM_PKGHOME}/data` 与 `${TRIM_PKGVAR}` 下的 `apace.pid`、`apace.log`、`uninstall-choice`。其它情况一律保留数据。
+
+## 签名与发布
+
+### 工作流拆分
+
+| 工作流 | 触发范围 | 权限与密钥 | 产物 |
+| --- | --- | --- | --- |
+| `.github/workflows/fnos-debug.yml` | `pull_request`、`push` 到 `main`、`workflow_dispatch` | `contents: read`，不引用任何签名 Secret | 复用构建后调用 `package-fnos.sh --unsigned`，上传 `fnos-debug-unsigned-<run_id>` 调试 artifact |
+| `.github/workflows/release.yml` | `v*` 版本标签 | 普通任务只读；`package-fnos` 使用 `environment: fnos-signing` 的环境级 Secrets | 签名 FPK 与 `.fpk.sha256`，由 `release-fnos` artifact 进入 `publish` |
+| `.github/workflows/reusable-fnos-build.yml` | 上述两个工作流通过 `workflow_call` 调用 | `contents: read`，不接触签名材料 | 同一份前端产物、静态 x86/ARM 服务二进制、默认与 `fnos` 标签测试结果 |
+
+PR 与分支调试包不会读取签名材料，不会上传到 GitHub Release，也不会用于应用商店上架；Release 工作流只接受带证书签名的正式 FPK，缺少签名材料或出现未签名包时直接失败，不会退回未签名包。
+
+### 环境与 Secrets
+
+在 GitHub 仓库中创建 Environment `fnos-signing`，为它配置必需评审与部署标签规则（至少限制到 `v*` 标签），然后在该 Environment 中添加环境级 Secrets：
+
+- `FNOS_SIGNING_KEY_B64`：fnpack 开发者私钥 `developer.key` 的 Base64 文本。
+- `FNOS_SIGNING_CERT_B64`：对应开发者证书 `developer.crt` 的 Base64 文本。
+
+两个 Secret 必须成套配置在 Environment Secrets 中，不要放到仓库变量或普通仓库 Secrets。签名步骤会：
+
+1. 以 `umask 077` 在 `${RUNNER_TEMP}` 下创建随机临时目录，使用 `base64 --decode` 写入 `developer.key` 与 `developer.crt`，权限设为 `0600`。
+2. 立即 `unset` 两个 Base64 环境变量，只把受保护的临时文件路径交给 `package-fnos.sh`。
+3. 用 `trap` 在步骤结束时删除整个临时目录；脚本调用 `fnpack` 时也会移除相关环境变量。
+
+私钥、证书 Secret、Base64 原文与完整环境变量不会被打印或归档。若私钥或证书泄露、失效或注销，应立即停用签名工作流，在 fnOS 开发者中心注销旧证书，重新签发并更新 Environment Secrets。
+
+### fnpack 与产物规则
+
+- `fnos-debug.yml` 与 `release.yml` 都从官方地址下载固定版本的 `fnpack 1.3.4`（Linux amd64），并用工作流中固定的 SHA-256 校验；不使用 `latest`。
+- `.github/scripts/package-fnos.sh` 会执行 `fnpack --help`、`fnpack cert --help`、`fnpack build --help` 兼容检查，再校验两个静态 ELF 的架构、manifest 字段（`appname=apace`、`version`、`platform=all`、`os_min_version=1.1.3100`、`checkport=false`、`ctl_stop=true`、`desktop_uidir=ui`、`desktop_applaunchname=apace.main`）、入口配置、`run-as=package` 权限与全部图标尺寸。
+- 无签名模式显式使用 `--nosign`，签名模式必须同时提供 `--key-file` 与 `--cert-file`，不会隐式切换模式。
+- 脚本只接受唯一一个 FPK 输出，生成 `<fpk>.sha256`（内容为最终 FPK 原始字节的 SHA-256），并在目标文件或校验和文件已存在时直接失败，不静默覆盖。
+- `release.yml` 的 `publish` 会拒绝包含 `-unsigned` 的发布包，要求恰好一个签名 FPK 与一个 `.fpk.sha256`，校验 sidecar 后再生成汇总 `SHA256SUMS`；汇总文件不包含 `.fpk.sha256` 本身。
+- 同一已发布版本不会用新构建覆盖：GitHub Release 创建遇到已存在的标签 release 会失败；需要修正代码或签名材料时应发布新版本。最终签名 FPK 仍必须在目标 fnOS 版本与架构上重新安装复测，构建成功不能替代真机验证。
+
+## 验证状态
+
+已在本地完成以下验证：
+
+- `go test ./internal/webui ./internal/config`、`go test -tags fnos ./internal/fnos`、`go vet ./internal/webui`、`go vet -tags fnos ./internal/fnos ./cmd/apace-fnos` 通过；`pnpm --dir frontend build` 与 19 项前端静态测试通过。
+- `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build -tags fnos ./cmd/apace-fnos` 生成两份静态 ELF，`file` 确认为 x86-64 / aarch64 且 `statically linked`。
+- 在本机以 `-tags fnos` 启动 `serve` 并对 Unix Socket 做冒烟：`/app/apace` 返回 308 到 `/app/apace/`，`/app/apace/healthz`、`ui-api/info` 与静态资源返回 200，响应头为 `frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN`；前缀外路径、`/app/apace/api/v1/...` 与 `/app/apace/mcp` 返回 404；伪造 `Origin` 的 RPC 返回 403，按 `X-Forwarded-*` 给出的浏览器 authority 匹配时返回 200。
+- 使用本机 `fnpack 1.3.3` 成功生成无签名调试 FPK，校验和通过；解包后确认 manifest 字段、两个架构的二进制、`ui/config`、`ui/images`、`cmd/*`、`config/*` 与 `wizard/uninstall` 均在包内。
+- 目标工作流 YAML 可解析，`actionlint`、`shellcheck -S warning` 与全部生命周期脚本的 `bash -n` 通过。
+
+以下项目仍需在真实环境补验：
+
+- 真实飞牛设备（fnOS 1.1.3100 及以上，x86_64 与 ARM64）上的安装、统一网关打开、iframe 加载、同源 RPC、SSE 或轮询刷新、Cloudflare 隧道、停止、升级、卸载，以及保留 / 删除两种卸载向导路径。
+- GitHub Actions 上的 `reusable-fnos-build.yml` / `fnos-debug.yml` 实际运行（本地没有触发远端 workflow）。
+- 配置真实开发者证书后，验证签名 FPK 的安装与 fnOS 应用中心验收（当前环境没有设备与证书）。
+
+在这些验证完成前，应把 fnOS 支持视为“已具备构建与打包流程、待真机验收”，不要对用户宣称已完成设备验证或已上架。

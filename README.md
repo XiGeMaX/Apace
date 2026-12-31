@@ -120,6 +120,12 @@ docker compose up --build -d
 
 浏览器入口仍然是 `http://127.0.0.1:8080/`，数据保存在 Docker 命名卷 `apace_apace-data` 中。这个流程适合开发或在本地构建镜像；日常部署优先使用上面的单文件示例。
 
+### 飞牛 fnOS
+
+飞牛版以 `platform=all` 的 FPK 同时支持 x86_64 与 ARM64，只通过飞牛统一网关访问（入口 `/app/apace`），不额外开放 TCP Web 端口。数据保存在应用私有目录 `${TRIM_PKGHOME}/data`，与桌面、Docker 的数据目录相互隔离。
+
+PR 与 `main` 分支由 `fnOS debug package` 工作流生成无签名调试包；`v*` 标签发布时由 `release` 环境中的 `fnos-signing` 环境签名正式包。设计、目录、生命周期与签名说明见 [飞牛 fnOS 打包与隔离设计](docs/fnos.md)，跨平台边界见 [跨平台功能隔离与兼容标准](docs/cross-platform-isolation.md)。
+
 ## 核心能力
 
 ### 多服务商路由
@@ -432,6 +438,15 @@ go run ./cmd/apace-web
 
 默认访问 `http://127.0.0.1:8080/`，可通过 `APACE_DATA_DIR` 和 `APACE_WEB_LISTEN` 调整数据目录与监听地址。
 
+验证或交叉编译飞牛 fnOS 运行时（不需要 fnOS 设备）：
+
+```bash
+make test-fnos
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags fnos -o bin/apace-fnos ./cmd/apace-fnos
+```
+
+FPK 打包、签名与发布由 GitHub Actions 完成，步骤与本地验证范围见 [飞牛 fnOS 打包与隔离设计](docs/fnos.md)。
+
 常用命令：
 
 | 命令 | 作用 |
@@ -442,6 +457,7 @@ go run ./cmd/apace-web
 | `make logo` | 从品牌 SVG 重建应用图标、浏览器图标和 Windows 资源。 |
 | `make test` | 构建前端、运行 Go 测试和前端 `node --test` 静态检查。 |
 | `make test-race` | 运行 Go 竞态检测。 |
+| `make test-fnos` | 构建前端，运行 `fnos` 标签的测试与 `vet`。 |
 | `make vet` | 运行 `go vet`。 |
 | `make verify` | 依次运行测试、竞态检测和 vet。 |
 | `make build-desktop` | 生成 `bin/apace-desktop`。 |
@@ -476,6 +492,7 @@ TARGETS="windows/386 windows/amd64 windows/arm64" make package-release
 | Windows | x86（386）、x64（amd64）、ARM64 | `.exe` |
 | macOS | Intel（amd64）、Apple Silicon（arm64） | `.dmg` |
 | Linux | amd64、ARM64 | 无扩展名的 ELF、`.deb`、`.rpm`、`.AppImage` |
+| 飞牛 fnOS | x86_64 与 ARM64 通用 | `.fpk` |
 
 macOS 的 `.app` 内置 `apace.icns` 并由 `CFBundleIconFile` 引用；Windows
 `.exe` 嵌入多尺寸 ICO；Wails 运行时同时加载同一品牌 PNG，用于 Dock、
@@ -497,10 +514,13 @@ Web 运行时只用于 Docker 镜像，不再为 macOS、Windows 或 Linux 生�
 1. 校验版本、运行测试和 vet。
 2. 在 macOS 构建 Intel/Apple Silicon DMG 和 Windows x86/x64/ARM64 EXE。
 3. 在原生 Linux amd64/ARM64 runner 构建 ELF、DEB、RPM 和 AppImage。
-4. 合并全部平台文件，生成统一的 `SHA256SUMS` 并发布 GitHub Release。
-5. 单独构建 `linux/amd64`、`linux/arm64` 多架构 Docker 镜像，发布到 GHCR 和 Docker Hub，并为正式标签生成 `latest`。
+4. 在原生 x86_64/ARM64 runner 构建静态 fnOS 二进制，并在 `fnos-signing` 环境中签名 `platform=all` 的 `.fpk`。
+5. 合并全部平台文件（含 `.fpk` 与 `.fpk.sha256`），生成统一的 `SHA256SUMS` 并发布 GitHub Release。
+6. 单独构建 `linux/amd64`、`linux/arm64` 多架构 Docker 镜像，发布到 GHCR 和 Docker Hub，并为正式标签生成 `latest`。
 
 GHCR 使用工作流自带的 `GITHUB_TOKEN`。Docker Hub 发布前需要在仓库 Secrets 中配置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`；镜像命名空间默认使用 `xigemax`，可通过仓库变量 `DOCKERHUB_NAMESPACE` 覆盖。
+
+正式 fnOS 包要求仓库已创建 Environment `fnos-signing`，并在该环境的 Secrets 中成对配置 `FNOS_SIGNING_KEY_B64` 与 `FNOS_SIGNING_CERT_B64`；缺少任一 Secret 时签名任务直接失败，不会退回未签名包。PR 调试包不读取这两项 Secret。
 
 示例：
 
@@ -527,6 +547,7 @@ xigemax/apace:0.9.0
 ```text
 cmd/apace-desktop/       Wails v3 桌面入口
 cmd/apace-web/           浏览器版入口，Docker 镜像使用
+cmd/apace-fnos/          飞牛 fnOS 统一网关入口（`fnos` 构建标签）
 internal/app/            共享应用服务、运行和备份编排
 internal/api/http/       REST API、MCP、鉴权与幂等处理
 internal/health/         本地与公网健康检查
@@ -535,10 +556,12 @@ internal/staticweb/      静态站点存储、入口选择和 loopback 服务
 internal/store/sqlite/   SQLite 模型、迁移、仓库和备份
 internal/webhook/        Webhook 调度、签名、重试和 SSRF 防护
 internal/webui/          浏览器 UI 托管、RPC 和 API 代理
+internal/fnos/           fnOS 路径、Unix Socket 网关与生命周期（`fnos` 构建标签）
 frontend/kit/            frontend-kit v2.0.0 套件（L1–L5，原样未改）
 frontend/app/            L6 业务：app.css / tokens-apace.css / app.js / ui.js / stage.js / qr.js …
 frontend/scripts/        构建（拷贝到 dist）与本地开发服务器
 frontend/tests/          node --test 静态检查（套件零改动、硬规则、i18n 覆盖、QR 黄金摘要）
+packaging/fnos/          fnOS FPK 打包模板（manifest、入口、图标、生命周期脚本）
 api/openapi.yaml         REST API 的规范契约
 docs/                    设计、Webhook、运行时变量等文档
 ```
@@ -552,6 +575,8 @@ docs/                    设计、Webhook、运行时变量等文档
 - [实现计划](docs/IMPLEMENTATION_PLAN.md)
 - [Webhook 投递规范](docs/WEBHOOKS.md)
 - [运行时变量规范](docs/RUNTIME_VARIABLES.md)
+- [飞牛 fnOS 打包与隔离设计](docs/fnos.md)
+- [跨平台功能隔离与兼容标准](docs/cross-platform-isolation.md)
 - [OpenAPI 3.1 契约](api/openapi.yaml)
 
 ## 许可证

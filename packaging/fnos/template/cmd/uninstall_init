@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+log_error() {
+  printf '%s\n' "$1" >&2
+  if [[ -n "${TRIM_TEMP_LOGFILE:-}" ]]; then
+    printf '%s\n' "$1" >> "${TRIM_TEMP_LOGFILE}" 2>/dev/null || true
+  fi
+}
+
+if ! "${TRIM_APPDEST}/cmd/main" stop; then
+  log_error "Apace could not stop safely; uninstall stopped before data handling."
+  exit 1
+fi
+
+choice="${wizard_keep_data:-keep}"
+case "${choice}" in
+  keep|delete) ;;
+  *) choice="keep" ;;
+esac
+
+umask 077
+if ! printf '%s\n' "${choice}" > "${TRIM_PKGVAR}/uninstall-choice"; then
+  log_error "Apace could not save the uninstall policy; application data was preserved."
+  exit 1
+fi
+exit 0

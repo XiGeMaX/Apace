@@ -130,10 +130,22 @@ test('index.html 引用的本地文件都存在', async () => {
   const html = await read('index.html');
   const refs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !/^(https?:)?\/\//.test(u));
   for (const u of refs) {
-    const rel = u.startsWith('/') ? 'public/' + u.slice(1) : u;
-    const text = await readFile(join(root, rel), 'utf8').catch(() => null);
-    assert.ok(text !== null, '找不到 ' + u);
+    const clean = u.split('?')[0];
+    const candidates = clean.startsWith('/') ? ['public/' + clean.slice(1)] : [clean, 'public/' + clean];
+    let found = false;
+    for (const rel of candidates) {
+      const text = await readFile(join(root, rel), 'utf8').catch(() => null);
+      if (text !== null) { found = true; break; }
+    }
+    assert.ok(found, '找不到 ' + u);
   }
+});
+
+test('页面资源与 Web API 使用相对路径，可挂载在网关前缀下', async () => {
+  const html = await read('index.html');
+  assert.equal(/(?:href|src)="\/(?!\/)/.test(html), false, 'index.html 不能写根绝对路径');
+  const src = await js();
+  assert.equal(/fetch\('\/ui-api|EventSource\('\/ui-api/.test(src), false, 'Web API 不能写根绝对路径');
 });
 
 test('index.html 的 class 都能在 CSS 里找到定义', async () => {

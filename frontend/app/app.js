@@ -52,7 +52,7 @@
   var clientId = 'apace-' + Math.random().toString(36).slice(2, 10);
 
   function webCall(method, args) {
-    return fetch('/ui-api/rpc', {
+    return fetch('ui-api/rpc', {
       method: 'POST', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Apace-UI': '1' },
       body: JSON.stringify({ method: method, args: args })
@@ -1452,7 +1452,7 @@
   function initEvents() {
     if (backend === 'web') {
       try {
-        var es = new EventSource('/ui-api/events');
+        var es = new EventSource('ui-api/events');
         ['tunnel:state', 'tunnel:url', 'tunnel:health', 'provider:core-state', 'provider:changed',
           'webhook:settings', 'webhook:changed'].forEach(function (n) { es.addEventListener(n, refreshSoon); });
         es.addEventListener('tunnel:log', function () { if (selTunnel) loadLogs(selTunnel, true); });
@@ -1561,7 +1561,7 @@
 
   /* ══════════════════════════════════════════════════════════════ 启动 */
   function detectBackend() {
-    return fetch('/ui-api/info', { cache: 'no-store', headers: { Accept: 'application/json' } })
+    return fetch('ui-api/info', { cache: 'no-store', headers: { Accept: 'application/json' } })
       .then(function (res) {
         if (!res.ok) return 'desktop';
         var ct = res.headers.get('content-type') || '';
