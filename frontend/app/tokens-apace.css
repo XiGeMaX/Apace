@@ -1,0 +1,60 @@
+/* frontend-kit · L1 项目覆盖层（Apace 调色板，来源 DESIGN.md）
+   规矩：只改「值」不改「名」；浅/深成对出现；组件（app.css）里不写字面量颜色。
+   kit/tokens.css 一行未改，这里只是同一批变量的项目取值。                              */
+
+:root {
+  --host: #e9eef1;                 /* 宿主底色 = ground */
+  --mono: "SFMono-Regular", "Cascadia Code", "Liberation Mono", "Roboto Mono", ui-monospace, monospace;
+}
+html.hd { --host: #111820; }       /* 深色 ground，首帧脚本先写 html.hd */
+
+.app {
+  /* 面 */
+  --bg0: #e9eef1;  --bg: var(--bg0);
+  --sf: #ffffff;   --sf2: #f5f8f9;
+  /* 字 */
+  --ink: #17232c;  --ink2: #53636e;  --ink3: #6d7b84;
+  /* 线 / 填充 */
+  --line: #d9e1e5;
+  --fill: rgba(23, 35, 44, .06);
+  /* 强调 */
+  --blue: #2367c9; --cy: #3e97e8;
+  --up: #087a5b;   --up2: #2aa583;
+  /* 语义 */
+  --ok: #087a5b;   --red: #b33b35;   --am: #965506;
+  --pri: #2367c9;  --prif: #ffffff;
+  /* 画布暗点 RGB */
+  --idle: 23, 35, 44;
+  /* 玻璃 */
+  --gl: rgba(252, 253, 254, .74);
+  --rim: rgba(255, 255, 255, .92);  --rim2: rgba(255, 255, 255, .5);
+  --edge: rgba(118, 139, 150, .22);
+  --gsh: 0 10px 30px rgba(23, 35, 44, .10), 0 1px 3px rgba(23, 35, 44, .06);
+  --scrim: rgba(18, 28, 35, .32);
+  --tour-scrim: rgba(18, 28, 35, .32);
+  /* 二维码画布（始终深码浅底，保证任何主题下都能扫） */
+  --qr-fg: #10202b; --qr-bg: #ffffff;
+  /* 类别色（必须 6 位 hex） */
+  --cat-a: #2367c9; --cat-b: #6c4fd8; --cat-c: #087a5b;
+}
+
+.app.dark {
+  --bg0: #111820;
+  --sf: #18222a;   --sf2: #1c2831;
+  --ink: #edf3f6;  --ink2: #b6c3cb;  --ink3: #91a1aa;
+  --line: #2b3943;
+  --fill: rgba(255, 255, 255, .07);
+  --blue: #6ea8ff; --cy: #9ac5ff;
+  --up: #58d6ad;   --up2: #8bf0d0;
+  --ok: #58d6ad;   --red: #ff928a;   --am: #f1bb69;
+  --pri: #6ea8ff;  --prif: #07111a;
+  --idle: 237, 243, 246;
+  --gl: rgba(23, 32, 39, .8);
+  --rim: rgba(255, 255, 255, .13);  --rim2: rgba(255, 255, 255, .07);
+  --edge: rgba(165, 190, 204, .17);
+  --gsh: 0 12px 34px rgba(0, 0, 0, .42), 0 1px 3px rgba(0, 0, 0, .3);
+  --scrim: rgba(2, 7, 10, .62);
+  --tour-scrim: rgba(2, 7, 10, .62);
+  --qr-fg: #10202b; --qr-bg: #ffffff;
+  --cat-a: #6ea8ff; --cat-b: #a78bff; --cat-c: #58d6ad;
+}

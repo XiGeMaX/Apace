@@ -1,5 +1,11 @@
 # Apace UI 实现规范
 
+> **2026-12 重构说明**：前端已在 `frontend/kit/`（frontend-kit v2.0.0 套件，原样未改）
+> + `frontend/app/`（业务层：`tokens-apace.css`、`app.css`、`app.js`、`ui.js`、`stage.js`、
+> `qr.js`、`i18n.js`、`icons.js`）上重写，不再使用 Vue / TypeScript / Vite / Pinia。
+> 本文描述的视觉意图、令牌取值与交互准则仍然有效；文中的 `frontend/src/...` 文件名
+> 是重构前的实现索引，现行实现见 `frontend/README.md`。
+
 本文定义前端实现与验收标准。视觉方向以 [DESIGN.md](../DESIGN.md) 的
 “Local Relay Desk / 本地中继台”为准。所有页面、控件、状态和浮层共享一组语义令牌
 与一套高级材质规则。
@@ -7,10 +13,11 @@
 ## 1. 实现边界
 
 1. **单一令牌源。** 颜色、材质、阴影、圆角、间距和动效时长只定义在
-   `frontend/src/styles.css`。
+   `frontend/app/tokens-apace.css`（套件令牌在 `frontend/kit/tokens.css`，只改值不改名）。
 2. **单一组件源。** 业务页面优先使用 `frontend/src/ui` 中的按钮、图标按钮、字段、
    输入框、选择器、开关、分段控件、复选行、确认框和加载视图。
-3. **主题不分散。** 主题判断、持久化和 DOM 同步只通过 `frontend/src/lib/theme.ts`。
+3. **主题不分散。** 主题判断、持久化和 DOM 同步只通过 `frontend/kit/theme.js`
+   （`KIT.theme.set(i, e, flip)`），首帧防闪在 `frontend/app/boot.js`。
 4. **材质表达层级。** 工作表面保持近实体可读性，实时模糊只用于工具带和真实浮层。
 5. **不叠透明层。** 浮层内字段使用更高不透明度的控件材质。
 6. **一个区域只抬升一次。** 内部行只使用分隔线、留白和状态底色。

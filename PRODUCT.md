@@ -8,9 +8,10 @@ web
 
 ## Stack
 
-Vue 3, TypeScript, Vite, Pinia, custom CSS design tokens, lucide icons, and
-local QR generation for the interface; Go, Wails v3, and SQLite for the desktop
-runtime; an embedded Go HTTP service for local REST and MCP integrations.
+A no-framework, no-bundler single page built on the frontend-kit v2.0.0 kit
+(glass surfaces, spring motion, QL0-3 quality tiers, WebGL dot-matrix stage) with
+a local byte-mode QR encoder; Go, Wails v3, and SQLite for the desktop runtime;
+an embedded Go HTTP service for local REST and MCP integrations.
 
 ## Users
 

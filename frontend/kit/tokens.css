@@ -1,0 +1,72 @@
+/* frontend-kit · L1 设计令牌 ------------------------------------------------------------------
+   用法：<div id="app" class="app"> … 深色时给同一元素加 .dark
+   规则：组件里只准用 var(--…)，不准写死颜色；浅/深成对出现。详见 references/02-tokens.md          */
+
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Noto Sans SC", monospace;
+}
+html            { --ch: var(--host, #f1f1f1); }   /* 宿主同色底：body 用 var(--ch) */
+html.hd         { --ch: var(--host, #1d1e20); }   /* 首帧就写 html.hd，避免深色闪白 */
+
+.app {
+  /* 面 */
+  --bg0: #f1f1f1;  --bg: var(--bg0);
+  --sf: #fff;      --sf2: #f6f6f7;
+  /* 字 */
+  --ink: #14161a;  --ink2: #5d626b;  --ink3: #8b9099;
+  /* 线 / 填充 */
+  --line: rgba(20,22,26,.08);
+  --fill: rgba(20,22,26,.06);
+  /* 强调 */
+  --blue: #1668f5; --cy: #25b4ff;
+  --up: #0a9d6e;   --up2: #3bd6a0;
+  /* 语义 */
+  --ok: #1fb35b;   --red: #d8372b;   --am: #a86400;
+  --pri: #14161a;  --prif: #fff;
+  /* 画布暗点 RGB（无 #，按 r,g,b 拆） */
+  --idle: 20,22,26;
+  /* 玻璃 */
+  --gl: rgba(255,255,255,.5);
+  --rim: rgba(255,255,255,1); --rim2: rgba(255,255,255,.5);
+  --edge: rgba(20,22,26,.09);
+  --gsh: 0 8px 28px rgba(20,25,35,.13), 0 1px 3px rgba(20,25,35,.07);
+  --tour-scrim: rgba(15,18,24,.38);
+  /* 类别色（业务扩展位）：MUST 6 位 hex、浅深各一套 */
+  --cat-a: #1668f5; --cat-b: #7c4dff; --cat-c: #0a9d6e;
+
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.app.dark {
+  --bg0: #1d1e20;
+  --sf: #292b2e;   --sf2: #313337;
+  --ink: #f2f3f5;  --ink2: #a9aeb7;  --ink3: #7f858f;
+  --line: rgba(255,255,255,.08);
+  --fill: rgba(255,255,255,.08);
+  --blue: #4d96ff; --cy: #6fd3ff;
+  --up: #35c993;   --up2: #8bf0c9;
+  --ok: #3ad07a;   --red: #ff7468;   --am: #ffbe55;
+  --pri: #f2f3f5;  --prif: #15171a;
+  --idle: 255,255,255;
+  --gl: rgba(62,65,70,.46);
+  --rim: rgba(255,255,255,.4); --rim2: rgba(255,255,255,.1);
+  --edge: rgba(0,0,0,.3);
+  --gsh: 0 12px 34px rgba(0,0,0,.4);
+  --tour-scrim: rgba(0,0,0,.56);
+  --cat-a: #4d96ff; --cat-b: #a78bff; --cat-c: #35c993;
+}
+
+/* 与宿主同色（--bg 取 --ch） */
+.app.same { --bg: var(--ch); }
+
+/* 常用：0.5px 描边一律用 box-shadow，不用 border（1px 实线在 2x 屏会发虚） */
+.line  { box-shadow: 0 0 0 .5px var(--line); }
+.tnum  { font-variant-numeric: tabular-nums; }
+
+/* 通用可访问性基线（不要删） */
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (pointer: coarse) { input, textarea, select { font-size: 16px; } }  /* 防 iOS 聚焦放大 */

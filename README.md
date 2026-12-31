@@ -7,7 +7,7 @@
     <a href="https://github.com/xigemax/apace/releases"><img src="https://img.shields.io/github/v/release/xigemax/apace?display_name=tag&sort=semver&style=flat-square" alt="GitHub Release" /></a>
     <a href="https://github.com/xigemax/apace/pkgs/container/apace"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fxigemax%2Fapace-2496ED?logo=docker&logoColor=white&style=flat-square" alt="GHCR Image" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white&style=flat-square" alt="Go 1.26" />
-    <img src="https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white&style=flat-square" alt="Vue 3.5" />
+    <img src="https://img.shields.io/badge/frontend--kit-2.0-2367C9?style=flat-square" alt="frontend-kit 2.0" />
     <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-314C45?style=flat-square" alt="MCP Streamable HTTP" />
   </p>
   <p>
@@ -287,7 +287,7 @@ https://YOUR-WEBHOOK-HOST/apace?tunnel={tunnel.name}&event={event.type}
 
 ```mermaid
 flowchart LR
-  User["浏览器 / Wails 桌面界面"] --> UI["Vue 3 + TypeScript"]
+  User["浏览器 / Wails 桌面界面"] --> UI["frontend-kit 单页（无框架 / 无打包器）"]
   Agent["自动化客户端"] -->|"Bearer Token"| API["REST API / MCP"]
   UI --> Core["Go 应用服务"]
   API --> Core
@@ -412,14 +412,16 @@ make frontend
 go run ./cmd/apace-web
 ```
 
-在另一个终端启动 Vite：
+在另一个终端启动前端静态服务器：
 
 ```bash
 make dev
 ```
 
-Vite 默认运行在 `http://127.0.0.1:9245/`，并将 `/ui-api` 代理到
-`http://127.0.0.1:8080`。页面直接读取当前本地 SQLite 数据和真实隧道状态。
+`scripts/serve.mjs` 默认运行在 `http://127.0.0.1:5173/`，直接伺服 `frontend/` 源码目录
+（无打包器，改完刷新即可），并把 `/ui-api` 与 `/wails` 代理到
+`http://127.0.0.1:8080`（可用 `APACE_WEB_API` 覆盖）。页面直接读取当前本地 SQLite
+数据和真实隧道状态。
 
 直接运行浏览器版：
 
@@ -434,11 +436,11 @@ go run ./cmd/apace-web
 
 | 命令 | 作用 |
 | --- | --- |
-| `make install` | 安装前端依赖。 |
-| `make dev` | 启动连接本地 Apace 服务的 Vite 开发界面。 |
-| `make frontend` | 类型检查并构建 Vue 前端。 |
+| `make install` | 安装前端依赖（frontend-kit 单页零依赖，保留空步骤以兼容 CI）。 |
+| `make dev` | 启动连接本地 Apace 服务的前端开发服务器。 |
+| `make frontend` | 构建前端（静态拷贝到 `frontend/dist`，无打包器）。 |
 | `make logo` | 从品牌 SVG 重建应用图标、浏览器图标和 Windows 资源。 |
-| `make test` | 构建前端、运行 Go 测试和 Vitest。 |
+| `make test` | 构建前端、运行 Go 测试和前端 `node --test` 静态检查。 |
 | `make test-race` | 运行 Go 竞态检测。 |
 | `make vet` | 运行 `go vet`。 |
 | `make verify` | 依次运行测试、竞态检测和 vet。 |
@@ -533,7 +535,10 @@ internal/staticweb/      静态站点存储、入口选择和 loopback 服务
 internal/store/sqlite/   SQLite 模型、迁移、仓库和备份
 internal/webhook/        Webhook 调度、签名、重试和 SSRF 防护
 internal/webui/          浏览器 UI 托管、RPC 和 API 代理
-frontend/src/            Vue 界面、Pinia 状态和共享组件
+frontend/kit/            frontend-kit v2.0.0 套件（L1–L5，原样未改）
+frontend/app/            L6 业务：app.css / tokens-apace.css / app.js / ui.js / stage.js / qr.js …
+frontend/scripts/        构建（拷贝到 dist）与本地开发服务器
+frontend/tests/          node --test 静态检查（套件零改动、硬规则、i18n 覆盖、QR 黄金摘要）
 api/openapi.yaml         REST API 的规范契约
 docs/                    设计、Webhook、运行时变量等文档
 ```

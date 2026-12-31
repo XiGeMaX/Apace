@@ -422,14 +422,20 @@ Webhook 分区使用与接口、存储、语言和应用分区相同的动作蓝
 
 ## 13. 实现索引
 
-- 全局令牌与样式：`frontend/src/styles.css`
-- 主题解析、持久化和切换：`frontend/src/lib/theme.ts`
-- 顶部工具带与主题按钮：`frontend/src/components/AppHeader.vue`
-- 设置手风琴：`frontend/src/components/SettingsView.vue`
-- 服务商账本：`frontend/src/components/ProvidersView.vue`
-- 静态文件流程：`frontend/src/components/TunnelDrawer.vue`
-- Toast 结构：`frontend/src/components/ToastStack.vue`
-- 桌面与浮层动效：`frontend/src/lib/motion.ts`
+现行前端是 frontend-kit v2.0.0 单页（无框架、无打包器）。本文件的调色板在
+`frontend/app/tokens-apace.css` 里按套件令牌名落地。
+
+- 套件 L1–L5（令牌 / 主题 / 外壳 / 控件 / 动效引擎）：`frontend/kit/`（原样未改）
+- 令牌取值（本文件调色板 → 套件变量）：`frontend/app/tokens-apace.css`
+- 业务样式（卡片、列表、舞台、弹层内容）：`frontend/app/app.css`
+- 外壳控件实现（rail 液态高亮、主题三切、Seg、开关、sheet、confirm、toast）：`frontend/app/ui.js`
+- 页面与状态、RPC、轮询、i18n：`frontend/app/app.js`、`frontend/app/i18n.js`
+- 画布舞台（背景 = 10101010101 二进制点阵，中间 = 本机 → 公网 数据管道）：`frontend/app/stage.js`
+- 本地二维码：`frontend/app/qr.js`
+- 首帧防闪与启动：`frontend/app/boot.js`、`frontend/app/start.js`
+
+> 本文其余章节里出现的 `frontend/src/...` 路径是 2026-12 重构前的 Vue 实现索引，
+> 对应能力现在都在上表列出的 `frontend/app/*` 文件里。
 
 更细的组件约束与验收项见 [docs/UI_SYSTEM.md](docs/UI_SYSTEM.md)，设计叙事见
 [docs/design/LOCAL_RELAY_DESK.md](docs/design/LOCAL_RELAY_DESK.md)。
