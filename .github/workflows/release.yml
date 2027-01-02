@@ -168,7 +168,8 @@ jobs:
             test -x "$web_dir/apace-web"
             test -f "$web_dir/README.md"
             test -f "$web_dir/VERSION"
-            file "$web_dir/apace-web" | grep -q 'Mach-O'
+            file_output="$(file "$web_dir/apace-web")"
+            grep -q 'Mach-O' <<<"$file_output"
             rm -rf "$web_dir"
           done
 
@@ -366,7 +367,8 @@ jobs:
           test -x "$web_dir/apace-web"
           test -f "$web_dir/README.md"
           test -f "$web_dir/VERSION"
-          "$web_dir/apace-web" --version | grep -q "^apace-web ${version}"
+          version_output="$("$web_dir/apace-web" --version)"
+          grep -q "^apace-web ${version}" <<<"$version_output"
           rm -rf "$web_dir"
 
           dpkg-deb --info "$deb" >/dev/null
