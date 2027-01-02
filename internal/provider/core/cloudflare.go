@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,12 +26,10 @@ import (
 )
 
 const (
-	defaultCloudflareReleaseAPI      = "https://api.github.com/repos/cloudflare/cloudflared/releases/latest"
-	defaultCloudflareReleaseWeb      = "https://github.com/cloudflare/cloudflared/releases"
-	defaultCloudflareReleaseAPIProxy = "https://gh-proxy.com/" + defaultCloudflareReleaseAPI
-	defaultCloudflareReleaseWebProxy = "https://ghfast.top/" + defaultCloudflareReleaseWeb
-	cloudflareMetadataTimeout        = 20 * time.Second
-	cloudflareSourceTestTimeout      = 8 * time.Second
+	defaultCloudflareReleaseAPI = "https://api.github.com/repos/cloudflare/cloudflared/releases/latest"
+	defaultCloudflareReleaseWeb = "https://github.com/cloudflare/cloudflared/releases"
+	cloudflareMetadataTimeout   = 20 * time.Second
+	cloudflareSourceTestTimeout = 8 * time.Second
 )
 
 var defaultCloudflareDownloadSources = []domain.CoreDownloadSource{
@@ -42,12 +41,10 @@ var defaultCloudflareDownloadSources = []domain.CoreDownloadSource{
 }
 
 type CloudflareManager struct {
-	Client             *http.Client
-	CoreDir            string
-	releaseWebURL      string
-	releaseProxyAPIURL string
-	releaseProxyWebURL string
-	downloadSources    []domain.CoreDownloadSource
+	Client          *http.Client
+	CoreDir         string
+	releaseWebURL   string
+	downloadSources []domain.CoreDownloadSource
 }
 
 type release struct {
@@ -59,12 +56,6 @@ type resolvedRelease struct {
 	TagName  string
 	Asset    asset
 	Official bool
-}
-
-type releaseMirrorProbe struct {
-	label   string
-	apiURL  string
-	webBase string
 }
 
 type asset struct {
@@ -169,22 +160,36 @@ func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider
 }
 
 func (m CloudflareManager) Rollback(ctx context.Context, provider domain.Provider) (domain.CoreStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CoreStatus{}, err
+	}
+	if provider.CoreMode != domain.CoreModeManaged || strings.TrimSpace(provider.CoreVersion) == "" {
+		return domain.CoreStatus{}, fmt.Errorf("no managed cloudflared version is installed")
+	}
 	root := filepath.Join(m.CoreDir, "cloudflared")
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return domain.CoreStatus{}, fmt.Errorf("reading cloudflared versions: %w", err)
 	}
+	current := sanitizeVersion(provider.CoreVersion)
 	var versions []string
 	for _, entry := range entries {
-		if entry.IsDir() {
+		if !entry.IsDir() || entry.Name() == current || compareReleaseVersions(entry.Name(), current) >= 0 {
+			continue
+		}
+		target := filepath.Join(root, entry.Name(), executableName())
+		if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() {
 			versions = append(versions, entry.Name())
 		}
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(versions)))
-	if len(versions) < 2 {
+	if len(versions) == 0 {
 		return domain.CoreStatus{}, fmt.Errorf("no previous cloudflared version to roll back to")
 	}
-	target := filepath.Join(root, versions[1], executableName())
+	sort.SliceStable(versions, func(left, right int) bool {
+		return compareReleaseVersions(versions[left], versions[right]) > 0
+	})
+	targetVersion := versions[0]
+	target := filepath.Join(root, targetVersion, executableName())
 	hash, err := fileHash(target)
 	if err != nil {
 		return domain.CoreStatus{}, err
@@ -193,7 +198,7 @@ func (m CloudflareManager) Rollback(ctx context.Context, provider domain.Provide
 		ProviderID: domain.ProviderCloudflare,
 		Mode:       domain.CoreModeManaged,
 		Path:       target,
-		Version:    versions[1],
+		Version:    targetVersion,
 		SHA256:     hash,
 		Available:  true,
 		Message:    "cloudflared rolled back",
@@ -227,75 +232,20 @@ func (m CloudflareManager) resolveRelease(
 	directCtx, cancelDirect := context.WithTimeout(ctx, cloudflareMetadataTimeout)
 	direct, directErr := m.resolveWebRelease(directCtx, client, releaseBase, assetName)
 	cancelDirect()
-	if directErr == nil {
-		return direct, nil
+	if directErr != nil {
+		return resolvedRelease{}, fmt.Errorf(
+			"official cloudflared release metadata is unavailable; mirrors cannot authenticate a release: %w",
+			directErr,
+		)
 	}
-
-	// Public mirrors are only used after GitHub is unreachable. When multiple
-	// mirror protocols work, their version and digest must agree before use.
-	proxyAPIURL := strings.TrimSpace(m.releaseProxyAPIURL)
-	if proxyAPIURL == "" {
-		proxyAPIURL = defaultCloudflareReleaseAPIProxy
-	}
-	proxyWebURL := strings.TrimRight(strings.TrimSpace(m.releaseProxyWebURL), "/")
-	if proxyWebURL == "" {
-		proxyWebURL = defaultCloudflareReleaseWebProxy
-	}
-	probes := []releaseMirrorProbe{
-		{
-			label:   "proxy",
-			apiURL:  proxyAPIURL,
-			webBase: proxyWebURL,
-		},
-	}
-	sources := m.sources()
-	normalizedSource, valid := normalizeCloudflareDownloadSource(sourceID, sources)
-	if !valid {
+	if _, valid := normalizeCloudflareDownloadSource(sourceID, m.sources()); !valid {
 		return resolvedRelease{}, fmt.Errorf(
 			"%w: unknown Cloudflare download source %q",
 			domain.ErrInvalidInput,
 			sourceID,
 		)
 	}
-	if normalizedSource != domain.CoreDownloadSourceAuto && normalizedSource != "github" {
-		for _, source := range sources {
-			if source.ID != normalizedSource {
-				continue
-			}
-			probes = append(probes, releaseMirrorProbe{
-				label:   source.Name,
-				apiURL:  mirroredURL(source.BaseURL, defaultCloudflareReleaseAPI),
-				webBase: mirroredURL(source.BaseURL, defaultCloudflareReleaseWeb),
-			})
-			break
-		}
-	}
-
-	var candidates []resolvedRelease
-	var failures []error
-	for _, probe := range probes {
-		apiCtx, cancelAPI := context.WithTimeout(ctx, cloudflareMetadataTimeout)
-		apiRelease, apiErr := m.resolveAPIRelease(apiCtx, client, probe.apiURL, assetName, true)
-		cancelAPI()
-		if apiErr == nil {
-			candidates = append(candidates, apiRelease)
-		} else {
-			failures = append(failures, fmt.Errorf("%s release API: %w", probe.label, apiErr))
-		}
-		webCtx, cancelWeb := context.WithTimeout(ctx, cloudflareMetadataTimeout)
-		webRelease, webErr := m.resolveWebRelease(webCtx, client, probe.webBase, assetName)
-		cancelWeb()
-		if webErr == nil {
-			candidates = append(candidates, webRelease)
-		} else {
-			failures = append(failures, fmt.Errorf("%s release page: %w", probe.label, webErr))
-		}
-	}
-	if len(candidates) == 0 {
-		failures = append([]error{fmt.Errorf("official release page: %w", directErr)}, failures...)
-		return resolvedRelease{}, fmt.Errorf("resolving cloudflared release failed: %w", errors.Join(failures...))
-	}
-	return reconcileProxyReleases(candidates)
+	return direct, nil
 }
 
 func (m CloudflareManager) resolveAPIRelease(ctx context.Context, client *http.Client, endpoint, assetName string, official bool) (resolvedRelease, error) {
@@ -377,35 +327,6 @@ func (m CloudflareManager) resolveWebRelease(ctx context.Context, client *http.C
 		},
 		Official: true,
 	}, nil
-}
-
-func reconcileProxyReleases(candidates []resolvedRelease) (resolvedRelease, error) {
-	chosen := candidates[0]
-	chosenDigest, err := normalizeSHA256(chosen.Asset.Digest)
-	if err != nil {
-		return resolvedRelease{}, fmt.Errorf("proxy release API returned an invalid SHA-256 digest: %w", err)
-	}
-	chosen.Asset.Digest = chosenDigest
-	if strings.TrimSpace(chosen.TagName) == "" {
-		return resolvedRelease{}, fmt.Errorf("proxy release API returned an empty version")
-	}
-
-	for _, candidate := range candidates[1:] {
-		digest, err := normalizeSHA256(candidate.Asset.Digest)
-		if err != nil {
-			return resolvedRelease{}, fmt.Errorf("proxy release page returned an invalid SHA-256 digest: %w", err)
-		}
-		if candidate.TagName != chosen.TagName || digest != chosenDigest {
-			return resolvedRelease{}, fmt.Errorf(
-				"cloudflared proxy release metadata mismatch: %s/%s versus %s/%s",
-				chosen.TagName,
-				chosenDigest,
-				candidate.TagName,
-				digest,
-			)
-		}
-	}
-	return chosen, nil
 }
 
 func (m CloudflareManager) downloadRelease(
@@ -504,7 +425,10 @@ func testDownloadURL(ctx context.Context, client *http.Client, source string) (i
 		return latency, errors.New("received an HTML error page")
 	}
 	var firstByte [1]byte
-	if _, err := response.Body.Read(firstByte[:]); err != nil && !errors.Is(err, io.EOF) {
+	if _, err := io.ReadFull(response.Body, firstByte[:]); err != nil {
+		if errors.Is(err, io.EOF) {
+			return latency, errors.New("received an empty response")
+		}
 		return latency, fmt.Errorf("reading response: %w", err)
 	}
 	return latency, nil
@@ -612,13 +536,39 @@ func cloudflareAssetName(goos, goarch string) (string, error) {
 		"linux/arm64":   "cloudflared-linux-arm64",
 		"linux/amd64":   "cloudflared-linux-amd64",
 		"windows/amd64": "cloudflared-windows-amd64.exe",
-		"windows/arm64": "cloudflared-windows-amd64.exe",
+		"windows/arm64": "cloudflared-windows-arm64.exe",
 	}
 	name := names[goos+"/"+goarch]
 	if name == "" {
 		return "", fmt.Errorf("unsupported platform %s/%s", goos, goarch)
 	}
 	return name, nil
+}
+
+func compareReleaseVersions(left, right string) int {
+	leftParts := strings.Split(left, ".")
+	rightParts := strings.Split(right, ".")
+	for index := 0; index < max(len(leftParts), len(rightParts)); index++ {
+		leftPart, rightPart := "0", "0"
+		if index < len(leftParts) {
+			leftPart = leftParts[index]
+		}
+		if index < len(rightParts) {
+			rightPart = rightParts[index]
+		}
+		leftNumber, leftErr := strconv.Atoi(leftPart)
+		rightNumber, rightErr := strconv.Atoi(rightPart)
+		if leftErr != nil || rightErr != nil {
+			return strings.Compare(left, right)
+		}
+		if leftNumber < rightNumber {
+			return -1
+		}
+		if leftNumber > rightNumber {
+			return 1
+		}
+	}
+	return 0
 }
 
 func releaseVersionFromURL(downloadURL *url.URL, assetName string) (string, error) {

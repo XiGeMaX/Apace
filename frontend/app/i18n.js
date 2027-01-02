@@ -197,7 +197,7 @@
     '自动选择': 'Automatic',
     '自动（官方优先，失败时切换镜像）': 'Automatic (official first, then mirrors)',
     '测速优选': 'Test and pick fastest',
-    '官方直连优先，失败时自动轮换镜像；下载后仍校验 SHA-256。': 'Official GitHub is tried first, then mirrors in order; SHA-256 is verified after download.',
+    '版本与 SHA-256 只取自官方发布元数据；官方下载失败时可切换镜像传输。': 'Version and SHA-256 come only from official release metadata; mirrors may transport the asset when official downloads fail.',
     '下一次安装或更新使用 {source}；下载后仍校验 SHA-256。': 'The next install or update uses {source}; SHA-256 is still verified after download.',
     '不可用': 'Unavailable',
     '测速完成，已选择最快下载源：{source}': 'Speed test finished; selected fastest source: {source}',

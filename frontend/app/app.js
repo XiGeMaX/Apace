@@ -938,7 +938,7 @@
     var hint = el('pSourceHint');
     if (!select || !hint) return;
     if (select.value === 'auto') {
-      hint.textContent = T('官方直连优先，失败时自动轮换镜像；下载后仍校验 SHA-256。');
+      hint.textContent = T('版本与 SHA-256 只取自官方发布元数据；官方下载失败时可切换镜像传输。');
       return;
     }
     var source = null;

@@ -147,6 +147,8 @@ PR 与 `main` 分支由 `fnOS debug package` 工作流生成无签名调试包�
 | `MANAGED` | Cloudflare | 从 Cloudflare 官方 Release 下载，校验 SHA-256 后保存到数据目录，可更新和回滚。 |
 | `EXTERNAL` | Cloudflare | 使用指定的本地 `cloudflared` 可执行文件路径。 |
 
+托管核心可以选择 GitHub 或下载镜像，也可以测速优选最快源。版本号与期望 SHA-256 只从 Cloudflare 官方 Release 元数据读取；镜像仅用于传输文件，官方元数据不可用时 Apace 会拒绝安装或更新，而不会信任镜像自行提供的校验值。
+
 启用多个服务商后，可以单独启动缺失的路由、停止全部路由、刷新全部链接或调整服务商集合。发起新的运行前可指定用于当前展示的主服务商，API 返回时仍会按 Cloudflare、localtunnel、Serveo、localhost.run 的优先级规范化顺序。
 
 ### 健康分数与降级

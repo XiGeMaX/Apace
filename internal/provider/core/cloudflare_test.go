@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -142,6 +143,87 @@ func TestReleaseVersionFromURL(t *testing.T) {
 	}
 }
 
+func TestCloudflareAssetName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		goos    string
+		goarch  string
+		want    string
+		wantErr bool
+	}{
+		{goos: "darwin", goarch: "arm64", want: "cloudflared-darwin-arm64.tgz"},
+		{goos: "linux", goarch: "amd64", want: "cloudflared-linux-amd64"},
+		{goos: "windows", goarch: "amd64", want: "cloudflared-windows-amd64.exe"},
+		{goos: "windows", goarch: "arm64", want: "cloudflared-windows-arm64.exe"},
+		{goos: "plan9", goarch: "amd64", wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.goos+"/"+test.goarch, func(t *testing.T) {
+			t.Parallel()
+			got, err := cloudflareAssetName(test.goos, test.goarch)
+			if test.wantErr {
+				if err == nil {
+					t.Fatalf("cloudflareAssetName() = %q, want error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("cloudflareAssetName() error = %v", err)
+			}
+			if got != test.want {
+				t.Fatalf("cloudflareAssetName() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestCloudflareRollbackSelectsPreviousRelease(t *testing.T) {
+	t.Parallel()
+
+	coreDir := t.TempDir()
+	root := filepath.Join(coreDir, "cloudflared")
+	for _, version := range []string{"2026.9.0", "2026.10.0", "2026.11.0"} {
+		directory := filepath.Join(root, version)
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, executableName()), []byte(version), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	status, err := (CloudflareManager{CoreDir: coreDir}).Rollback(context.Background(), domain.Provider{
+		CoreMode:    domain.CoreModeManaged,
+		CoreVersion: "2026.10.0",
+	})
+	if err != nil {
+		t.Fatalf("Rollback() error = %v", err)
+	}
+	if status.Version != "2026.9.0" {
+		t.Fatalf("Rollback() version = %q, want 2026.9.0", status.Version)
+	}
+}
+
+func TestCloudflareRollbackRejectsMissingCurrentVersion(t *testing.T) {
+	t.Parallel()
+
+	coreDir := t.TempDir()
+	directory := filepath.Join(coreDir, "cloudflared", "2026.9.0")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, executableName()), []byte("previous"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (CloudflareManager{CoreDir: coreDir}).Rollback(
+		context.Background(),
+		domain.Provider{CoreMode: domain.CoreModeManaged},
+	); err == nil {
+		t.Fatal("Rollback() succeeded without a current managed version")
+	}
+}
+
 func TestCloudflareManagerInstallWithoutGitHubAPI(t *testing.T) {
 	t.Parallel()
 
@@ -231,13 +313,18 @@ func TestCloudflareManagerInstallUsesSelectedDownloadSource(t *testing.T) {
 
 	var directDownloadCalled atomic.Bool
 	var mirrorDownloadCalled atomic.Bool
+	var mirrorMetadataCalled atomic.Bool
 	var serverURL string
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.Method == http.MethodHead && request.URL.Path == "/direct/latest/download/"+assetName:
-			http.Error(writer, "GitHub unavailable", http.StatusServiceUnavailable)
+			writer.Header().Set("Location", serverURL+"/direct/releases/download/2026.11.2/"+assetName)
+			writer.WriteHeader(http.StatusFound)
+		case request.Method == http.MethodGet && request.URL.Path == "/direct/expanded_assets/2026.11.2":
+			fmt.Fprintf(writer, `<clipboard-copy aria-label="Copy to clipboard digest for %s" value="sha256:%s"></clipboard-copy>`, assetName, digestHex)
 		case request.Method == http.MethodGet &&
 			strings.HasPrefix(request.URL.Path, "/mirror/https://api.github.com/repos/cloudflare/cloudflared/releases/latest"):
+			mirrorMetadataCalled.Store(true)
 			_ = json.NewEncoder(writer).Encode(release{
 				TagName: "2026.11.2",
 				Assets: []asset{{
@@ -254,6 +341,7 @@ func TestCloudflareManagerInstallUsesSelectedDownloadSource(t *testing.T) {
 		case request.Method == http.MethodGet &&
 			strings.HasPrefix(request.URL.Path, "/mirror/") &&
 			strings.HasSuffix(request.URL.Path, "/expanded_assets/2026.11.2"):
+			mirrorMetadataCalled.Store(true)
 			fmt.Fprintf(writer, `<clipboard-copy aria-label="Copy to clipboard digest for %s" value="sha256:%s"></clipboard-copy>`, assetName, digestHex)
 		case request.Method == http.MethodGet &&
 			strings.HasPrefix(request.URL.Path, "/mirror/") &&
@@ -262,7 +350,7 @@ func TestCloudflareManagerInstallUsesSelectedDownloadSource(t *testing.T) {
 			_, _ = writer.Write(payload)
 		case request.Method == http.MethodGet && strings.Contains(request.URL.Path, "/direct/"):
 			directDownloadCalled.Store(true)
-			http.NotFound(writer, request)
+			_, _ = writer.Write(payload)
 		default:
 			http.NotFound(writer, request)
 		}
@@ -271,11 +359,9 @@ func TestCloudflareManagerInstallUsesSelectedDownloadSource(t *testing.T) {
 	serverURL = server.URL
 
 	manager := CloudflareManager{
-		Client:             server.Client(),
-		CoreDir:            t.TempDir(),
-		releaseWebURL:      server.URL + "/direct",
-		releaseProxyAPIURL: server.URL + "/fallback-api",
-		releaseProxyWebURL: server.URL + "/fallback-web",
+		Client:        server.Client(),
+		CoreDir:       t.TempDir(),
+		releaseWebURL: server.URL + "/direct",
 		downloadSources: []domain.CoreDownloadSource{{
 			ID:      "gh-proxy",
 			Name:    "Test mirror",
@@ -291,6 +377,9 @@ func TestCloudflareManagerInstallUsesSelectedDownloadSource(t *testing.T) {
 	}
 	if directDownloadCalled.Load() {
 		t.Fatal("Install() downloaded from the official source despite a selected mirror")
+	}
+	if mirrorMetadataCalled.Load() {
+		t.Fatal("Install() trusted release metadata from a download mirror")
 	}
 	if !mirrorDownloadCalled.Load() {
 		t.Fatal("Install() did not download from the selected mirror")
@@ -322,6 +411,9 @@ func TestCloudflareManagerTestDownloadSources(t *testing.T) {
 			_, _ = writer.Write([]byte("x"))
 		case strings.HasPrefix(request.URL.Path, "/down/"):
 			http.Error(writer, "unavailable", http.StatusServiceUnavailable)
+		case strings.HasPrefix(request.URL.Path, "/empty/"):
+			writer.Header().Set("Content-Type", "application/octet-stream")
+			writer.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(writer, request)
 		}
@@ -334,14 +426,15 @@ func TestCloudflareManagerTestDownloadSources(t *testing.T) {
 			{ID: "slow", Name: "Slow", BaseURL: server.URL + "/slow/"},
 			{ID: "fast", Name: "Fast", BaseURL: server.URL + "/fast/"},
 			{ID: "down", Name: "Down", BaseURL: server.URL + "/down/"},
+			{ID: "empty", Name: "Empty", BaseURL: server.URL + "/empty/"},
 		},
 	}
 	results, err := manager.TestDownloadSources(context.Background())
 	if err != nil {
 		t.Fatalf("TestDownloadSources() error = %v", err)
 	}
-	if len(results) != 3 {
-		t.Fatalf("TestDownloadSources() returned %d results, want 3", len(results))
+	if len(results) != 4 {
+		t.Fatalf("TestDownloadSources() returned %d results, want 4", len(results))
 	}
 	byID := make(map[string]domain.CoreDownloadSourceTest, len(results))
 	for _, result := range results {
@@ -353,12 +446,15 @@ func TestCloudflareManagerTestDownloadSources(t *testing.T) {
 	if byID["down"].Available || byID["down"].Error == "" {
 		t.Fatalf("failing source result = %+v, want unavailable with an error", byID["down"])
 	}
+	if byID["empty"].Available || byID["empty"].Error == "" {
+		t.Fatalf("empty source result = %+v, want unavailable with an error", byID["empty"])
+	}
 	if byID["fast"].LatencyMs >= byID["slow"].LatencyMs {
 		t.Fatalf("fast latency = %d ms, slow latency = %d ms", byID["fast"].LatencyMs, byID["slow"].LatencyMs)
 	}
 }
 
-func TestCloudflareManagerInstallWithProxyFallback(t *testing.T) {
+func TestCloudflareManagerInstallRejectsMirrorOnlyMetadata(t *testing.T) {
 	t.Parallel()
 
 	assetName, err := cloudflareAssetName(runtime.GOOS, runtime.GOARCH)
@@ -373,34 +469,35 @@ func TestCloudflareManagerInstallWithProxyFallback(t *testing.T) {
 	digest := sha256.Sum256(payload)
 	digestHex := hex.EncodeToString(digest[:])
 
-	var directCalled atomic.Bool
-	var proxyAPIUsed atomic.Bool
-	var proxyWebUsed atomic.Bool
+	var downloadCalled atomic.Bool
 	var serverURL string
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.Method == http.MethodHead && request.URL.Path == "/direct/latest/download/"+assetName:
-			directCalled.Store(true)
 			http.Error(writer, "unavailable", http.StatusServiceUnavailable)
-		case request.Method == http.MethodGet && request.URL.Path == "/proxy-api/releases/latest":
-			proxyAPIUsed.Store(true)
+		case request.Method == http.MethodGet &&
+			strings.HasPrefix(request.URL.Path, "/mirror/https://api.github.com/repos/cloudflare/cloudflared/releases/latest"):
 			_ = json.NewEncoder(writer).Encode(release{
 				TagName: "2026.11.2",
 				Assets: []asset{{
 					Name:   assetName,
-					URL:    serverURL + "/proxy-api/download/2026.11.2/" + assetName,
+					URL:    serverURL + "/mirror-asset/" + assetName,
 					Digest: "sha256:" + digestHex,
 				}},
 			})
-		case request.Method == http.MethodHead && request.URL.Path == "/proxy-web/latest/download/"+assetName:
-			proxyWebUsed.Store(true)
-			writer.Header().Set("Location", serverURL+"/proxy-web/releases/download/2026.11.2/"+assetName)
+		case request.Method == http.MethodHead &&
+			strings.HasPrefix(request.URL.Path, "/mirror/") &&
+			strings.Contains(request.URL.Path, "/latest/download/"+assetName):
+			writer.Header().Set("Location", serverURL+"/mirror/releases/download/2026.11.2/"+assetName)
 			writer.WriteHeader(http.StatusFound)
-		case request.Method == http.MethodGet && request.URL.Path == "/proxy-web/expanded_assets/2026.11.2":
+		case request.Method == http.MethodGet &&
+			strings.HasPrefix(request.URL.Path, "/mirror/") &&
+			strings.HasSuffix(request.URL.Path, "/expanded_assets/2026.11.2"):
 			fmt.Fprintf(writer, `<clipboard-copy aria-label="Copy to clipboard digest for %s" value="sha256:%s"></clipboard-copy>`, assetName, digestHex)
-		case request.Method == http.MethodGet && request.URL.Path == "/proxy-api/download/2026.11.2/"+assetName:
-			_, _ = writer.Write(payload)
-		case request.Method == http.MethodGet && request.URL.Path == "/proxy-web/releases/download/2026.11.2/"+assetName:
+		case request.Method == http.MethodGet &&
+			strings.HasPrefix(request.URL.Path, "/mirror/") &&
+			strings.Contains(request.URL.Path, "/releases/download/2026.11.2/"):
+			downloadCalled.Store(true)
 			_, _ = writer.Write(payload)
 		default:
 			http.NotFound(writer, request)
@@ -410,86 +507,24 @@ func TestCloudflareManagerInstallWithProxyFallback(t *testing.T) {
 	serverURL = server.URL
 
 	manager := CloudflareManager{
-		Client:             server.Client(),
-		CoreDir:            t.TempDir(),
-		releaseWebURL:      server.URL + "/direct",
-		releaseProxyAPIURL: server.URL + "/proxy-api/releases/latest",
-		releaseProxyWebURL: server.URL + "/proxy-web",
-		downloadSources:    []domain.CoreDownloadSource{},
+		Client:        server.Client(),
+		CoreDir:       t.TempDir(),
+		releaseWebURL: server.URL + "/direct",
+		downloadSources: []domain.CoreDownloadSource{{
+			ID:      "mirror",
+			Name:    "Test mirror",
+			BaseURL: server.URL + "/mirror/",
+		}},
 	}
-	status, err := manager.Install(context.Background(), domain.Provider{
-		Endpoint: defaultCloudflareReleaseAPI,
+	_, err = manager.Install(context.Background(), domain.Provider{
+		Endpoint:           defaultCloudflareReleaseAPI,
+		CoreDownloadSource: "mirror",
 	})
-	if err != nil {
-		t.Fatalf("Install() error = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "mirrors cannot authenticate") {
+		t.Fatalf("Install() error = %v, want untrusted mirror metadata rejection", err)
 	}
-	if !directCalled.Load() || !proxyAPIUsed.Load() || !proxyWebUsed.Load() {
-		t.Fatalf("release lookup calls = direct:%t api:%t web:%t", directCalled.Load(), proxyAPIUsed.Load(), proxyWebUsed.Load())
-	}
-	if status.Version != "2026.11.2" || status.SHA256 != digestHex || !status.Available {
-		t.Fatalf("Install() status = %+v", status)
-	}
-	installed, err := os.ReadFile(status.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(installed, binary) {
-		t.Fatalf("installed binary = %q, want %q", installed, binary)
-	}
-}
-
-func TestReconcileProxyReleases(t *testing.T) {
-	t.Parallel()
-
-	digest := strings.Repeat("a", 64)
-	tests := []struct {
-		name       string
-		candidates []resolvedRelease
-		wantErr    string
-	}{
-		{
-			name: "matching metadata",
-			candidates: []resolvedRelease{
-				{TagName: "2026.11.2", Asset: asset{Digest: "sha256:" + digest}},
-				{TagName: "2026.11.2", Asset: asset{Digest: digest}},
-			},
-		},
-		{
-			name: "digest mismatch",
-			candidates: []resolvedRelease{
-				{TagName: "2026.11.2", Asset: asset{Digest: digest}},
-				{TagName: "2026.11.2", Asset: asset{Digest: strings.Repeat("b", 64)}},
-			},
-			wantErr: "metadata mismatch",
-		},
-		{
-			name: "version mismatch",
-			candidates: []resolvedRelease{
-				{TagName: "2026.11.2", Asset: asset{Digest: digest}},
-				{TagName: "2026.11.1", Asset: asset{Digest: digest}},
-			},
-			wantErr: "metadata mismatch",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := reconcileProxyReleases(tt.candidates)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("reconcileProxyReleases() error = %v, want containing %q", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("reconcileProxyReleases() error = %v", err)
-			}
-			if got.Asset.Digest != digest {
-				t.Fatalf("reconcileProxyReleases() digest = %q, want %q", got.Asset.Digest, digest)
-			}
-		})
+	if downloadCalled.Load() {
+		t.Fatal("Install() downloaded an asset authenticated only by mirror metadata")
 	}
 }
 
@@ -524,11 +559,11 @@ func TestCloudflareManagerInstallProxyLive(t *testing.T) {
 	}
 
 	manager := CloudflareManager{
-		CoreDir:       t.TempDir(),
-		releaseWebURL: "http://127.0.0.1:1/releases",
+		CoreDir: t.TempDir(),
 	}
 	status, err := manager.Install(context.Background(), domain.Provider{
-		Endpoint: defaultCloudflareReleaseAPI,
+		Endpoint:           defaultCloudflareReleaseAPI,
+		CoreDownloadSource: "gh-proxy",
 	})
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
