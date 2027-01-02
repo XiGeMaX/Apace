@@ -45,7 +45,7 @@
 - 网关前缀下提供静态页面与资源、`/app/apace/healthz`、`/app/apace/ui-api/info`、`/app/apace/ui-api/rpc`、`/app/apace/ui-api/events`。
 - `/app/apace/api`、`/app/apace/api/...`、`/app/apace/mcp`、`/app/apace/mcp/...` 一律返回 404。Apace 的回环 REST/MCP 监听仍按共享设置只在回环地址启动，不通过 fnOS 网关代理，也不从局域网暴露。
 - 网关模式下 CSP 使用 `frame-ancestors 'self'`，`X-Frame-Options: SAMEORIGIN`，允许飞牛 WebUI 在同源 iframe 中加载；默认 Web/桌面测试仍为 `frame-ancestors 'none'` 与 `DENY`。
-- RPC 与事件流继续要求同源。共享 `internal/webui` 始终做严格的 `Origin == Host` 校验，不读取转发头。fnOS 网关 Socket 请求的 `Host` 是内部值，浏览器实际打开的地址由 `X-Forwarded-Host/Proto/Port` 给出；只有适配器确认转发 authority 与 `Origin` 完全一致时，才把浏览器可见 authority 放入克隆请求的 `Host`。伪造或冲突的转发头不会放宽共享处理器，`Origin: null` 也继续被拒绝。
+- RPC 与事件流继续要求同源。共享 `internal/webui` 始终保持严格的 `Origin == Host` 校验，不读取转发头。飞牛网关用 `$host` 转发时会丢失非默认访问端口，并且当前会把 HTTPS 访问的 `X-Forwarded-Proto` 报成 `http`；适配器因此不信任该协议头，而是在浏览器通过 `Sec-Fetch-Site: same-origin` 证明当前请求确实同源时直接恢复 `Origin` authority，或在不带该元数据时仅允许主机名一致、端口被网关省略且请求带有受跨站预检保护的 `X-Apace-UI: 1` RPC。明确的冲突主机、端口或缺少同源证据时不会放宽，伪造头无法仅凭自身恢复 authority，`Origin: null` 也继续被拒绝。
 - 来自飞牛网关的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 在适配器边缘全部移除，不进入共享处理器。Apace 是单工作区、无应用账户的产品：网关负责 NAS 登录态与访问控制，应用内没有 fnOS 用户映射、改密、PIN 恢复或按用户隔离；这是能力边界，不是缺失实现。
 - SSE（`/ui-api/events`）是实时刷新通道；前端已内置 3 秒轮询兜底，因此即使网关或中间层缓冲事件流，隧道状态与日志仍可更新。真实网关对 SSE 的行为需要在设备上验收。
 
@@ -108,7 +108,7 @@ PR 与分支调试包不会读取签名材料，不会上传到 GitHub Release�
 - `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build -tags fnos ./cmd/apace-fnos` 生成两份静态 ELF，`file` 确认为 x86-64 / aarch64 且 `statically linked`。
 - `bash .github/scripts/check-platform-isolation.sh all` 通过，证明默认依赖图、macOS / Windows / Linux 源文件选择以及可移植前端产物互相隔离。
 - macOS 的 `amd64` / `arm64`、Windows 的 `386` / `amd64` / `arm64` 与 Linux `amd64` 桌面入口按目标 OS 交叉编译通过；Windows PE 校验确认对应架构和 `.rsrc` 图标资源 section。Linux 的真实 GTK/WebKitGTK 原生打包仍由对应 Linux runner 验证。
-- 在本机以 `-tags fnos` 启动 `serve` 并对 Unix Socket 做冒烟：`/app/apace` 返回 308 到 `/app/apace/`，`/app/apace/healthz`、`ui-api/info` 与静态资源返回 200，响应头为 `frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN`；前缀外路径、`/app/apace/api/v1/...` 与 `/app/apace/mcp` 返回 404；伪造 `Origin` 的 RPC 返回 403，按 `X-Forwarded-*` 给出的浏览器 authority 匹配时返回 200。
+- 在本机以 `-tags fnos` 启动 `serve` 并对 Unix Socket 做冒烟：`/app/apace` 返回 308 到 `/app/apace/`、`/app/apace/healthz`、`ui-api/info` 与静态资源返回 200，响应头为 `frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN`；前缀外路径、`/app/apace/api/v1/...` 与 `/app/apace/mcp` 返回 404；伪造 `Origin` 的 RPC 返回 403，飞牛网关丢失自定义端口的 authority 在同源浏览器证据下可恢复，明确的冲突主机、端口或缺少同源证据时仍返回 403。
 - 使用本机 `fnpack 1.3.3` 成功生成无签名调试 FPK，校验和通过；解包后确认 manifest 字段、两个架构的二进制、`ui/config`、`ui/images`、`cmd/*`、`config/*` 与 `wizard/uninstall` 均在包内。
 - 目标工作流 YAML 可解析，`actionlint`、`shellcheck -S warning` 与全部生命周期脚本的 `bash -n` 通过。
 

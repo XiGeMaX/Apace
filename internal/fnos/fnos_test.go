@@ -163,12 +163,21 @@ func TestGatewaySameOriginUsesForwardedAuthority(t *testing.T) {
 		t.Fatalf("matching gateway origin status = %d, want 400 from the shared RPC handler", response.Code)
 	}
 
-	for _, origin := range []string{"https://evil.example", "https://nas.example:9999", "http://nas.example:5667", "null"} {
+	for _, origin := range []string{"https://evil.example", "https://nas.example:9999", "null"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, newRequest(origin))
 		if response.Code != http.StatusForbidden {
 			t.Fatalf("origin %q status = %d, want 403", origin, response.Code)
 		}
+	}
+
+	// fnOS currently reports X-Forwarded-Proto=http even for HTTPS visits. The
+	// gateway host and port still identify the browser authority, so a stale
+	// protocol value must not reject an otherwise same-host request.
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, newRequest("http://nas.example:5667"))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("origin with stale forwarded protocol status = %d, want 400", response.Code)
 	}
 
 	// The shared handler never trusts forwarded authority by itself: only the
@@ -179,5 +188,113 @@ func TestGatewaySameOriginUsesForwardedAuthority(t *testing.T) {
 	shared.ServeHTTP(raw, rawRequest)
 	if raw.Code != http.StatusForbidden {
 		t.Fatalf("shared handler status = %d, want 403 without the gateway adapter", raw.Code)
+	}
+}
+
+func TestGatewaySameOriginRecoversPortDroppedByFnOSHost(t *testing.T) {
+	shared := testWebHandler()
+	handler := gatewayHandler(shared)
+	newRequest := func(
+		host string,
+		origin string,
+		sameOriginMetadata bool,
+		uiHeader bool,
+		forwardedHost string,
+	) *http.Request {
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"http://gateway/app/apace/ui-api/rpc",
+			strings.NewReader(`{}`),
+		)
+		request.Host = host
+		if uiHeader {
+			request.Header.Set("X-Apace-UI", "1")
+		}
+		request.Header.Set("Origin", origin)
+		if sameOriginMetadata {
+			request.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		if forwardedHost != "" {
+			request.Header.Set("X-Forwarded-Host", forwardedHost)
+		}
+		return request
+	}
+
+	tests := []struct {
+		name          string
+		host          string
+		origin        string
+		sameOrigin    bool
+		uiHeader      bool
+		forwardedHost string
+		wantStatus    int
+	}{
+		{
+			name:       "custom port dropped from Host",
+			host:       "nas.example",
+			origin:     "http://nas.example:5666",
+			sameOrigin: true,
+			uiHeader:   true,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:          "custom port available through forwarded host",
+			host:          "localhost",
+			origin:        "https://nas.example:5667",
+			uiHeader:      true,
+			forwardedHost: "nas.example:5667",
+			wantStatus:    http.StatusBadRequest,
+		},
+		{
+			name:       "same origin after gateway rewrites Host",
+			host:       "localhost",
+			origin:     "https://fn.example:5667",
+			sameOrigin: true,
+			uiHeader:   true,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "different host is rejected",
+			host:       "nas.example",
+			origin:     "http://evil.example:5666",
+			uiHeader:   true,
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "different explicit port is rejected",
+			host:       "nas.example:9999",
+			origin:     "http://nas.example:5666",
+			uiHeader:   true,
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "missing port without browser evidence is rejected",
+			host:       "nas.example",
+			origin:     "http://nas.example:5666",
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "missing port with RPC preflight evidence is recovered",
+			host:       "nas.example",
+			origin:     "http://nas.example:5666",
+			uiHeader:   true,
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, newRequest(
+				test.host,
+				test.origin,
+				test.sameOrigin,
+				test.uiHeader,
+				test.forwardedHost,
+			))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d, body = %s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
 	}
 }

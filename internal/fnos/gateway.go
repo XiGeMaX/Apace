@@ -45,7 +45,8 @@ func gatewayHandler(next http.Handler) http.Handler {
 			if visible := gatewayVisibleHost(request); visible != "" {
 				// The shared handler compares Origin against request.Host.
 				// Expose the browser-visible authority to it only when the
-				// forwarded authority actually matches the Origin.
+				// gateway adapter has established that the request is
+				// same-origin in the browser.
 				cloned.Host = visible
 			}
 		}
@@ -68,52 +69,90 @@ func gatewayOriginAllowed(request *http.Request) bool {
 		return true
 	}
 	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if err != nil || parsed.Host == "" || parsed.User != nil ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return false
-	}
-	if parsed.Host == request.Host {
-		return true
-	}
-	host := firstForwarded(request.Header.Get("X-Forwarded-Host"))
-	if host == "" {
-		return false
-	}
-	proto := strings.ToLower(firstForwarded(request.Header.Get("X-Forwarded-Proto")))
-	if proto != "" && proto != parsed.Scheme {
-		return false
-	}
-	candidateHost, candidatePort := splitAuthority(host)
-	if candidatePort == "" {
-		candidatePort = firstForwarded(request.Header.Get("X-Forwarded-Port"))
-	}
-	if candidatePort == "" {
-		candidatePort = defaultPort(proto)
 	}
 	originHost, originPort := splitAuthority(parsed.Host)
-	if originPort == "" {
-		originPort = defaultPort(parsed.Scheme)
+	originPort = portOrDefault(originPort, parsed.Scheme)
+	sameOriginMetadata := strings.EqualFold(
+		strings.TrimSpace(request.Header.Get("Sec-Fetch-Site")),
+		"same-origin",
+	)
+
+	requestHost, requestPort := splitAuthority(request.Host)
+	if gatewayAuthorityMatches(requestHost, requestPort, originHost, originPort, parsed.Scheme, false, false) {
+		return true
 	}
-	return strings.EqualFold(candidateHost, originHost) && candidatePort == originPort
+	if sameOriginMetadata {
+		return true
+	}
+	rpcEvidence := request.Method == http.MethodPost && request.Header.Get("X-Apace-UI") == "1"
+	host := firstForwarded(request.Header.Get("X-Forwarded-Host"))
+	if host != "" {
+		candidateHost, candidatePort := splitAuthority(host)
+		if candidatePort == "" {
+			candidatePort = firstForwarded(request.Header.Get("X-Forwarded-Port"))
+		}
+		return gatewayAuthorityMatches(
+			candidateHost,
+			candidatePort,
+			originHost,
+			originPort,
+			parsed.Scheme,
+			true,
+			rpcEvidence,
+		)
+	}
+	return gatewayAuthorityMatches(
+		requestHost,
+		requestPort,
+		originHost,
+		originPort,
+		parsed.Scheme,
+		true,
+		rpcEvidence,
+	)
 }
 
 func gatewayVisibleHost(request *http.Request) string {
-	host := firstForwarded(request.Header.Get("X-Forwarded-Host"))
-	if host == "" {
+	origin := strings.TrimSpace(request.Header.Get("Origin"))
+	if origin == "" {
 		return ""
 	}
-	proto := strings.ToLower(firstForwarded(request.Header.Get("X-Forwarded-Proto")))
-	port := firstForwarded(request.Header.Get("X-Forwarded-Port"))
-	candidateHost, candidatePort := splitAuthority(host)
-	if candidatePort == "" {
-		candidatePort = port
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" {
+		return ""
 	}
-	if candidatePort == "" || candidatePort == defaultPort(proto) {
-		if strings.Contains(candidateHost, ":") {
-			return "[" + candidateHost + "]"
-		}
-		return candidateHost
+	return parsed.Host
+}
+
+// The fnOS gateway forwards Host from nginx $host, which drops a non-default
+// browser port. It also currently reports X-Forwarded-Proto as http for HTTPS
+// visits, so the adapter must not reconstruct the Origin from that header.
+func gatewayAuthorityMatches(
+	candidateHost string,
+	candidatePort string,
+	originHost string,
+	originPort string,
+	scheme string,
+	portMayBeMissing bool,
+	evidence bool,
+) bool {
+	if !strings.EqualFold(candidateHost, originHost) {
+		return false
 	}
-	return net.JoinHostPort(candidateHost, candidatePort)
+	if portOrDefault(candidatePort, scheme) == originPort {
+		return true
+	}
+	return portMayBeMissing && candidatePort == "" && evidence
+}
+
+func portOrDefault(port string, scheme string) string {
+	if port != "" {
+		return port
+	}
+	return defaultPort(scheme)
 }
 
 func firstForwarded(value string) string {
