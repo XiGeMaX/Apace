@@ -73,15 +73,24 @@ arm_description="$(file "${binary_arm}")"
 
 stage="$(mktemp -d "${RUNNER_TEMP:-/tmp}/apace-fnos-stage.XXXXXX")"
 package_work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/apace-fnos-pack.XXXXXX")"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fnos_icon="${repo_root}/brand/logo/exports/app-icons/apace-256.png"
 cleanup() {
   rm -rf -- "${stage}" "${package_work}"
 }
 trap cleanup EXIT
 
-cp -R packaging/fnos/template/. "${stage}/"
+[[ -s "${fnos_icon}" ]] ||
+  { printf 'The 256 px fnOS application icon is missing: %s\n' "${fnos_icon}" >&2; exit 1; }
+
+cp -R "${repo_root}/packaging/fnos/template/." "${stage}/"
 install -d -m 0755 "${stage}/app"
 install -m 0755 "${binary_x86}" "${stage}/app/apace-fnos-x86"
 install -m 0755 "${binary_arm}" "${stage}/app/apace-fnos-arm"
+install -m 0644 "${fnos_icon}" "${stage}/ICON.PNG"
+install -m 0644 "${fnos_icon}" "${stage}/ICON_256.PNG"
+install -m 0644 "${fnos_icon}" "${stage}/app/ui/images/icon_64.png"
+install -m 0644 "${fnos_icon}" "${stage}/app/ui/images/icon_256.png"
 chmod 0755 "${stage}"/cmd/*
 for script in main install_init install_callback upgrade_init upgrade_callback uninstall_init uninstall_callback config_init config_callback; do
   [[ -x "${stage}/cmd/${script}" ]] || { printf 'Missing lifecycle script: %s\n' "${script}" >&2; exit 1; }
