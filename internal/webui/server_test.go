@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +113,55 @@ func TestUIMethodAllowlist(t *testing.T) {
 		if allowedUIMethod(name) {
 			t.Fatalf("%s should not be exposed to the browser UI", name)
 		}
+	}
+}
+
+func TestListenConflictsWithWeb(t *testing.T) {
+	tests := []struct {
+		name      string
+		web       string
+		candidate string
+		conflict  bool
+	}{
+		{"same loopback address", "127.0.0.1:8080", "127.0.0.1:8080", true},
+		{"web wildcard ipv4", "0.0.0.0:8080", "127.0.0.1:8080", true},
+		{"web wildcard ipv6", "[::]:8080", "127.0.0.1:8080", true},
+		{"web localhost", "localhost:8080", "127.0.0.1:8080", true},
+		{"candidate ipv6 loopback", "127.0.0.1:8080", "[::1]:8080", true},
+		{"different port", "127.0.0.1:8080", "127.0.0.1:17890", false},
+		{"no web listener", "", "127.0.0.1:8080", false},
+		{"stop listening", "127.0.0.1:8080", "", false},
+		{"non-loopback web host", "192.168.1.10:8080", "127.0.0.1:8080", false},
+		{"non-loopback candidate", "127.0.0.1:8080", "192.168.1.10:8080", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := listenConflictsWithWeb(test.web, test.candidate); got != test.conflict {
+				t.Fatalf("listenConflictsWithWeb(%q, %q) = %v, want %v", test.web, test.candidate, got, test.conflict)
+			}
+		})
+	}
+}
+
+func TestHandleRPCRejectsWebConsolePort(t *testing.T) {
+	server := New(Options{Listen: "0.0.0.0:8080"})
+	body := `{"method":"UpdateLocalInterfaceSettings","args":["127.0.0.1:8080"]}`
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/ui-api/rpc", strings.NewReader(body))
+	request.Host = "127.0.0.1:8080"
+	request.Header.Set("X-Apace-UI", "1")
+	recorder := httptest.NewRecorder()
+
+	server.handleRPC(recorder, request)
+
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnprocessableEntity)
+	}
+	var payload errorResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Error.Code != "WEB_PORT_CONFLICT" {
+		t.Fatalf("error code = %q, want WEB_PORT_CONFLICT", payload.Error.Code)
 	}
 }
 

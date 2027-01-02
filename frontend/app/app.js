@@ -123,7 +123,8 @@
     NOT_FOUND: '请求的资源已不存在。',
     OPERATION_TIMEOUT: '操作超时，请重试。',
     PERMISSION_DENIED: '没有权限执行此操作。',
-    VERSION_CONFLICT: '此项目已在其他地方被修改，请刷新后重试。'
+    VERSION_CONFLICT: '此项目已在其他地方被修改，请刷新后重试。',
+    WEB_PORT_CONFLICT: '该端口正用于 Web 控制台，请换一个端口。'
   };
   function errText(code) { return T(ERR_TEXT[code] || '出现异常，请重试。'); }
   function guessCode(msg) {
@@ -583,6 +584,7 @@
 
   /* ═══════════════════════════════════════════════════════ 页面 3 · 设置 */
   var segMcp = null, segLang = null, swMcp = null, swWh = null;
+  var DEFAULT_LISTEN = { host: '127.0.0.1', port: '17890' };
 
   function splitListen(v) {
     v = (v || '').trim();
@@ -618,14 +620,31 @@
     return el('listenHost').value.trim() !== cur.host || el('listenPort').value.trim() !== cur.port;
   }
 
-  function syncSaveBar() {
-    var bar = el('save'), d = listenDirty();
-    bar.classList.toggle('on', d);
-    if (d) bar.removeAttribute('inert'); else bar.setAttribute('inert', '');
-    el('app').classList.toggle('dirty', d);
+  var listenBusy = false;
+
+  function syncListen() {
+    var d = listenDirty();
     var j = joinListen(el('listenHost').value, el('listenPort').value);
-    el('listenHint').textContent = j.ok ? '' : j.why;
-    el('saveSub').textContent = j.ok ? (j.value || T('停止监听')) : '';
+    var hint = el('listenHint');
+    el('listenBox').classList.toggle('dirty', d);
+    el('listenSave').disabled = !d || listenBusy;
+    el('listenReset').disabled = !d || listenBusy;
+    el('listenRestore').disabled = listenBusy ||
+      (el('listenHost').value.trim() === DEFAULT_LISTEN.host && el('listenPort').value.trim() === DEFAULT_LISTEN.port);
+    if (!j.ok) {
+      hint.textContent = j.why;
+      hint.classList.add('err');
+    } else {
+      hint.classList.remove('err');
+      hint.textContent = d ? (j.value ? T('保存后监听 {listen}', { listen: j.value }) : T('保存后停止监听')) : '';
+    }
+    return j;
+  }
+
+  function nudgeListenSave() {
+    var btn = el('listenSave');
+    btn.classList.add('nudge');
+    setTimeout(function () { btn.classList.remove('nudge'); }, 500);
   }
 
   var listenSynced = false;                // 首次拿到快照时无条件回填一次（否则空输入永远被判成 dirty）
@@ -639,6 +658,7 @@
         el('listenPort').value = cur.port;
         listenSynced = true;
       }
+      put1(el('listenCur'), 'text', apiSet.listen || T('未监听'));
       var ap = ifState(apiSet);
       setPill(el('apiPst'), ap.text, ap.tone);
       put1(el('apiBase'), 'text', apiSet.enabled ? baseUrl(apiSet.listen) + '/api/v1' : '—');
@@ -667,7 +687,7 @@
     put1(el('appVersion'), 'text', version || '—');
     put1(el('appRuntime'), 'text', (backend === 'desktop' ? 'Wails · ' : 'Web · ') + (version || ''));
     if (segLang) segLang.set(window.I18N.lang === 'en-US' ? 1 : 0, true);
-    syncSaveBar();
+    syncListen();
   }
   function setIf(input, v) { if (document.activeElement !== input) input.value = v == null ? '' : String(v); }
   function setPill(pill, text, tone) { put1(pill, 'text', text); put1(pill, 'class', 'pst ' + tone); }
@@ -1515,12 +1535,29 @@
     copyApiBase: function () { window.UI.copy(baseUrl(apiSet && apiSet.listen) + '/api/v1'); },
     copyMcpUrl: function () { window.UI.copy(baseUrl(apiSet && apiSet.listen) + '/mcp'); },
     applyListen: function () {
+      if (listenBusy) return;
       var j = joinListen(el('listenHost').value, el('listenPort').value);
-      if (!j.ok) { el('listenHint').textContent = j.why; el('save').classList.add('nudge'); setTimeout(function () { el('save').classList.remove('nudge'); }, 500); return; }
-      markBusy('interface', 1);
+      if (!j.ok) {
+        el('listenHint').textContent = j.why;
+        el('listenHint').classList.add('err');
+        (el('listenHost').value.trim() ? el('listenPort') : el('listenHost')).focus();
+        nudgeListenSave();
+        return;
+      }
+      if (!listenDirty()) return;
+      listenBusy = true;
+      el('listenSave').setAttribute('data-busy', '1');
+      syncListen();
       api('UpdateLocalInterfaceSettings', j.value).then(function (r) {
-        markBusy('interface', 0);
-        if (!r.ok) { window.UI.toast(r.error, 'err'); return; }
+        listenBusy = false;
+        el('listenSave').removeAttribute('data-busy');
+        if (!r.ok) {
+          syncListen();
+          el('listenHint').textContent = r.error;
+          el('listenHint').classList.add('err');
+          window.UI.toast(r.error, 'err');
+          return;
+        }
         apiSet = r.data.api; mcpSet = r.data.mcp;
         window.UI.toast(r.data.api.enabled ? T('本机接口已启用') + ' · ' + r.data.api.listen : T('本机接口已停用'), 'ok');
         renderSettings();
@@ -1530,7 +1567,13 @@
       if (!apiSet) return;
       var c = splitListen(apiSet.listen);
       el('listenHost').value = c.host; el('listenPort').value = c.port;
-      syncSaveBar();
+      syncListen();
+    },
+    restoreListen: function () {
+      el('listenHost').value = DEFAULT_LISTEN.host;
+      el('listenPort').value = DEFAULT_LISTEN.port;
+      syncListen();
+      el('listenSave').focus();
     },
     saveListen: function () { ACT.applyListen(); },
     saveWebhookPolicy: function () {
@@ -1710,7 +1753,14 @@
       this.setAttribute('aria-checked', logFollow ? 'true' : 'false');
       if (logFollow) loadLogs(selTunnel, true);
     });
-    ['listenHost', 'listenPort'].forEach(function (id) { el(id).addEventListener('input', syncSaveBar); });
+    ['listenHost', 'listenPort'].forEach(function (id) {
+      el(id).addEventListener('input', syncListen);
+      el(id).addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (listenDirty()) ACT.applyListen();
+      });
+    });
     el('restoreFile').addEventListener('change', onRestoreFile);
 
     segLog = window.UI.Seg(el('logLevel'), function (key) { logLevel = key; renderLogs(); });

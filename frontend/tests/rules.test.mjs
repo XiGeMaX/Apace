@@ -167,6 +167,12 @@ test('设置折叠与独立保存按钮保持可用性契约', async () => {
   }
   assert.equal(html.includes('toggleSettingsFold'), false, '折叠应由原生 details 完成');
   assert.ok(html.includes('data-act="saveListen"'), '本机接口应有独立保存按钮');
+  const ifBody = html.slice(html.indexOf('id="setIfBody"'), html.indexOf('</details>', html.indexOf('id="setIfBody"')));
+  assert.ok(ifBody.includes('data-act="saveListen"'), '保存按钮应位于监听地址模块内');
+  assert.ok(ifBody.includes('data-act="resetListen"'), '重置按钮应位于监听地址模块内');
+  assert.ok(ifBody.includes('data-act="restoreListen"'), '复原按钮应位于监听地址模块内');
+  assert.ok(ifBody.indexOf('data-act="saveListen"') < ifBody.indexOf('ifgrid'), '保存按钮应紧邻监听地址输入而不是底部悬浮条');
+  assert.equal(html.includes('class="save glass"'), false, '监听地址不应再使用底部悬浮保存条');
   assert.equal(html.includes('id="langBtn"'), false, '顶栏语言弹层应移除');
   assert.equal(html.includes('<div class="ctl">'), false, '全局主题控件应移到设置页');
   assert.equal(html.includes('id="stage"'), false, '首页隧道场景应删除');

@@ -43,6 +43,7 @@ type Options struct {
 
 type Server struct {
 	version string
+	listen  string
 	service *app.Service
 	facade  *uiapi.Facade
 	assets  fs.FS
@@ -62,6 +63,7 @@ func New(options Options) *Server {
 	}
 	server := &Server{
 		version: options.Version,
+		listen:  options.Listen,
 		service: options.Service,
 		facade:  options.Facade,
 		assets:  options.Assets,
@@ -153,6 +155,14 @@ func (s *Server) handleRPC(writer http.ResponseWriter, request *http.Request) {
 	if !allowedUIMethod(payload.Method) {
 		writeError(writer, http.StatusNotFound, "METHOD_NOT_FOUND", "method is not available")
 		return
+	}
+	if payload.Method == "UpdateLocalInterfaceSettings" && len(payload.Args) > 0 {
+		var candidate string
+		if err := json.Unmarshal(payload.Args[0], &candidate); err == nil &&
+			listenConflictsWithWeb(s.listen, candidate) {
+			writeError(writer, http.StatusUnprocessableEntity, "WEB_PORT_CONFLICT", "listen address conflicts with the web console port")
+			return
+		}
 	}
 
 	result, err := callMethod(s.facade, payload.Method, payload.Args)
@@ -494,6 +504,35 @@ func isSameOrigin(request *http.Request) bool {
 		return false
 	}
 	return parsed.Host == request.Host && (parsed.Scheme == "http" || parsed.Scheme == "https")
+}
+
+// listenConflictsWithWeb reports whether a loopback REST/MCP listen address
+// would take the port bound by the web console. The web console always starts
+// before local interfaces, so a conflicting saved value never blocks web access.
+func listenConflictsWithWeb(webListen, candidate string) bool {
+	webListen = strings.TrimSpace(webListen)
+	candidate = strings.TrimSpace(candidate)
+	if webListen == "" || candidate == "" {
+		return false
+	}
+	webHost, webPort, err := net.SplitHostPort(webListen)
+	if err != nil {
+		return false
+	}
+	candidateHost, candidatePort, err := net.SplitHostPort(candidate)
+	if err != nil || webPort != candidatePort {
+		return false
+	}
+	return hostIsLocal(webHost) && hostIsLocal(candidateHost)
+}
+
+func hostIsLocal(host string) bool {
+	host = strings.TrimSpace(host)
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
 func writeJSON(writer http.ResponseWriter, status int, value any) {

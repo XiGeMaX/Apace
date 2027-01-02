@@ -126,14 +126,25 @@
           <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
         </summary>
         <div class="fold-reveal"><div class="fold-body" id="setIfBody">
-          <p class="cb" data-t="设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。">设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。</p>
-          <div class="row2">
-            <label class="fld"><span class="lbl" data-t="主机地址">主机地址</span>
-              <span class="in2"><input id="listenHost" type="text" inputmode="url" placeholder="127.0.0.1" autocomplete="off"></span></label>
-            <label class="fld nr"><span class="lbl" data-t="端口">端口</span>
-              <span class="in2"><input id="listenPort" type="text" inputmode="numeric" placeholder="17890" autocomplete="off"></span></label>
+          <div class="lbox" id="listenBox">
+            <div class="lbh">
+              <b class="ct2" data-t="监听地址">监听地址</b>
+              <span class="pst mono" id="listenCur">—</span>
+            </div>
+            <p class="cb" data-t="设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。">设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。</p>
+            <div class="lform">
+              <label class="fld lhost"><span class="lbl" data-t="主机地址">主机地址</span>
+                <span class="in2"><input id="listenHost" type="text" inputmode="url" placeholder="127.0.0.1" autocomplete="off" aria-describedby="listenHint"></span></label>
+              <label class="fld lport"><span class="lbl" data-t="端口">端口</span>
+                <span class="in2"><input id="listenPort" type="text" inputmode="numeric" placeholder="17890" autocomplete="off" aria-describedby="listenHint"></span></label>
+              <div class="lact">
+                <button type="button" class="btn sm" id="listenRestore" data-act="restoreListen" data-ta="恢复默认监听地址"><span data-t="复原">复原</span></button>
+                <button type="button" class="btn sm" id="listenReset" data-act="resetListen" disabled><span data-t="重置">重置</span></button>
+                <button type="button" class="btn sm pri" id="listenSave" data-act="saveListen" disabled><span data-t="保存">保存</span></button>
+              </div>
+            </div>
+            <p class="hint" id="listenHint" role="status" aria-live="polite"></p>
           </div>
-          <p class="hint" id="listenHint"></p>
           <div class="ifgrid">
             <div class="ifbox">
               <div class="ifh"><b>REST API</b><span class="pst" id="apiPst"></span></div>
@@ -276,13 +287,6 @@
         <button type="button" class="btn red" data-cf="yes"><span id="confirmOk">删除</span></button>
       </div>
     </div>
-  </div>
-
-  <div id="save" class="save glass" inert>
-    <div class="save-t"><b id="saveTitle" data-t="监听地址尚未应用">监听地址尚未应用</b><small id="saveSub"></small></div>
-    <button type="button" class="btn sm" data-act="resetListen"><span data-t="重置">重置</span></button>
-    <button type="button" class="btn sm pri" data-act="saveListen"><span data-t="保存">保存</span></button>
-    <i class="pg" aria-hidden="true"></i>
   </div>
 
   <div id="isl" class="isl glass" role="alert" inert></div>

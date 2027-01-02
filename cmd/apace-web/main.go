@@ -57,10 +57,6 @@ func run() error {
 	events := webui.NewEventHub()
 	service.SetEventSink(events.Publish)
 
-	if err := uiapi.ApplyLocalInterfaces(ctx, service, apiManager); err != nil {
-		logger.Error("starting local interfaces failed", "error", err)
-	}
-
 	server := webui.New(webui.Options{
 		Listen:  envOrDefault("APACE_WEB_LISTEN", "127.0.0.1:8080"),
 		Version: version.String(),
@@ -74,6 +70,12 @@ func run() error {
 		_ = apiManager.Shutdown(context.Background())
 		_ = service.Close()
 		return err
+	}
+	// The web console binds first so a REST/MCP listen address that overlaps
+	// the console port (persisted from an earlier save) can never block web
+	// access; local interfaces simply report their bind error in Settings.
+	if err := uiapi.ApplyLocalInterfaces(ctx, service, apiManager); err != nil {
+		logger.Error("starting local interfaces failed", "error", err)
 	}
 
 	<-ctx.Done()

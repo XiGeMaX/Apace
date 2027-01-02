@@ -189,7 +189,6 @@ code, kbd { font-family: var(--mono) }
 .app .toast.ok.glass { background: color-mix(in srgb, var(--ok) 94%, transparent) !important }
 .app .toast.err { color: var(--redfg) }
 .app .toast.err.glass { background: color-mix(in srgb, var(--redbg) 94%, transparent) !important }
-.app.dirty .toast { bottom: calc(92px + var(--sab)) }
 
 .isl {
   position: absolute; z-index: 10; left: 50%; top: calc(10px + var(--sat)); width: min(430px, calc(100% - 24px));
@@ -217,19 +216,6 @@ code, kbd { font-family: var(--mono) }
 .mi { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 0 12px; border-radius: 11px; font-size: 13.5px; font-weight: 560; text-align: left }
 .mi:hover { background: var(--fill) }
 .mi[aria-checked="true"] { color: var(--blue) }
-
-/* 底部改动条 */
-.save {
-  position: absolute; z-index: 9; left: 50%; bottom: calc(16px + var(--sab)); width: min(560px, calc(100% - 28px));
-  display: flex; align-items: center; gap: 8px; padding: 9px 9px 9px 18px; border-radius: 18px;
-  transform: translate(-50%, 180px); transition: transform .55s cubic-bezier(.25, 1.3, .4, 1);
-}
-.save.on { transform: translate(-50%, 0) }
-.save.glass { background: color-mix(in srgb, var(--sf) 80%, transparent) }
-.save-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column }
-.save-t b { font-size: 13.5px }
-.save-t small { color: var(--ink2); font-size: 12px; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.save .pg { position: absolute; left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 2px; background: var(--blue); opacity: .4 }
 
 /* 确认对话框 */
 .confirm-layer {
@@ -452,6 +438,16 @@ code, kbd { font-family: var(--mono) }
 .lm { grid-area: lm; min-width: 0; overflow-wrap: anywhere; line-height: 1.5 }
 
 /* ══════════════════════════════════════════════════════════════ 15 · 设置 */
+.lbox { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--fill); transition: box-shadow .2s }
+.lbox.dirty { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 40%, transparent) }
+.lbh { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
+.lbh .pst { background: var(--sf); color: var(--ink2); font-weight: 560 }
+.lform { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap }
+.lhost { flex: 1 1 190px; min-width: 0 }
+.lport { flex: 0 0 104px; min-width: 0 }
+.lact { display: flex; align-items: center; gap: 8px; height: 38px; margin-left: auto }
+.lbox .hint { min-height: 19px }
+.lbox .hint.err { color: var(--red) }
 .ifgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
 .ifbox { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: var(--fill) }
 .ifh { display: flex; align-items: center; gap: 8px; min-height: 30px }
@@ -524,6 +520,9 @@ code, kbd { font-family: var(--mono) }
   .lrow { grid-template-columns: auto 52px minmax(0, 1fr); grid-template-areas: "lt lv lp" "lm lm lm"; gap: 2px 8px; padding: 8px 12px }
 
   .ifgrid { grid-template-columns: minmax(0, 1fr) }
+  .lhost { flex: 1 1 100% }
+  .lport { flex: 1 1 0 }
+  .lact { margin-left: 0 }
   .row2, .row4, .row5 { flex-direction: column; gap: 10px }
   .row4 > .fld, .row5 > .fld, .fld.nr { flex: 1 1 auto }
   .kv .l { min-width: 64px }
@@ -535,8 +534,6 @@ code, kbd { font-family: var(--mono) }
   .sh-foot { padding: 12px 16px calc(12px + var(--sab)) }
 
   .toast { bottom: calc(84px + var(--sab)); height: auto; min-height: 46px; padding: 10px 16px; white-space: normal; text-align: center; line-height: 1.4; border-radius: 16px }
-  .app.dirty .toast { bottom: calc(150px + var(--sab)) }
-  .save { bottom: calc(78px + var(--sab)) }
   .confirm-box { padding: 18px }
   .btns { flex-direction: column-reverse }
   .btns .btn { width: 100% }
