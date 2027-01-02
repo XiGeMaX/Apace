@@ -62,6 +62,7 @@ func Start(paths Paths) error {
 		return err
 	}
 	socketInfo := socketFileInfo(paths.SocketPath())
+	defer socketInfo.Close()
 	healthyPID := 0
 	var healthyRecord processRecord
 	if record, ok := readPID(paths.PIDPath()); ok && processMatches(record, executable) {
@@ -171,6 +172,7 @@ func Stop(paths Paths) error {
 		return err
 	}
 	socketInfo := socketFileInfo(paths.SocketPath())
+	defer socketInfo.Close()
 	candidates := make(map[int]uint64)
 	record, ok := readPID(paths.PIDPath())
 	if ok && processMatches(record, executable) {

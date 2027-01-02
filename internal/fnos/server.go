@@ -65,6 +65,7 @@ func Run(ctx context.Context, paths Paths) error {
 		return err
 	}
 	socketInfo := socketFileInfo(paths.SocketPath())
+	defer socketInfo.Close()
 	defer func() {
 		_ = listener.Close()
 		_ = removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
@@ -165,16 +166,36 @@ func listenGateway(socketPath string) (net.Listener, error) {
 	return listener, nil
 }
 
-func socketFileInfo(socketPath string) os.FileInfo {
+type socketFile struct {
+	info os.FileInfo
+	pin  *os.File
+}
+
+func (s *socketFile) Close() {
+	if s == nil || s.pin == nil {
+		return
+	}
+	_ = s.pin.Close()
+	s.pin = nil
+}
+
+func socketFileInfo(socketPath string) *socketFile {
 	info, err := os.Lstat(socketPath)
 	if err != nil || info.Mode()&os.ModeSocket == 0 {
 		return nil
 	}
-	return info
+	pin, pinnedInfo := pinSocketFile(socketPath)
+	if pin == nil || pinnedInfo == nil || !os.SameFile(info, pinnedInfo) || pinnedInfo.Mode()&os.ModeSocket == 0 {
+		if pin != nil {
+			_ = pin.Close()
+		}
+		return &socketFile{info: info}
+	}
+	return &socketFile{info: pinnedInfo, pin: pin}
 }
 
-func removeSocketIfUnchanged(socketPath string, expected os.FileInfo) error {
-	if expected == nil {
+func removeSocketIfUnchanged(socketPath string, expected *socketFile) error {
+	if expected == nil || expected.info == nil {
 		return nil
 	}
 	current, err := os.Lstat(socketPath)
@@ -184,7 +205,7 @@ func removeSocketIfUnchanged(socketPath string, expected os.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(expected, current) || current.Mode()&os.ModeSocket == 0 {
+	if !os.SameFile(expected.info, current) || current.Mode()&os.ModeSocket == 0 {
 		return nil
 	}
 	return os.Remove(socketPath)

@@ -437,10 +437,11 @@ func TestRemoveSocketIfUnchangedProtectsReplacementListener(t *testing.T) {
 	}
 	firstUnix := first.(*net.UnixListener)
 	firstUnix.SetUnlinkOnClose(false)
-	firstInfo, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
+	firstInfo := socketFileInfo(path)
+	if firstInfo == nil {
+		t.Fatal("first socket was not found")
 	}
+	defer firstInfo.Close()
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -461,10 +462,11 @@ func TestRemoveSocketIfUnchangedProtectsReplacementListener(t *testing.T) {
 	if _, err := os.Lstat(path); err != nil {
 		t.Fatalf("replacement socket was removed: %v", err)
 	}
-	secondInfo, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
+	secondInfo := socketFileInfo(path)
+	if secondInfo == nil {
+		t.Fatal("replacement socket was not found")
 	}
+	defer secondInfo.Close()
 	if err := removeSocketIfUnchanged(path, secondInfo); err != nil {
 		t.Fatal(err)
 	}
