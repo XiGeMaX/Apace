@@ -31,6 +31,8 @@ type Store struct {
 	runMu sync.Mutex
 }
 
+const sqliteTimeLayout = "2006-01-02T15:04:05.000000000Z"
+
 type restoreDriver interface {
 	NewRestore(string) (*sqliteDriver.Backup, error)
 }
@@ -105,7 +107,7 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) seed(ctx context.Context) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := timeText(time.Now())
 	providers := []domain.Provider{
 		{
 			ID: domain.ProviderCloudflare, Name: "Cloudflare Quick Tunnel",
@@ -179,7 +181,7 @@ ON CONFLICT(key) DO NOTHING`, key, string(encoded), now)
 }
 
 func (s *Store) MarkInterruptedRuns(ctx context.Context) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := timeText(time.Now())
 	_, err := s.db.ExecContext(ctx, `
 UPDATE tunnel_runs
 SET state = ?, ended_at = ?, last_error = CASE WHEN last_error = '' THEN 'Application exited; run was interrupted' ELSE last_error END
@@ -439,7 +441,7 @@ WHERE id = ? AND version = ?`,
 		profile.Name, profile.SourceType, profile.LocalURL, nullableString(profile.StaticSiteID),
 		profile.ProviderID, profile.Enabled, profile.AutoStart,
 		profile.HealthPath, profile.HealthIntervalSeconds, profile.ExpectedStatusMin,
-		profile.ExpectedStatusMax, time.Now().UTC().Format(time.RFC3339Nano), profile.ID, profile.Version,
+		profile.ExpectedStatusMax, timeText(time.Now()), profile.ID, profile.Version,
 	)
 	if err != nil {
 		return fmt.Errorf("updating tunnel %s: %w", profile.ID, err)
@@ -671,6 +673,28 @@ WHERE id = ?`,
 		return fmt.Errorf("updating run %s: %w", run.ID, err)
 	}
 	return nil
+}
+
+func (s *Store) UpdateRunHealth(ctx context.Context, run domain.TunnelRun) (bool, error) {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	result, err := s.db.ExecContext(ctx, `
+UPDATE tunnel_runs
+SET state = ?, health_score = ?, health_state = ?, latency_ms = ?,
+    local_reachable = ?, public_reachable = ?, last_health_at = ?, last_error = ?
+WHERE id = ? AND state IN ('STARTING', 'ONLINE', 'DEGRADED')`,
+		run.State, run.HealthScore, run.HealthState, run.LatencyMS,
+		run.LocalReachable, run.PublicReachable, timePtrText(run.LastHealthAt),
+		run.LastError, run.ID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("updating run health %s: %w", run.ID, err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
 }
 
 func (s *Store) Run(ctx context.Context, id string) (domain.TunnelRun, error) {
@@ -1106,7 +1130,7 @@ func (s *Store) SetSetting(ctx context.Context, key string, value any) error {
 	_, err = s.db.ExecContext(ctx, `
 INSERT INTO app_settings(key, value_json, updated_at) VALUES (?, ?, ?)
 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-		key, string(raw), time.Now().UTC().Format(time.RFC3339Nano),
+		key, string(raw), timeText(time.Now()),
 	)
 	return err
 }
@@ -1120,7 +1144,7 @@ func (s *Store) SetSettings(ctx context.Context, values map[string]any) error {
 		_ = tx.Rollback()
 	}()
 
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := timeText(time.Now())
 	for key, value := range values {
 		raw, err := json.Marshal(value)
 		if err != nil {
@@ -1158,7 +1182,7 @@ INSERT INTO provider_host_keys(provider_id, host, port, fingerprint, verified_at
 VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(provider_id) DO UPDATE SET host = excluded.host, port = excluded.port,
     fingerprint = excluded.fingerprint, verified_at = excluded.verified_at`,
-		providerID, host, port, fingerprint, time.Now().UTC().Format(time.RFC3339Nano),
+		providerID, host, port, fingerprint, timeText(time.Now()),
 	)
 	return err
 }
@@ -1496,7 +1520,7 @@ func scanRun(row scanner) (domain.TunnelRun, error) {
 }
 
 func timeText(value time.Time) string {
-	return value.UTC().Format(time.RFC3339Nano)
+	return value.UTC().Format(sqliteTimeLayout)
 }
 
 func timePtrText(value *time.Time) any {

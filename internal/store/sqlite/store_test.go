@@ -31,6 +31,134 @@ func TestOpenSeedsProvidersInCloudflareFirstOrder(t *testing.T) {
 	}
 }
 
+func TestTimeTextUsesFixedWidthChronologicalEncoding(t *testing.T) {
+	t.Parallel()
+	earlier := time.Date(2026, time.January, 2, 3, 4, 5, 123400000, time.UTC)
+	later := earlier.Add(50 * time.Microsecond)
+	if earlier.Format(time.RFC3339Nano) < later.Format(time.RFC3339Nano) {
+		t.Fatal("regression inputs do not reproduce variable-width lexical ordering")
+	}
+
+	earlierText := timeText(earlier)
+	laterText := timeText(later)
+	if earlierText >= laterText {
+		t.Fatalf("timeText(%s) = %q is not before %q", earlier.Format(time.RFC3339Nano), earlierText, laterText)
+	}
+	if len(earlierText) != len(sqliteTimeLayout) || len(laterText) != len(sqliteTimeLayout) {
+		t.Fatalf("timeText lengths = %d and %d, want %d", len(earlierText), len(laterText), len(sqliteTimeLayout))
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, earlierText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.Equal(earlier) {
+		t.Fatalf("parsed timeText = %s, want %s", parsed, earlier)
+	}
+}
+
+func TestCanonicalTimestampMigrationNormalizesExistingRows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "apace.db")
+	store, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `
+UPDATE providers SET updated_at = ?, last_checked_at = ? WHERE id = ?`,
+		"2026-01-02T03:04:05.1234Z",
+		"2026-01-02T03:04:05Z",
+		domain.ProviderCloudflare,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(
+		ctx,
+		`DELETE FROM goose_db_version WHERE version_id = 7`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var updatedAt, checkedAt string
+	if err := store.db.QueryRowContext(
+		ctx,
+		`SELECT updated_at, last_checked_at FROM providers WHERE id = ?`,
+		domain.ProviderCloudflare,
+	).Scan(&updatedAt, &checkedAt); err != nil {
+		t.Fatal(err)
+	}
+	if updatedAt != "2026-01-02T03:04:05.123400000Z" {
+		t.Fatalf("migrated updated_at = %q", updatedAt)
+	}
+	if checkedAt != "2026-01-02T03:04:05.000000000Z" {
+		t.Fatalf("migrated last_checked_at = %q", checkedAt)
+	}
+}
+
+func TestUpdateRunHealthDoesNotOverwriteStoppingRun(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "apace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	profile, err := store.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "health race",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.CreateRun(ctx, profile, domain.ProviderCloudflare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.PublicURL = "https://example.trycloudflare.com"
+	run.State = domain.RunOnline
+	if err := store.UpdateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	run.State = domain.RunStopping
+	if err := store.UpdateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := run
+	stale.State = domain.RunOnline
+	stale.HealthScore = 100
+	stale.HealthState = domain.HealthHealthy
+	stale.PublicReachable = true
+	updated, err := store.UpdateRunHealth(ctx, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated {
+		t.Fatal("UpdateRunHealth() updated a stopping run")
+	}
+	stored, err := store.Run(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.State != domain.RunStopping || stored.HealthScore != 0 {
+		t.Fatalf("stored run = %+v, want unchanged STOPPING run", stored)
+	}
+}
+
 func TestOpenEnablesWAL(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
