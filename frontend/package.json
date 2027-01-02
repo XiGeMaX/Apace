@@ -1,7 +1,7 @@
 {
   "name": "apace-frontend",
   "private": true,
-  "version": "0.9.5",
+  "version": "0.9.6",
   "license": "GPL-3.0-only",
   "type": "module",
   "description": "Apace 前端：frontend-kit 单页（kit/ 套件 + app/ 业务），无框架、无打包器、零依赖",
