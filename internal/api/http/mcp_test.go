@@ -77,6 +77,7 @@ func TestMCPPermissionToolSets(t *testing.T) {
 				"apace_get_webhook_delivery",
 				"apace_list_webhook_deliveries",
 				"apace_list_variables",
+				"apace_optimize_provider_core_download_source",
 				"apace_preview_variable",
 				"apace_replay_webhook_delivery",
 				"apace_send_webhook_test",

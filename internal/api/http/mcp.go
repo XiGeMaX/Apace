@@ -522,6 +522,19 @@ func registerFullTools(server *mcp.Server, binding *mcpBinding) {
 	})
 
 	mcp.AddTool(server, destructiveTool(
+		"apace_optimize_provider_core_download_source",
+		"Optimize provider core download source",
+		"Test configured managed-core download sources, select the fastest available source, and persist it.",
+		false,
+	), func(ctx context.Context, _ *mcp.CallToolRequest, input providerIDInput) (*mcp.CallToolResult, domain.CoreDownloadSourceOptimization, error) {
+		if _, err := binding.authorize(ctx, domain.MCPPermissionFull); err != nil {
+			return nil, domain.CoreDownloadSourceOptimization{}, err
+		}
+		result, err := binding.service.OptimizeProviderCoreDownloadSource(ctx, input.ProviderID)
+		return nil, result, err
+	})
+
+	mcp.AddTool(server, destructiveTool(
 		"apace_install_provider_core",
 		"Install provider core",
 		"Start an asynchronous managed core installation for a provider.",
