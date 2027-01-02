@@ -54,6 +54,7 @@ type Service struct {
 
 	mu             sync.RWMutex
 	restoreMu      sync.Mutex
+	providerMu     sync.Mutex
 	bg             sync.WaitGroup
 	events         EventSink
 	runners        map[domain.ProviderID]provider.Runner
@@ -293,6 +294,9 @@ func (s *Service) GetProvider(ctx context.Context, id domain.ProviderID) (domain
 }
 
 func (s *Service) CheckProvider(ctx context.Context, id domain.ProviderID) (domain.CoreStatus, error) {
+	s.providerMu.Lock()
+	defer s.providerMu.Unlock()
+
 	config, err := s.store.Provider(ctx, id)
 	if err != nil {
 		return domain.CoreStatus{}, err
@@ -332,6 +336,9 @@ func (s *Service) CheckProvider(ctx context.Context, id domain.ProviderID) (doma
 }
 
 func (s *Service) UpdateProvider(ctx context.Context, id domain.ProviderID, input domain.UpdateProviderInput) (domain.Provider, error) {
+	s.providerMu.Lock()
+	defer s.providerMu.Unlock()
+
 	config, err := s.store.Provider(ctx, id)
 	if err != nil {
 		return domain.Provider{}, err
@@ -1647,6 +1654,9 @@ func (s *Service) CheckTunnelRunHealth(ctx context.Context, profileID, runID str
 	if run.PublicURL == "" {
 		return domain.HealthSnapshot{}, fmt.Errorf("%w: run has no public URL", domain.ErrConflict)
 	}
+	if !isActive(&run) {
+		return domain.HealthSnapshot{}, fmt.Errorf("%w: run is no longer active", domain.ErrConflict)
+	}
 	return s.runHealthCheck(ctx, profile, run)
 }
 
@@ -1666,20 +1676,31 @@ func (s *Service) runHealthCheck(ctx context.Context, profile domain.TunnelProfi
 	run.LastError = firstNonEmpty(snapshot.PublicError, snapshot.LocalError)
 	previousState := run.State
 	s.mu.Lock()
-	if snapshot.PublicReachable {
-		s.healthFailures[run.ID] = 0
-		if run.State == domain.RunDegraded {
-			run.State = domain.RunOnline
-		}
-	} else {
-		s.healthFailures[run.ID]++
-		if s.healthFailures[run.ID] >= 3 && run.State == domain.RunOnline {
-			run.State = domain.RunDegraded
+	active := s.sessions[run.ID]
+	shouldPersist := active != nil && !active.stopping
+	if shouldPersist {
+		if snapshot.PublicReachable {
+			s.healthFailures[run.ID] = 0
+			if run.State == domain.RunDegraded {
+				run.State = domain.RunOnline
+			}
+		} else {
+			s.healthFailures[run.ID]++
+			if s.healthFailures[run.ID] >= 3 && run.State == domain.RunOnline {
+				run.State = domain.RunDegraded
+			}
 		}
 	}
 	s.mu.Unlock()
-	if err := s.store.UpdateRun(ctx, run); err != nil {
+	if !shouldPersist {
+		return snapshot, nil
+	}
+	updated, err := s.store.UpdateRunHealth(ctx, run)
+	if err != nil {
 		return snapshot, err
+	}
+	if !updated {
+		return snapshot, nil
 	}
 	s.emitTunnelHealth(run, previousState, snapshot)
 	return snapshot, nil
