@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.9 — 2027-01-02 · 安全加固与核心验证
+
+- 所有入口拒绝 root / Windows 提权令牌，统一使用 umask `077`；数据目录收紧为 `0700`，数据库与密钥文件收紧为 `0600`。
+- Docker 以 `10001:10001` 非 root 构建和运行，启用只读根文件系统与 `cap_drop ALL`；fnOS 加固进程身份、升级停服与所有权修复。
+- 前端轮询异步核心安装/更新/回滚结果并显示成功或失败原因；安装前执行 `cloudflared version` 验证，异常中断任务在启动时标记失败。
+
 ## 0.9.8 — 2027-01-02 · frontend-kit v2.0 重构
 
 - 删除 Vue 3 / TypeScript / Vite / Pinia / vue-i18n / GSAP 旧前端（`src/`、`vite.config.ts`、`tsconfig.json`、依赖全部移除）。
