@@ -296,6 +296,71 @@ func TestCloudflareManagerInstallWithoutGitHubAPI(t *testing.T) {
 	}
 }
 
+func TestCloudflareManagerInstallVerifiesBeforeReplacing(t *testing.T) {
+	t.Parallel()
+
+	assetName, err := cloudflareAssetName(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		t.Skip(err)
+	}
+	binary := []byte("#!/bin/sh\necho broken >&2\nexit 1\n")
+	if runtime.GOOS == "windows" {
+		binary = []byte("not a Windows executable")
+	}
+	payload := binary
+	if strings.HasSuffix(assetName, ".tgz") {
+		payload = tarball(t, executableName(), binary)
+	}
+	digest := sha256.Sum256(payload)
+	digestHex := hex.EncodeToString(digest[:])
+
+	var serverURL string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch {
+		case request.Method == http.MethodHead && request.URL.Path == "/latest/download/"+assetName:
+			writer.Header().Set("Location", serverURL+"/releases/download/2026.11.2/"+assetName)
+			writer.WriteHeader(http.StatusFound)
+		case request.Method == http.MethodGet && request.URL.Path == "/expanded_assets/2026.11.2":
+			fmt.Fprintf(writer, `<clipboard-copy aria-label="Copy to clipboard digest for %s" value="sha256:%s"></clipboard-copy>`, assetName, digestHex)
+		case request.Method == http.MethodGet && request.URL.Path == "/releases/download/2026.11.2/"+assetName:
+			_, _ = writer.Write(payload)
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+	serverURL = server.URL
+
+	coreDir := t.TempDir()
+	versionDir := filepath.Join(coreDir, "cloudflared", "2026.11.2")
+	if err := os.MkdirAll(versionDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(versionDir, executableName())
+	previous := []byte("existing working core")
+	if err := os.WriteFile(destination, previous, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := CloudflareManager{
+		Client:        server.Client(),
+		CoreDir:       coreDir,
+		releaseWebURL: server.URL,
+	}
+	if _, err := manager.Install(context.Background(), domain.Provider{
+		Endpoint: defaultCloudflareReleaseAPI,
+	}); err == nil || !strings.Contains(err.Error(), "cannot execute") {
+		t.Fatalf("Install() error = %v, want executable verification failure", err)
+	}
+	installed, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(installed, previous) {
+		t.Fatalf("failed verification replaced the existing core with %q", installed)
+	}
+}
+
 func TestCloudflareManagerInstallUsesSelectedDownloadSource(t *testing.T) {
 	t.Parallel()
 

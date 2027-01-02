@@ -56,6 +56,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := tightenDatabasePermissions(path); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 
 	store := &Store{db: db}
 	if err := store.seed(ctx); err != nil {
@@ -63,6 +67,18 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	return store, nil
+}
+
+func tightenDatabasePermissions(path string) error {
+	if os.PathSeparator != '/' {
+		return nil
+	}
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(name, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("tightening permissions on %s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 func sqliteConnectionString(path string) string {
@@ -187,6 +203,23 @@ UPDATE tunnel_runs
 SET state = ?, ended_at = ?, last_error = CASE WHEN last_error = '' THEN 'Application exited; run was interrupted' ELSE last_error END
 WHERE state IN ('STARTING', 'ONLINE', 'DEGRADED', 'STOPPING')`,
 		domain.RunInterrupted, now,
+	)
+	return err
+}
+
+func (s *Store) MarkInterruptedOperations(ctx context.Context) error {
+	now := timeText(time.Now())
+	_, err := s.db.ExecContext(ctx, `
+UPDATE operations
+SET state = 'FAILED',
+    progress = 100,
+    error_text = CASE
+        WHEN error_text = '' THEN 'Application exited before the operation completed'
+        ELSE error_text
+    END,
+    updated_at = ?
+WHERE state IN ('QUEUED', 'RUNNING')`,
+		now,
 	)
 	return err
 }

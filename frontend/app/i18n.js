@@ -193,6 +193,8 @@
     '安装核心': 'Install core',
     '更新核心': 'Update core',
     '核心安装已开始': 'Core installation started',
+    '核心安装完成': 'Core installation completed',
+    '核心安装失败：{error}': 'Core installation failed: {error}',
     '核心下载源': 'Core download source',
     '自动选择': 'Automatic',
     '自动（官方优先，失败时切换镜像）': 'Automatic (official first, then mirrors)',
@@ -207,7 +209,11 @@
     '服务商配置已保存': 'Provider settings saved',
     '核心检查完成': 'Core check finished',
     '核心更新已开始': 'Core update started',
+    '核心更新完成': 'Core update completed',
+    '核心更新失败：{error}': 'Core update failed: {error}',
     '核心回滚已开始': 'Core rollback started',
+    '核心回滚完成': 'Core rollback completed',
+    '核心回滚失败：{error}': 'Core rollback failed: {error}',
     '启用 {provider}': 'Enable {provider}',
 
     /* 日志 */

@@ -1183,6 +1183,36 @@
 
   function refreshSoon() { if (refreshSoon.t) clearTimeout(refreshSoon.t); refreshSoon.t = setTimeout(function () { tick(); }, 250); }
 
+  var operationTimers = {};
+  function watchOperation(id, done) {
+    if (!id) return done({ ok: false, error: errText('UNKNOWN') });
+    var attempts = 0;
+    function finish(result) {
+      delete operationTimers[id];
+      done(result);
+    }
+    function poll() {
+      attempts++;
+      api('GetOperation', id).then(function (r) {
+        if (!r.ok) {
+          if (r.code === 'NETWORK_ERROR' && attempts < 40) {
+            operationTimers[id] = setTimeout(poll, 3000);
+            return;
+          }
+          return finish(r);
+        }
+        var op = r.data || {};
+        if (op.state === 'SUCCEEDED') return finish({ ok: true, data: op });
+        if (op.state === 'FAILED' || op.state === 'CANCELLED') {
+          return finish({ ok: false, data: op, error: op.error || errText('UNKNOWN') });
+        }
+        if (attempts >= 1200) return finish({ ok: false, data: op, error: errText('OPERATION_TIMEOUT') });
+        operationTimers[id] = setTimeout(poll, 1000);
+      });
+    }
+    poll();
+  }
+
   var ACT = {
     /* —— 隧道 —— */
     newTunnel: function () { openTunnelSheet(null); },
@@ -1334,20 +1364,33 @@
       var id = t.dataset.key;
       if (isBusy('core:' + id)) return;
       var p = findProvider(id);
+      var wasInstalled = !!(p && p.coreVersion);
       markBusy('core:' + id, 1);
       t.dataset.busy = '1';
       t.disabled = true;
       renderProviders();
       api('InstallProviderCore', t.dataset.key).then(function (r) {
-        markBusy('core:' + id, 0);
-        t.disabled = false;
-        delete t.dataset.busy;
-        renderProviders();
-        window.UI.toast(
-          r.ok ? T(p && p.coreVersion ? '核心更新已开始' : '核心安装已开始') : r.error,
-          r.ok ? 'ok' : 'err'
-        );
-        tick();
+        if (!r.ok) {
+          markBusy('core:' + id, 0);
+          renderProviders();
+          window.UI.toast(r.error, 'err');
+          tick();
+          return;
+        }
+        window.UI.toast(T(wasInstalled ? '核心更新已开始' : '核心安装已开始'), 'ok');
+        watchOperation(r.data && r.data.id, function (result) {
+          markBusy('core:' + id, 0);
+          renderProviders();
+          window.UI.toast(
+            result.ok
+              ? T(wasInstalled ? '核心更新完成' : '核心安装完成')
+              : T(wasInstalled ? '核心更新失败：{error}' : '核心安装失败：{error}', {
+                error: result.error || errText('UNKNOWN')
+              }),
+            result.ok ? 'ok' : 'err'
+          );
+          tick();
+        });
       });
     },
     optimizeCoreSource: function (t) {
@@ -1387,8 +1430,30 @@
       });
     },
     rollbackCore: function (t) {
-      api('RollbackProviderCore', t.dataset.key).then(function (r) {
-        window.UI.toast(r.ok ? T('核心回滚已开始') : r.error, r.ok ? 'ok' : 'err'); tick();
+      var id = t.dataset.key;
+      if (isBusy('core:' + id)) return;
+      markBusy('core:' + id, 1);
+      renderProviders();
+      api('RollbackProviderCore', id).then(function (r) {
+        if (!r.ok) {
+          markBusy('core:' + id, 0);
+          renderProviders();
+          window.UI.toast(r.error, 'err');
+          tick();
+          return;
+        }
+        window.UI.toast(T('核心回滚已开始'), 'ok');
+        watchOperation(r.data && r.data.id, function (result) {
+          markBusy('core:' + id, 0);
+          renderProviders();
+          window.UI.toast(
+            result.ok
+              ? T('核心回滚完成')
+              : T('核心回滚失败：{error}', { error: result.error || errText('UNKNOWN') }),
+            result.ok ? 'ok' : 'err'
+          );
+          tick();
+        });
       });
     },
 

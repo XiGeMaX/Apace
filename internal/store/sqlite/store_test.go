@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -28,6 +29,33 @@ func TestOpenSeedsProvidersInCloudflareFirstOrder(t *testing.T) {
 	}
 	if providers[0].ID != domain.ProviderCloudflare {
 		t.Fatalf("first provider = %s, want cloudflare", providers[0].ID)
+	}
+}
+
+func TestOpenTightensDatabasePermissions(t *testing.T) {
+	t.Parallel()
+	if os.PathSeparator != '/' {
+		t.Skip("POSIX file permissions are not available on Windows")
+	}
+	path := filepath.Join(t.TempDir(), "apace.db")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("database mode = %o, want 600", got)
 	}
 }
 
@@ -174,6 +202,49 @@ func TestOpenEnablesWAL(t *testing.T) {
 	}
 	if mode != "wal" {
 		t.Fatalf("journal_mode = %q, want wal", mode)
+	}
+}
+
+func TestMarkInterruptedOperationsFailsOnlyUnfinishedWork(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "apace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	operations := []domain.AsyncOperation{
+		{ID: "queued", Type: "PROVIDER_CORE_INSTALL", TargetResourceID: "cloudflare", State: "QUEUED"},
+		{ID: "running", Type: "PROVIDER_CORE_ROLLBACK", TargetResourceID: "cloudflare", State: "RUNNING"},
+		{ID: "complete", Type: "PROVIDER_CORE_INSTALL", TargetResourceID: "cloudflare", State: "SUCCEEDED"},
+	}
+	for _, operation := range operations {
+		if err := store.CreateOperation(ctx, operation); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := store.MarkInterruptedOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"queued", "running"} {
+		operation, err := store.Operation(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if operation.State != "FAILED" || operation.Progress != 100 ||
+			operation.Error != "Application exited before the operation completed" {
+			t.Fatalf("interrupted operation %s = %+v", id, operation)
+		}
+	}
+	complete, err := store.Operation(ctx, "complete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if complete.State != "SUCCEEDED" || complete.Error != "" {
+		t.Fatalf("completed operation was changed: %+v", complete)
 	}
 }
 

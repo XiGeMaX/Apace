@@ -96,6 +96,7 @@ func (m CloudflareManager) sources() []domain.CoreDownloadSource {
 }
 
 func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider) (domain.CoreStatus, error) {
+	m.removeStaleInstallTemps()
 	client := m.client()
 	assetName, err := cloudflareAssetName(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
@@ -137,6 +138,9 @@ func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider
 	if err := os.Chmod(binaryPath, 0o755); err != nil {
 		return domain.CoreStatus{}, err
 	}
+	if err := verifyCoreExecutable(ctx, binaryPath); err != nil {
+		return domain.CoreStatus{}, err
+	}
 
 	versionDir := filepath.Join(m.CoreDir, "cloudflared", sanitizeVersion(resolved.TagName))
 	if err := os.MkdirAll(versionDir, 0o700); err != nil {
@@ -157,6 +161,23 @@ func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider
 		CheckedAt:  time.Now().UTC(),
 	}
 	return status, nil
+}
+
+func (m CloudflareManager) removeStaleInstallTemps() {
+	entries, err := os.ReadDir(m.CoreDir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-20 * time.Minute)
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "cloudflared-install-") {
+			continue
+		}
+		info, err := entry.Info()
+		if err == nil && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(m.CoreDir, entry.Name()))
+		}
+	}
 }
 
 func (m CloudflareManager) Rollback(ctx context.Context, provider domain.Provider) (domain.CoreStatus, error) {

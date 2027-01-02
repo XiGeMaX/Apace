@@ -144,6 +144,12 @@ func New(ctx context.Context, options Options) (*Service, error) {
 		cancel()
 		return nil, err
 	}
+	if err := store.MarkInterruptedOperations(appCtx); err != nil {
+		_ = staticManager.Close(context.Background())
+		_ = store.Close()
+		cancel()
+		return nil, err
+	}
 	if err := store.UpdateStaticTunnelURLs(appCtx, func(siteID string) (string, error) {
 		siteURL := staticManager.SiteURL(siteID)
 		if siteURL == "" {
