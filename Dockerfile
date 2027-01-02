@@ -13,7 +13,7 @@ RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=false \
 COPY frontend/ ./
 RUN pnpm build
 
-FROM golang:1.26.12-bookworm AS go-build
+FROM golang:1.27.5-bookworm AS go-build
 
 ARG VERSION
 ARG COMMIT=unknown
