@@ -48,25 +48,36 @@ services:
   apace:
     container_name: apace
     image: ghcr.io/xigemax/apace:latest
-    user: "0:0"
+    user: "10001:10001"
     init: true
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       APACE_DATA_DIR: /data
       APACE_WEB_LISTEN: 0.0.0.0:8080
       TZ: Asia/Shanghai
     volumes:
-      - ./data:/data
+      - apace-data:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 5s
       start_period: 10s
       retries: 5
+
+volumes:
+  apace-data:
 ```
 
 启动并查看日志：
@@ -89,15 +100,15 @@ docker compose pull
 docker compose up -d
 ```
 
-示例中的 `user: "0:0"` 用于兼容绑定目录 `./data`，避免宿主机目录权限导致容器无法写入。若需要更严格的权限，可预先将 `data` 交给镜像默认 UID `10001` 并删除该行：
+镜像与示例都固定以非 root 的 `10001:10001` 运行，使用只读根文件系统、移除全部 capabilities，并以命名卷 `apace-data` 保存数据；不要把 `user` 改为 `root` 或 `"0:0"`。如果自行改成绑定挂载，先由宿主管理员把目录所有者设为 `10001:10001`：
 
 ```bash
 mkdir -p data
-sudo chown -R 10001:10001 data
+chown -R 10001:10001 data
 ```
 
 > [!CAUTION]
-> Web 控制台本身没有登录页。`8080:8080` 会监听所有主机网卡，只应部署在受信任网络中，并在需要时配合防火墙或带认证的反向代理。仅本机使用时可把端口改为 `"127.0.0.1:8080:8080"`。
+> Web 控制台本身没有登录页。默认只监听 `127.0.0.1:8080`。需要从局域网访问时改为 `"8080:8080"`，并确保由受信任网络、防火墙或带认证的反向代理保护。
 
 ### 容器访问宿主机服务
 
@@ -328,7 +339,7 @@ flowchart LR
 | macOS | `~/Library/Application Support/Apace/` |
 | Windows | `%APPDATA%\Apace\` |
 | Linux | `${XDG_DATA_HOME:-$HOME/.local/share}/Apace/` |
-| Docker | `/data`，单文件示例绑定到宿主机 `./data` |
+| Docker | `/data`，由命名卷 `apace-data`（Compose 项目 `apace` 下为 `apace_apace-data`）持久化 |
 
 可通过 `APACE_DATA_DIR` 覆盖。目录内容如下：
 
@@ -345,31 +356,31 @@ backups/       SQLite 一致性备份
 
 应用内的 **备份数据** 会创建 SQLite 一致性快照；恢复时会先验证数据库、迁移版本和关联完整性，再创建一份恢复前安全备份。数据库备份不包含日志、Provider 核心、静态站点和 Token 文件。
 
-需要备份完整 `./data` 时，先停止容器：
+需要备份完整数据卷时，先停止容器，并继续以应用用户身份打包命名卷：
 
 ```bash
 docker compose stop apace
-tar czf apace-data-backup.tar.gz data
+docker compose run --rm --no-deps -T --entrypoint tar apace czf - -C /data . > apace-data-backup.tar.gz
 docker compose start apace
 ```
 
-恢复到新目录前也应停止容器，并保留当前目录用于回退：
+恢复前停止容器并清理当前数据卷，再从备份归档恢复：
 
 ```bash
 docker compose stop apace
-mv data data.before-restore
-tar xzf apace-data-backup.tar.gz
+docker compose run --rm --no-deps -T --entrypoint sh apace -c 'find /data -mindepth 1 -delete'
+docker compose run --rm --no-deps -T --entrypoint tar apace xzf - -C /data < apace-data-backup.tar.gz
 docker compose start apace
 ```
 
 ## 安全边界
 
-- **Web 控制台没有账号登录。** 默认 Compose 只绑定 loopback；单文件示例为了访问方便监听所有网卡，必须由防火墙或认证反向代理保护。
+- **Web 控制台没有账号登录。** 默认 Compose 只绑定 loopback；需要对外访问时，必须由防火墙或认证反向代理保护后再放行。
 - **REST/MCP 默认关闭。** 启用后仅允许 loopback 地址，Token 文件在 POSIX 系统上使用 `0600` 权限，Token 值不会写入日志。
 - **完全 MCP 权限具有破坏性。** 可在启用前创建备份，并限制连接到哪些 MCP 客户端。
 - **Webhook 默认禁止私有目标。** 只有明确允许时才能访问内网端点；生产接收方应验证 HMAC 签名并按 `webhook-id` 去重。
 - **SSH 主机指纹固定在本地。** 指纹变化会阻止连接，只有确认服务端变更后才能重置。
-- **容器示例使用 root 用户。** 这是绑定目录的兼容做法，不应扩大为宿主机 root 信任；建议使用专用数据目录、只读文件系统和最小化挂载。
+- **全平台非 root 运行。** Docker 固定使用 `10001:10001`、只读根文件系统、移除全部 Linux capabilities 并启用 `no-new-privileges`；fnOS 服务以 `apace_user:apace_group` 运行；桌面版与 Web 版以当前普通用户运行。所有入口拒绝以 root 或 Windows 管理员身份启动，数据目录收紧为 `0700`，数据库、Token 与密钥文件收紧为 `0600`，新文件默认使用 umask `077`。不要通过 `user: "0:0"` 或其他方式提权运行。
 - **临时隧道不适合传敏感数据。** 不要把数据库、管理后台或未授权接口直接暴露到公网，也不要依赖服务商提供持久可用性或保密承诺。
 
 以下场景不在当前产品范围内：Cloudflare 命名隧道、自定义域名、账号登录、TCP/UDP 隧道、云同步、远程无认证管理门户。
@@ -386,7 +397,8 @@ docker compose start apace
 | Cloudflare 提示未安装 | 在服务商页面检查核心，再安装托管版本；也可选择本地 `cloudflared` 文件。更新会验证官方 SHA-256。 |
 | SSH 服务商拒绝连接 | 检查 `serveo.net` 或 `localhost.run` 的 SSH 可达性，并确认主机指纹没有被意外变更。 |
 | Docker 中 Serveo 或 localhost.run 失败 | Serveo 会优先尝试 SSH `22` 并在连接失败时回退到 `443`；localhost.run 需要容器可访问出站 SSH `22`。若目标是宿主机服务，目标地址必须使用 `host.docker.internal`，不能使用容器内的 `127.0.0.1`。 |
-| 数据目录写入失败 | 使用示例中的 `user: "0:0"`，或把宿主机目录所有者改为 UID `10001` 后使用镜像默认用户。 |
+| 启动时报 `must not run as root` | 删除 compose 中的 `user: "0:0"` 或命令行 `--user 0`，保持镜像默认的 `10001:10001`；fnOS 需以包用户启动。 |
+| 数据目录写入失败 | 保持默认的 `10001:10001` 与命名卷；若改为绑定挂载，或数据由旧版 root 容器创建，先由宿主管理员把目录所有者交给 `10001:10001`，不要用 `user: "0:0"` 提权。 |
 
 ## 开发与构建
 

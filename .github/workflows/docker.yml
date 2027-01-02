@@ -81,6 +81,59 @@ jobs:
             BUILD_DATE=${{ steps.version.outputs.build_date }}
           cache-from: type=gha
 
+      - name: Build verifiable image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: apace:nonroot-verify
+          build-args: |
+            VERSION=${{ steps.version.outputs.value }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.version.outputs.build_date }}
+          cache-from: type=gha
+
+      - name: Verify non-root container runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="apace:nonroot-verify"
+          container="apace-nonroot-verify"
+          volume="apace-nonroot-verify"
+          test "$(docker image inspect --format '{{.Config.User}}' "${image}")" = "10001:10001"
+          docker volume create "${volume}" >/dev/null
+          cleanup() {
+            docker rm -f "${container}" >/dev/null 2>&1 || true
+            docker volume rm "${volume}" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --detach --name "${container}" \
+            --read-only \
+            --tmpfs /tmp:size=16m,mode=1777 \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --volume "${volume}:/data" \
+            --publish 127.0.0.1:18080:8080 \
+            "${image}" >/dev/null
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:18080/healthz >/dev/null 2>&1; then
+              break
+            fi
+            if [[ "$(docker inspect --format '{{.State.Running}}' "${container}")" != "true" ]]; then
+              docker logs "${container}"
+              exit 1
+            fi
+            sleep 1
+          done
+          curl --fail --silent --show-error http://127.0.0.1:18080/healthz >/dev/null
+          test "$(docker exec "${container}" id -u)" = "10001"
+          test "$(docker exec "${container}" id -g)" = "10001"
+          test "$(docker exec "${container}" stat -c '%a' /data)" = "700"
+          test "$(docker exec "${container}" stat -c '%a' /data/apace.db)" = "600"
+          test "$(docker exec "${container}" stat -c '%u:%g' /data/apace.db)" = "10001:10001"
+
   publish:
     name: Publish trusted image
     if: >-
