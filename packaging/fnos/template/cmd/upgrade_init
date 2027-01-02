@@ -115,17 +115,6 @@ run_lifecycle_stop() {
   return 1
 }
 
-run_stop() {
-  local binary="$1"
-  local result=0
-  run_lifecycle_stop "${binary}" || result=$?
-  if [[ "${result}" -eq 0 ]]; then
-    return 0
-  fi
-  log_error "Apace could not stop the running service before the upgrade; no files were replaced."
-  exit 1
-}
-
 if [[ -n "${package_binary}" ]]; then
   result=0
   run_lifecycle_stop "${package_binary}" || result=$?
@@ -136,7 +125,12 @@ if [[ -n "${package_binary}" ]]; then
 fi
 
 if [[ -z "${stop_binary}" && -n "${installed_binary}" ]]; then
-  run_stop "${installed_binary}"
+  result=0
+  run_lifecycle_stop "${installed_binary}" || result=$?
+  if [[ "${result}" -eq 1 ]]; then
+    log_error "Apace could not stop the running service before the upgrade; no files were replaced."
+    exit 1
+  fi
 fi
 if [[ -z "${stop_binary}" && -x "${legacy_main}" ]]; then
   if ! "${legacy_main}" stop; then

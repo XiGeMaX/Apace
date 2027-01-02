@@ -774,6 +774,77 @@ func TestUpgradeInitUsesNewPackageLifecycleBinary(t *testing.T) {
 	}
 }
 
+func TestUpgradeInitFallsBackToLegacyWhenInstalledBinaryCannotExecute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	root := t.TempDir()
+	appDest := filepath.Join(root, "app")
+	installedDir := filepath.Join(appDest, "app")
+	if err := os.MkdirAll(filepath.Join(appDest, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(installedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(installedDir, "apace-fnos-x86"),
+		[]byte("#!/usr/bin/env bash\nexit 126\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	callLog := filepath.Join(root, "legacy-calls")
+	if err := os.WriteFile(
+		filepath.Join(appDest, "cmd", "main"),
+		[]byte("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"${TEST_LEGACY_CALLS}\"\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	tools := filepath.Join(root, "tools")
+	if err := os.MkdirAll(tools, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(tools, "id"),
+		[]byte("#!/usr/bin/env bash\nprintf '1000\\n'\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TEST_LEGACY_CALLS", callLog)
+	for key, value := range map[string]string{
+		"TRIM_APPDEST":  appDest,
+		"TRIM_PKGETC":   filepath.Join(root, "etc"),
+		"TRIM_PKGVAR":   filepath.Join(root, "var"),
+		"TRIM_PKGTMP":   filepath.Join(root, "tmp"),
+		"TRIM_PKGHOME":  filepath.Join(root, "home"),
+		"TRIM_SYS_ARCH": "x86_64",
+	} {
+		t.Setenv(key, value)
+	}
+	script := filepath.Join(
+		filepath.Clean("../../"),
+		"packaging",
+		"fnos",
+		"template",
+		"cmd",
+		"upgrade_init",
+	)
+	if output, err := exec.Command("bash", script).CombinedOutput(); err != nil {
+		t.Fatalf("upgrade_init failed to fall back to the legacy entrypoint: %v\n%s", err, output)
+	}
+	calls, err := os.ReadFile(callLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(calls)) != "stop" {
+		t.Fatalf("legacy lifecycle calls = %q, want stop", calls)
+	}
+}
+
 func TestUninstallInitPrefersLifecycleBinary(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fnOS lifecycle scripts require bash")
@@ -1083,6 +1154,33 @@ func TestStopIgnoresStaleSocketCleanupFailure(t *testing.T) {
 
 	if err := Stop(Paths{AppDest: appDest, PkgVar: pkgVar}); err != nil {
 		t.Fatalf("Stop() returned an error after the service stopped: %v", err)
+	}
+}
+
+func TestLifecycleLockRejectsSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle requires Unix permissions")
+	}
+	runtimeDir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.WriteFile(target, []byte("do not touch"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(runtimeDir, ".lifecycle.lock")); err != nil {
+		t.Fatal(err)
+	}
+
+	unlock, err := lockLifecycle(Paths{PkgVar: runtimeDir})
+	if err == nil {
+		unlock()
+		t.Fatal("lockLifecycle accepted a symlink")
+	}
+	data, readErr := os.ReadFile(target)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(data) != "do not touch" {
+		t.Fatalf("symlink target changed to %q", data)
 	}
 }
 

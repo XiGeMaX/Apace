@@ -428,10 +428,9 @@ func terminate(pid int, executable string, startTicks uint64, timeout time.Durat
 }
 
 func lockLifecycle(paths Paths) (func(), error) {
-	path := filepath.Join(paths.PkgVar, ".lifecycle.lock")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := openLifecycleLock(paths.PkgVar)
 	if err != nil {
-		return nil, fmt.Errorf("opening fnOS lifecycle lock: %w", err)
+		return nil, err
 	}
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
 		_ = file.Close()
@@ -458,6 +457,42 @@ func lockLifecycle(paths Paths) (func(), error) {
 		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
 		_ = file.Close()
 	}, nil
+}
+
+func openLifecycleLock(directory string) (*os.File, error) {
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, fmt.Errorf("opening fnOS runtime directory: %w", err)
+	}
+	defer root.Close()
+
+	file, err := root.OpenFile(".lifecycle.lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("opening fnOS lifecycle lock: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("inspecting fnOS lifecycle lock: %w", err)
+	}
+	current, err := root.Lstat(".lifecycle.lock")
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("verifying fnOS lifecycle lock: %w", err)
+	}
+	if current.Mode()&os.ModeSymlink != 0 || !os.SameFile(info, current) || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, errors.New("fnOS lifecycle lock must be a regular file")
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Nlink != 1 {
+		_ = file.Close()
+		return nil, errors.New("fnOS lifecycle lock must not be hard-linked")
+	}
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("securing fnOS lifecycle lock: %w", err)
+	}
+	return file, nil
 }
 
 func healthCheck(socketPath string) error {
