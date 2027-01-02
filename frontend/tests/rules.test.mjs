@@ -184,6 +184,24 @@ test('设置折叠与独立保存按钮保持可用性契约', async () => {
   assert.ok(whBody.includes('id="whSw"'), 'Webhook 开关应放在折叠内容中');
 });
 
+test('监听地址会规范化 IPv6 方括号，保存和回填不会重复包装', async () => {
+  const src = await js();
+  const start = src.indexOf('  function splitListen');
+  const end = src.indexOf('  function baseUrl', start);
+  assert.ok(start >= 0 && end > start, '找不到监听地址解析函数');
+  const sandbox = { T: (value) => value };
+  vm.createContext(sandbox);
+  const result = vm.runInContext(
+    src.slice(start, end) +
+      '; ({ split: splitListen("[::1]:17890"), joined: joinListen("::1", "17890"), bracketed: joinListen("[::1]", "17890") })',
+    sandbox
+  );
+  assert.deepEqual({ ...result.split }, { host: '::1', port: '17890' });
+  assert.equal(result.joined.ok, true);
+  assert.equal(result.joined.value, '[::1]:17890');
+  assert.equal(result.bracketed.value, '[::1]:17890');
+});
+
 test('玻璃材质不响应鼠标位置生成光晕', async () => {
   const css = await read('app/app.css');
   const src = await read('app/ui.js');

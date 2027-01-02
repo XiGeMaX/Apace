@@ -124,6 +124,8 @@ func TestListenConflictsWithWeb(t *testing.T) {
 		conflict  bool
 	}{
 		{"same loopback address", "127.0.0.1:8080", "127.0.0.1:8080", true},
+		{"equivalent numeric port", "127.0.0.1:8080", "127.0.0.1:08080", true},
+		{"equivalent service port", "127.0.0.1:http", "127.0.0.1:80", true},
 		{"web wildcard ipv4", "0.0.0.0:8080", "127.0.0.1:8080", true},
 		{"web wildcard ipv6", "[::]:8080", "127.0.0.1:8080", true},
 		{"web localhost", "localhost:8080", "127.0.0.1:8080", true},

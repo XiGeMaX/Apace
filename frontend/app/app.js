@@ -589,12 +589,21 @@
   function splitListen(v) {
     v = (v || '').trim();
     if (!v) return { host: '', port: '' };
+    if (v.charAt(0) === '[') {
+      var end = v.indexOf(']');
+      if (end > 1 && v.charAt(end + 1) === ':') {
+        return { host: v.slice(1, end), port: v.slice(end + 2) };
+      }
+    }
     var i = v.lastIndexOf(':');
     if (i < 0) return { host: v, port: '' };
     return { host: v.slice(0, i), port: v.slice(i + 1) };
   }
   function joinListen(host, port) {
     host = (host || '').trim(); port = (port || '').trim();
+    if (host.charAt(0) === '[' && host.charAt(host.length - 1) === ']') {
+      host = host.slice(1, -1);
+    }
     if (!host && !port) return { ok: true, value: '' };
     if (!host || !port) return { ok: false, why: T('主机地址和端口需要同时填写，或同时留空以停止监听。') };
     if (!/^\d+$/.test(port) || +port < 1 || +port > 65535) return { ok: false, why: T('端口必须是 1 到 65535 之间的整数。') };

@@ -520,7 +520,12 @@ func listenConflictsWithWeb(webListen, candidate string) bool {
 		return false
 	}
 	candidateHost, candidatePort, err := net.SplitHostPort(candidate)
-	if err != nil || webPort != candidatePort {
+	if err != nil {
+		return false
+	}
+	webPortNumber, webPortErr := net.LookupPort("tcp", webPort)
+	candidatePortNumber, candidatePortErr := net.LookupPort("tcp", candidatePort)
+	if webPortErr != nil || candidatePortErr != nil || webPortNumber != candidatePortNumber {
 		return false
 	}
 	return hostIsLocal(webHost) && hostIsLocal(candidateHost)

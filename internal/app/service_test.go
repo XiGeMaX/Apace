@@ -16,6 +16,7 @@ import (
 
 	"github.com/xigemax/apace/internal/config"
 	"github.com/xigemax/apace/internal/domain"
+	"github.com/xigemax/apace/internal/instance"
 	"github.com/xigemax/apace/internal/provider"
 )
 
@@ -89,6 +90,36 @@ func TestSnapshotUsesEmptyCollections(t *testing.T) {
 	}
 	if snapshot.Providers == nil || snapshot.Tunnels == nil {
 		t.Fatalf("snapshot collections must be initialized: %+v", snapshot)
+	}
+}
+
+func TestNewRejectsDuplicateDataDirectory(t *testing.T) {
+	paths := newTestPaths(t)
+	first, err := New(context.Background(), Options{Paths: paths, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	t.Cleanup(func() {
+		if !closed {
+			_ = first.Close()
+		}
+	})
+
+	if _, err := New(context.Background(), Options{Paths: paths, Version: "test"}); !errors.Is(err, instance.ErrInUse) {
+		t.Fatalf("second New() error = %v, want ErrInUse", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closed = true
+
+	second, err := New(context.Background(), Options{Paths: paths, Version: "test"})
+	if err != nil {
+		t.Fatalf("New() after release failed: %v", err)
+	}
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

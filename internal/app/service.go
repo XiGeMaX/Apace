@@ -18,6 +18,7 @@ import (
 	"github.com/xigemax/apace/internal/config"
 	"github.com/xigemax/apace/internal/domain"
 	"github.com/xigemax/apace/internal/health"
+	"github.com/xigemax/apace/internal/instance"
 	"github.com/xigemax/apace/internal/provider"
 	cloudflarecore "github.com/xigemax/apace/internal/provider/core"
 	"github.com/xigemax/apace/internal/staticweb"
@@ -41,6 +42,7 @@ type Options struct {
 type Service struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
+	instanceLock  *instance.Lock
 	paths         config.Paths
 	store         *sqlitestore.Store
 	static        *staticweb.Manager
@@ -83,6 +85,17 @@ type activeSession struct {
 }
 
 func New(ctx context.Context, options Options) (*Service, error) {
+	instanceLock, err := instance.Acquire(options.Paths.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	keepInstanceLock := false
+	defer func() {
+		if !keepInstanceLock {
+			_ = instanceLock.Close()
+		}
+	}()
+
 	store, err := sqlitestore.Open(ctx, options.Paths.DBPath)
 	if err != nil {
 		return nil, err
@@ -100,6 +113,7 @@ func New(ctx context.Context, options Options) (*Service, error) {
 	service := &Service{
 		ctx:            appCtx,
 		cancel:         cancel,
+		instanceLock:   instanceLock,
 		paths:          options.Paths,
 		store:          store,
 		static:         staticManager,
@@ -194,6 +208,7 @@ func New(ctx context.Context, options Options) (*Service, error) {
 	service.bg.Add(1)
 	go service.webhookEventLoop()
 	go service.autoStartTunnels()
+	keepInstanceLock = true
 	return service, nil
 }
 
@@ -250,7 +265,9 @@ func (s *Service) Close() error {
 	staticCtx, staticCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer staticCancel()
 	staticErr := s.static.Close(staticCtx)
-	return errors.Join(staticErr, s.store.Close())
+	storeErr := s.store.Close()
+	lockErr := s.instanceLock.Close()
+	return errors.Join(staticErr, storeErr, lockErr)
 }
 
 func (s *Service) Snapshot(ctx context.Context) (domain.AppSnapshot, error) {
