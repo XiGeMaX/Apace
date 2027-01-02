@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const DefaultVersion = "0.9.13"
+const DefaultVersion = "0.9.14"
 
 var (
 	Version = DefaultVersion
