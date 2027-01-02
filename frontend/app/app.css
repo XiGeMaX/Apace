@@ -187,7 +187,8 @@ code, kbd { font-family: var(--mono) }
    这里用同重要级 + 更高优先级把语义底色拿回来（toast 的底色是语义色，不是玻璃面）。 */
 .app .toast.glass { background: color-mix(in srgb, var(--pri) 94%, transparent) !important }
 .app .toast.ok.glass { background: color-mix(in srgb, var(--ok) 94%, transparent) !important }
-.app .toast.err.glass { background: color-mix(in srgb, var(--red) 94%, transparent) !important }
+.app .toast.err { color: var(--redfg) }
+.app .toast.err.glass { background: color-mix(in srgb, var(--redbg) 94%, transparent) !important }
 .app.dirty .toast { bottom: calc(92px + var(--sab)) }
 
 .isl {
@@ -427,6 +428,12 @@ code, kbd { font-family: var(--mono) }
 .pdesc { color: var(--ink2); font-size: 12.5px; line-height: 1.5 }
 .pmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--ink3); font-size: 11.5px }
 .pact { display: flex; align-items: center; gap: 8px; flex: none }
+.src-results { display: flex; flex-wrap: wrap; gap: 6px }
+.src-results:empty { display: none }
+.src-res { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: var(--fill); color: var(--ink2); font-size: 11.5px }
+.src-res b { color: var(--ink); font-weight: 620 }
+.src-res.ok span { color: var(--ok) }
+.src-res.fail { color: var(--ink3) }
 
 /* ══════════════════════════════════════════════════════════════ 14 · 日志 */
 .lbar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 12px; margin-bottom: 10px; border-radius: 16px; background: var(--sf); box-shadow: 0 0 0 .5px var(--line) }

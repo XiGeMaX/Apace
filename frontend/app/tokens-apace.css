@@ -23,6 +23,7 @@ html.hd { --host: #111820; }       /* 深色 ground，首帧脚本先写 html.hd
   /* 语义 */
   --ok: #087a5b;   --red: #b33b35;   --am: #965506;
   --pri: #2367c9;  --prif: #ffffff;
+  --redbg: #b33b35; --redfg: #ffffff;
   /* 画布暗点 RGB */
   --idle: 23, 35, 44;
   /* 玻璃 */
@@ -48,6 +49,7 @@ html.hd { --host: #111820; }       /* 深色 ground，首帧脚本先写 html.hd
   --up: #58d6ad;   --up2: #8bf0d0;
   --ok: #58d6ad;   --red: #ff928a;   --am: #f1bb69;
   --pri: #6ea8ff;  --prif: #07111a;
+  --redbg: #9e342e; --redfg: #ffffff;
   --idle: 237, 243, 246;
   --gl: rgba(23, 32, 39, .8);
   --rim: rgba(255, 255, 255, .13);  --rim2: rgba(255, 255, 255, .07);

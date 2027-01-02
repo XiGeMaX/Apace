@@ -94,6 +94,10 @@ func (s *Server) routes() http.Handler {
 	protected.HandleFunc("POST /api/v1/providers/{providerId}/core-checks", s.handleCheckProvider)
 	protected.HandleFunc("POST /api/v1/providers/{providerId}/core-installations", s.handleInstallCore)
 	protected.HandleFunc("POST /api/v1/providers/{providerId}/core-rollbacks", s.handleRollbackCore)
+	protected.HandleFunc(
+		"POST /api/v1/providers/{providerId}/core-download-source-optimizations",
+		s.handleOptimizeProviderCoreDownloadSource,
+	)
 	protected.HandleFunc("GET /api/v1/providers/{providerId}/host-key", s.handleGetHostKey)
 	protected.HandleFunc("DELETE /api/v1/providers/{providerId}/host-key", s.handleResetHostKey)
 
@@ -385,6 +389,18 @@ func (s *Server) handleRollbackCore(writer http.ResponseWriter, request *http.Re
 	}
 	writer.Header().Set("Location", "/api/v1/operations/"+op.ID)
 	s.data(writer, http.StatusAccepted, op)
+}
+
+func (s *Server) handleOptimizeProviderCoreDownloadSource(writer http.ResponseWriter, request *http.Request) {
+	result, err := s.service.OptimizeProviderCoreDownloadSource(
+		request.Context(),
+		domain.ProviderID(request.PathValue("providerId")),
+	)
+	if err != nil {
+		s.fail(writer, request, err)
+		return
+	}
+	s.data(writer, http.StatusOK, result)
 }
 
 func (s *Server) handleGetHostKey(writer http.ResponseWriter, request *http.Request) {

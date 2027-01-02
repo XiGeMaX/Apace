@@ -276,6 +276,7 @@ func (s *Service) Snapshot(ctx context.Context) (domain.AppSnapshot, error) {
 	return domain.AppSnapshot{
 		Version: s.version, Providers: providers, Tunnels: tunnels, API: apiSettings, MCP: mcpSettings,
 		Webhooks: webhookSettings, WebhookEvents: domain.WebhookEventCatalog(),
+		CoreDownloadSources: cloudflarecore.CloudflareDownloadSources(),
 	}, nil
 }
 
@@ -360,6 +361,9 @@ func (s *Service) UpdateProvider(ctx context.Context, id domain.ProviderID, inpu
 	if input.CorePath != nil {
 		config.CorePath = strings.TrimSpace(*input.CorePath)
 	}
+	if input.CoreDownloadSource != nil {
+		config.CoreDownloadSource = strings.TrimSpace(*input.CoreDownloadSource)
+	}
 	if input.Endpoint != nil {
 		config.Endpoint = strings.TrimRight(strings.TrimSpace(*input.Endpoint), "/")
 	}
@@ -387,6 +391,17 @@ func (s *Service) UpdateProvider(ctx context.Context, id domain.ProviderID, inpu
 	if id != domain.ProviderCloudflare {
 		config.CoreMode = domain.CoreModeBuiltin
 		config.CorePath = ""
+		config.CoreDownloadSource = domain.CoreDownloadSourceAuto
+	} else {
+		source, valid := cloudflarecore.NormalizeCloudflareDownloadSource(config.CoreDownloadSource)
+		if !valid {
+			return domain.Provider{}, fmt.Errorf(
+				"%w: unknown Cloudflare core download source %q",
+				domain.ErrInvalidInput,
+				config.CoreDownloadSource,
+			)
+		}
+		config.CoreDownloadSource = source
 	}
 	config.UpdatedAt = time.Now().UTC()
 	if err := s.store.UpdateProvider(ctx, config); err != nil {

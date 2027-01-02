@@ -74,6 +74,14 @@ func TestOpenAPIPublicContract(t *testing.T) {
 	if _, ok := create.Properties["providerIds"]; !ok {
 		t.Fatal("TunnelCreate is missing providerIds")
 	}
+	provider := document.Components.Schemas["Provider"]
+	if _, ok := provider.Properties["coreDownloadSource"]; !ok {
+		t.Fatal("Provider is missing coreDownloadSource")
+	}
+	providerUpdate := document.Components.Schemas["ProviderUpdate"]
+	if _, ok := providerUpdate.Properties["coreDownloadSource"]; !ok {
+		t.Fatal("ProviderUpdate is missing coreDownloadSource")
+	}
 
 	for _, list := range []string{
 		"ProviderList",
@@ -122,6 +130,7 @@ func TestOpenAPIPublicContract(t *testing.T) {
 		"/tunnels/{tunnelId}/webhooks/{webhookId}/test-events",
 		"/tunnels/{tunnelId}/webhooks/{webhookId}/deliveries",
 		"/tunnels/{tunnelId}/webhooks/{webhookId}/deliveries/{deliveryId}/replays",
+		"/providers/{providerId}/core-download-source-optimizations",
 	} {
 		if _, ok := document.Paths[path]; !ok {
 			t.Fatalf("OpenAPI document is missing %s", path)

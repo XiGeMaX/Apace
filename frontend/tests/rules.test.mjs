@@ -260,6 +260,22 @@ test('QR：byte 模式矩阵稳定（黄金摘要）且尺寸符合版本公式'
   for (let i = 8; i < n - 8; i += 2) assert.equal(at(6, i), 1, '时序线 ' + i);
 });
 
+test('错误 toast 使用明确的高对比度前景色', async () => {
+  const c = await css();
+  const tokens = await read('app/tokens-apace.css');
+  assert.match(c, /\.app \.toast\.err\s*\{[^}]*color:\s*var\(--redfg\)/);
+  assert.match(c, /\.app \.toast\.err\.glass\s*\{[^}]*var\(--redbg\)/);
+  assert.equal((tokens.match(/--redfg:/g) || []).length, 2, '浅色/深色都应定义错误 toast 前景色');
+});
+
+test('Cloudflare 卡片提供独立核心安装/更新按钮，下载源可手动选择并测速优选', async () => {
+  const src = await js();
+  assert.match(src, /p\.id === 'cloudflare'[\s\S]*?data-act="installCore"/);
+  assert.match(src, /id="pCoreSource"/);
+  assert.match(src, /data-act="optimizeCoreSource"/);
+  assert.match(src, /input\.coreDownloadSource = el\('pCoreSource'\)\.value/);
+});
+
 /* ───────────────────────────────────────────── 按钮对齐基线（2026-12 审查的回归守卫） */
 test('动作簇间距、开关中心线、忙碌/禁用态与窄屏换行的对齐基线', async () => {
   const c = await css();

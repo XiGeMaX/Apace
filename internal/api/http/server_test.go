@@ -339,6 +339,41 @@ func TestProviderEnabledAPIAndProviderRefreshRoute(t *testing.T) {
 	}
 	decodeBody(t, bytes.NewReader(created.Body), &createdPayload)
 
+	selectedSource := requestJSON(
+		t,
+		http.MethodPatch,
+		httpServer.URL+"/api/v1/providers/cloudflare",
+		tokenValue,
+		[]byte(`{"coreDownloadSource":"gh-proxy"}`),
+	)
+	if selectedSource.StatusCode != http.StatusOK {
+		t.Fatalf("select core download source status = %d body=%s", selectedSource.StatusCode, selectedSource.Body)
+	}
+	var selectedSourcePayload struct {
+		Data domain.Provider `json:"data"`
+	}
+	decodeBody(t, bytes.NewReader(selectedSource.Body), &selectedSourcePayload)
+	if selectedSourcePayload.Data.CoreDownloadSource != "gh-proxy" {
+		t.Fatalf(
+			"selected core download source = %q, want gh-proxy",
+			selectedSourcePayload.Data.CoreDownloadSource,
+		)
+	}
+	unsupportedOptimization := requestJSON(
+		t,
+		http.MethodPost,
+		httpServer.URL+"/api/v1/providers/localtunnel/core-download-source-optimizations",
+		tokenValue,
+		nil,
+	)
+	if unsupportedOptimization.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf(
+			"unsupported core source optimization status = %d body=%s, want 422",
+			unsupportedOptimization.StatusCode,
+			unsupportedOptimization.Body,
+		)
+	}
+
 	disabled := requestJSON(
 		t,
 		http.MethodPatch,

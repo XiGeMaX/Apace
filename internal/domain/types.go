@@ -59,6 +59,8 @@ const (
 	CoreModeExternal CoreMode = "EXTERNAL"
 )
 
+const CoreDownloadSourceAuto = "auto"
+
 type RunState string
 
 const (
@@ -93,23 +95,24 @@ func (s TunnelSourceType) Valid() bool {
 }
 
 type Provider struct {
-	ID            ProviderID  `json:"id"`
-	Name          string      `json:"name"`
-	Description   string      `json:"description"`
-	Enabled       bool        `json:"isEnabled"`
-	CoreMode      CoreMode    `json:"coreMode"`
-	CorePath      string      `json:"corePath"`
-	CoreVersion   string      `json:"coreVersion"`
-	CoreSHA256    string      `json:"coreSha256,omitempty"`
-	Endpoint      string      `json:"endpoint"`
-	SSHHost       string      `json:"sshHost,omitempty"`
-	SSHPort       int         `json:"sshPort,omitempty"`
-	SSHUser       string      `json:"sshUser,omitempty"`
-	Priority      int         `json:"priority"`
-	Status        HealthState `json:"status"`
-	LastCheckedAt *time.Time  `json:"lastCheckedAt,omitempty"`
-	LastError     string      `json:"lastError,omitempty"`
-	UpdatedAt     time.Time   `json:"updatedAt"`
+	ID                 ProviderID  `json:"id"`
+	Name               string      `json:"name"`
+	Description        string      `json:"description"`
+	Enabled            bool        `json:"isEnabled"`
+	CoreMode           CoreMode    `json:"coreMode"`
+	CorePath           string      `json:"corePath"`
+	CoreVersion        string      `json:"coreVersion"`
+	CoreSHA256         string      `json:"coreSha256,omitempty"`
+	CoreDownloadSource string      `json:"coreDownloadSource"`
+	Endpoint           string      `json:"endpoint"`
+	SSHHost            string      `json:"sshHost,omitempty"`
+	SSHPort            int         `json:"sshPort,omitempty"`
+	SSHUser            string      `json:"sshUser,omitempty"`
+	Priority           int         `json:"priority"`
+	Status             HealthState `json:"status"`
+	LastCheckedAt      *time.Time  `json:"lastCheckedAt,omitempty"`
+	LastError          string      `json:"lastError,omitempty"`
+	UpdatedAt          time.Time   `json:"updatedAt"`
 }
 
 type TunnelProfile struct {
@@ -217,6 +220,29 @@ type CoreStatus struct {
 	Available  bool       `json:"available"`
 	Message    string     `json:"message,omitempty"`
 	CheckedAt  time.Time  `json:"checkedAt"`
+}
+
+type CoreDownloadSource struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+}
+
+type CoreDownloadSourceTest struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	BaseURL   string `json:"baseUrl"`
+	Available bool   `json:"available"`
+	LatencyMs int64  `json:"latencyMs"`
+	Error     string `json:"error,omitempty"`
+}
+
+type CoreDownloadSourceOptimization struct {
+	ProviderID  ProviderID               `json:"providerId"`
+	Recommended string                   `json:"recommended,omitempty"`
+	Selected    string                   `json:"selected"`
+	TestedAt    time.Time                `json:"testedAt"`
+	Sources     []CoreDownloadSourceTest `json:"sources"`
 }
 
 type LogEntry struct {
@@ -500,13 +526,14 @@ type WebhookDelivery struct {
 }
 
 type AppSnapshot struct {
-	Version       string                  `json:"version"`
-	Providers     []Provider              `json:"providers"`
-	Tunnels       []TunnelProfile         `json:"tunnels"`
-	API           APISettings             `json:"api"`
-	MCP           MCPSettings             `json:"mcp"`
-	Webhooks      WebhookSettings         `json:"webhooks"`
-	WebhookEvents []WebhookEventTypeEntry `json:"webhookEvents"`
+	Version             string                  `json:"version"`
+	Providers           []Provider              `json:"providers"`
+	Tunnels             []TunnelProfile         `json:"tunnels"`
+	API                 APISettings             `json:"api"`
+	MCP                 MCPSettings             `json:"mcp"`
+	Webhooks            WebhookSettings         `json:"webhooks"`
+	WebhookEvents       []WebhookEventTypeEntry `json:"webhookEvents"`
+	CoreDownloadSources []CoreDownloadSource    `json:"coreDownloadSources"`
 }
 
 type CreateTunnelInput struct {
@@ -540,14 +567,15 @@ type UpdateTunnelInput struct {
 }
 
 type UpdateProviderInput struct {
-	IsEnabled *bool     `json:"isEnabled,omitempty"`
-	CoreMode  *CoreMode `json:"coreMode,omitempty"`
-	CorePath  *string   `json:"corePath,omitempty"`
-	Endpoint  *string   `json:"endpoint,omitempty"`
-	SSHHost   *string   `json:"sshHost,omitempty"`
-	SSHPort   *int      `json:"sshPort,omitempty"`
-	SSHUser   *string   `json:"sshUser,omitempty"`
-	Priority  *int      `json:"priority,omitempty"`
+	IsEnabled          *bool     `json:"isEnabled,omitempty"`
+	CoreMode           *CoreMode `json:"coreMode,omitempty"`
+	CorePath           *string   `json:"corePath,omitempty"`
+	CoreDownloadSource *string   `json:"coreDownloadSource,omitempty"`
+	Endpoint           *string   `json:"endpoint,omitempty"`
+	SSHHost            *string   `json:"sshHost,omitempty"`
+	SSHPort            *int      `json:"sshPort,omitempty"`
+	SSHUser            *string   `json:"sshUser,omitempty"`
+	Priority           *int      `json:"priority,omitempty"`
 }
 
 type StartTunnelInput struct {

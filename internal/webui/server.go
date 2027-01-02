@@ -414,6 +414,7 @@ var uiMethods = map[string]struct{}{
 	"ListWebhookDeliveries":        {},
 	"ListWebhooks":                 {},
 	"OpenExternalURL":              {},
+	"OptimizeCoreSource":           {},
 	"PreviewVariable":              {},
 	"RefreshTunnelLink":            {},
 	"RefreshTunnelProviderLink":    {},

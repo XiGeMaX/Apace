@@ -125,3 +125,54 @@ func (s *Service) StartCoreRollback(ctx context.Context, providerID domain.Provi
 func (s *Service) Operation(ctx context.Context, id string) (domain.AsyncOperation, error) {
 	return s.store.Operation(ctx, id)
 }
+
+func (s *Service) OptimizeProviderCoreDownloadSource(
+	ctx context.Context,
+	providerID domain.ProviderID,
+) (domain.CoreDownloadSourceOptimization, error) {
+	if providerID != domain.ProviderCloudflare {
+		return domain.CoreDownloadSourceOptimization{}, fmt.Errorf(
+			"%w: built-in providers do not use a downloadable core",
+			domain.ErrInvalidInput,
+		)
+	}
+	config, err := s.store.Provider(ctx, providerID)
+	if err != nil {
+		return domain.CoreDownloadSourceOptimization{}, err
+	}
+	results, err := s.core.TestDownloadSources(ctx)
+	if err != nil {
+		return domain.CoreDownloadSourceOptimization{}, err
+	}
+	optimization := domain.CoreDownloadSourceOptimization{
+		ProviderID: providerID,
+		Selected:   config.CoreDownloadSource,
+		TestedAt:   time.Now().UTC(),
+		Sources:    results,
+	}
+	var bestLatency int64
+	for _, result := range results {
+		if !result.Available {
+			continue
+		}
+		if optimization.Recommended == "" || result.LatencyMs < bestLatency {
+			optimization.Recommended = result.ID
+			bestLatency = result.LatencyMs
+		}
+	}
+	if optimization.Recommended == "" {
+		return optimization, nil
+	}
+	latest, err := s.store.Provider(ctx, providerID)
+	if err != nil {
+		return domain.CoreDownloadSourceOptimization{}, err
+	}
+	latest.CoreDownloadSource = optimization.Recommended
+	latest.UpdatedAt = time.Now().UTC()
+	if err := s.store.UpdateProvider(ctx, latest); err != nil {
+		return domain.CoreDownloadSourceOptimization{}, err
+	}
+	optimization.Selected = optimization.Recommended
+	s.emit("provider:changed", latest)
+	return optimization, nil
+}

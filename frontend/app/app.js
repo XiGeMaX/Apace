@@ -24,6 +24,7 @@
   /* ══════════════════════════════════════════════════════════════ 状态 */
   var version = '';
   var providers = [];
+  var coreSources = [];
   var tunnels = [];
   var apiSet = null, mcpSet = null, whSet = null;
   var whEvents = [];
@@ -447,6 +448,11 @@
   function coreModeLabel(m) {
     return m === 'BUILTIN' ? T('内置核心') : m === 'MANAGED' ? T('托管核心') : T('本地文件');
   }
+  function coreSourceName(id) {
+    if (!id || id === 'auto') return T('自动选择');
+    for (var i = 0; i < coreSources.length; i++) if (coreSources[i].id === id) return coreSources[i].name;
+    return id;
+  }
 
   function makeProvider(p) {
     var card = document.createElement('article');
@@ -460,6 +466,9 @@
         '<div class="pmeta"><span class="pcm"></span><span class="pver mono"></span><span class="pchk"></span></div>' +
       '</div>' +
       '<div class="pact">' +
+        (p.id === 'cloudflare'
+          ? '<button type="button" class="btn sm" data-act="installCore"><span class="lbl"></span></button>'
+          : '') +
         '<button type="button" class="btn sm" data-act="checkProvider"><span class="lbl">' + esc(T('检查')) + '</span></button>' +
         '<button type="button" class="btn sm" data-act="configProvider"><span class="lbl">' + esc(T('配置')) + '</span></button>' +
         '<button type="button" class="sw2" role="switch" data-act="toggleProvider"></button>' +
@@ -483,6 +492,13 @@
     var btn = function (a) { return card.querySelector('[data-act="' + a + '"]'); };
     btn('checkProvider').dataset.key = p.id;
     btn('configProvider').dataset.key = p.id;
+    var install = btn('installCore');
+    if (install) {
+      install.dataset.key = p.id;
+      put1(install.querySelector('.lbl'), 'text', T(p.coreVersion ? '更新核心' : '安装核心'));
+      install.dataset.busy = isBusy('core:' + p.id) ? '1' : '';
+      install.disabled = isBusy('core:' + p.id);
+    }
     var sw = btn('toggleProvider');
     sw.dataset.key = p.id;
     sw.setAttribute('aria-checked', p.isEnabled !== false ? 'true' : 'false');
@@ -689,6 +705,7 @@
     if (!s) return;
     version = s.version || version;
     providers = (s.providers || []).slice();
+    coreSources = (s.coreDownloadSources || coreSources || []).slice();
     tunnels = (s.tunnels || []).slice();
     apiSet = s.api || apiSet;
     mcpSet = s.mcp || mcpSet;
@@ -916,12 +933,30 @@
     for (var i = 0; i < providers.length; i++) if (providers[i].id === id) return providers[i];
     return null;
   }
+  function renderProviderSourceHint() {
+    var select = el('pCoreSource');
+    var hint = el('pSourceHint');
+    if (!select || !hint) return;
+    if (select.value === 'auto') {
+      hint.textContent = T('官方直连优先，失败时自动轮换镜像；下载后仍校验 SHA-256。');
+      return;
+    }
+    var source = null;
+    for (var i = 0; i < coreSources.length; i++) if (coreSources[i].id === select.value) source = coreSources[i];
+    hint.textContent = T('下一次安装或更新使用 {source}；下载后仍校验 SHA-256。', {
+      source: source ? source.name + ' · ' + source.baseUrl : select.value
+    });
+  }
   function openProviderSheet(id) {
     var p = findProvider(id); if (!p) return;
-    F = { type: 'provider', id: id, draft: { endpoint: p.endpoint || '', coreMode: p.coreMode || 'BUILTIN', corePath: p.corePath || '', sshHost: p.sshHost || '', sshPort: p.sshPort || 22, sshUser: p.sshUser || '', priority: p.priority || 0 } };
+    F = { type: 'provider', id: id, draft: { endpoint: p.endpoint || '', coreMode: p.coreMode || 'BUILTIN', corePath: p.corePath || '', coreDownloadSource: p.coreDownloadSource || 'auto', sshHost: p.sshHost || '', sshPort: p.sshPort || 22, sshUser: p.sshUser || '', priority: p.priority || 0 } };
     var d = F.draft;
     var isCF = id === 'cloudflare';
     var hasSSH = id === 'serveo' || id === 'localhost.run';
+    var sourceOptions = '<option value="auto">' + esc(T('自动（官方优先，失败时切换镜像）')) + '</option>';
+    coreSources.forEach(function (source) {
+      sourceOptions += '<option value="' + esc(source.id) + '">' + esc(source.name) + '</option>';
+    });
     var html =
       '<header class="sh-head"><h2 id="sheetTitle">' + esc(T('配置')) + ' · ' + esc(PNAME[id] || p.name) + '</h2>' +
         '<button type="button" class="sq h" data-close aria-label="' + esc(T('关闭')) + '">' + IC.svg('x') + '</button></header>' +
@@ -935,6 +970,10 @@
         '</div>' +
         '<label class="fld"><span class="lbl">' + esc(T('服务端点')) + '</span><span class="in2"><input id="pEndpoint" value="' + esc(d.endpoint) + '" autocomplete="off"></span></label>' +
         (isCF ? '<label class="fld"><span class="lbl">' + esc(T('核心路径')) + '</span><span class="in2"><input id="pCorePath" value="' + esc(d.corePath) + '" autocomplete="off" placeholder="' + esc(T('留空则自动托管')) + '"></span></label>' : '') +
+        (isCF ? '<div class="fld"><span class="lbl">' + esc(T('核心下载源')) + '</span>' +
+          '<div class="bgroup"><select id="pCoreSource" class="sel1 grow" aria-label="' + esc(T('核心下载源')) + '">' + sourceOptions + '</select>' +
+          '<button type="button" class="btn" data-act="optimizeCoreSource" data-key="' + esc(id) + '">' + esc(T('测速优选')) + '</button></div>' +
+          '<p class="hint" id="pSourceHint"></p><div class="src-results" id="pSourceResult" aria-live="polite"></div></div>' : '') +
         (hasSSH ? (
           '<label class="fld"><span class="lbl">' + esc(T('SSH 主机')) + '</span><span class="in2"><input id="pSshHost" value="' + esc(d.sshHost) + '" autocomplete="off"></span></label>' +
           '<div class="row2">' +
@@ -947,7 +986,7 @@
         '<p class="err" id="pErr" role="alert"></p>' +
       '</div>' +
       '<footer class="sh-foot">' +
-        (isCF ? '<button type="button" class="btn" data-act="installCore" data-key="' + esc(id) + '">' + esc(T('更新核心')) + '</button>' +
+        (isCF ? '<button type="button" class="btn" data-act="installCore" data-key="' + esc(id) + '">' + esc(T(p.coreVersion ? '更新核心' : '安装核心')) + '</button>' +
                 '<button type="button" class="btn" data-act="rollbackCore" data-key="' + esc(id) + '">' + esc(T('回滚到上一版本')) + '</button>' : '') +
         '<button type="button" class="btn pri" data-act="saveProvider" data-key="' + esc(id) + '">' + esc(T('保存配置')) + '</button>' +
       '</footer>';
@@ -957,6 +996,11 @@
       el('pCoreMode')._v = d.coreMode === 'EXTERNAL' ? 'EXTERNAL' : 'MANAGED';
       seg.live();
     }
+    if (el('pCoreSource')) {
+      el('pCoreSource').value = d.coreDownloadSource;
+      el('pCoreSource').addEventListener('change', renderProviderSourceHint);
+      renderProviderSourceHint();
+    }
   }
 
   function saveProvider(id) {
@@ -965,6 +1009,7 @@
     if (id === 'cloudflare') {
       input.coreMode = (el('pCoreMode') && el('pCoreMode')._v) || 'MANAGED';
       input.corePath = el('pCorePath').value.trim();
+      input.coreDownloadSource = el('pCoreSource').value;
     }
     if (el('pSshHost')) { input.sshHost = el('pSshHost').value.trim(); input.sshPort = parseInt(el('pSshPort').value, 10) || 22; input.sshUser = el('pSshUser').value.trim(); }
     markBusy('provider:' + id, 1);
@@ -1286,8 +1331,59 @@
     },
     saveProvider: function (t) { saveProvider(t.dataset.key); },
     installCore: function (t) {
+      var id = t.dataset.key;
+      if (isBusy('core:' + id)) return;
+      var p = findProvider(id);
+      markBusy('core:' + id, 1);
+      t.dataset.busy = '1';
+      t.disabled = true;
+      renderProviders();
       api('InstallProviderCore', t.dataset.key).then(function (r) {
-        window.UI.toast(r.ok ? T('核心更新已开始') : r.error, r.ok ? 'ok' : 'err'); tick();
+        markBusy('core:' + id, 0);
+        t.disabled = false;
+        delete t.dataset.busy;
+        renderProviders();
+        window.UI.toast(
+          r.ok ? T(p && p.coreVersion ? '核心更新已开始' : '核心安装已开始') : r.error,
+          r.ok ? 'ok' : 'err'
+        );
+        tick();
+      });
+    },
+    optimizeCoreSource: function (t) {
+      var id = t.dataset.key;
+      if (isBusy('source:' + id)) return;
+      markBusy('source:' + id, 1);
+      t.dataset.busy = '1';
+      t.disabled = true;
+      api('OptimizeCoreSource', id).then(function (r) {
+        markBusy('source:' + id, 0);
+        t.disabled = false;
+        delete t.dataset.busy;
+        if (!r.ok) {
+          window.UI.toast(r.error, 'err');
+          return;
+        }
+        var result = r.data || {};
+        var rows = (result.sources || []).map(function (source) {
+          return '<span class="src-res ' + (source.available ? 'ok' : 'fail') + '"' +
+            (source.error ? ' title="' + esc(source.error) + '"' : '') + '>' +
+            '<b>' + esc(source.name) + '</b><span>' +
+            esc(source.available ? source.latencyMs + ' ms' : T('不可用')) + '</span></span>';
+        }).join('');
+        if (el('pSourceResult')) el('pSourceResult').innerHTML = rows;
+        if (result.recommended && el('pCoreSource')) {
+          el('pCoreSource').value = result.recommended;
+          if (F && F.type === 'provider' && F.draft) F.draft.coreDownloadSource = result.recommended;
+          renderProviderSourceHint();
+        }
+        window.UI.toast(
+          result.recommended
+            ? T('测速完成，已选择最快下载源：{source}', { source: coreSourceName(result.recommended) })
+            : T('测速完成，但没有可用的下载源。'),
+          result.recommended ? 'ok' : 'err'
+        );
+        tick();
       });
     },
     rollbackCore: function (t) {

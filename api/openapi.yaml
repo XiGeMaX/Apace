@@ -176,6 +176,31 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+  /providers/{providerId}/core-download-source-optimizations:
+    parameters:
+      - $ref: "#/components/parameters/ProviderId"
+    post:
+      summary: Test core download sources and select the fastest
+      operationId: optimizeProviderCoreDownloadSource
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Download source test results and selected source.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreDownloadSourceOptimizationEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
   /providers/{providerId}/host-key:
     parameters:
       - $ref: "#/components/parameters/ProviderId"
@@ -1643,6 +1668,47 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/Operation"
+    CoreDownloadSourceTest:
+      type: object
+      required: [id, name, baseUrl, available, latencyMs]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        baseUrl:
+          type: string
+          format: uri
+        available:
+          type: boolean
+        latencyMs:
+          type: integer
+          minimum: 0
+        error:
+          type: string
+    CoreDownloadSourceOptimization:
+      type: object
+      required: [providerId, selected, testedAt, sources]
+      properties:
+        providerId:
+          type: string
+        recommended:
+          type: string
+        selected:
+          type: string
+        testedAt:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoreDownloadSourceTest"
+    CoreDownloadSourceOptimizationEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/CoreDownloadSourceOptimization"
     Provider:
       type: object
       required: [id, name, isEnabled, coreMode, priority, status, updatedAt]
@@ -1663,6 +1729,9 @@ components:
           type: string
         coreVersion:
           type: string
+        coreDownloadSource:
+          type: string
+          description: Selected Core download source ID, or auto for ordered fallback.
         endpoint:
           type: string
           format: uri
@@ -1693,6 +1762,9 @@ components:
           enum: [BUILTIN, MANAGED, EXTERNAL]
         corePath:
           type: string
+        coreDownloadSource:
+          type: string
+          description: Selected Core download source ID, or auto for ordered fallback.
         endpoint:
           type: string
           format: uri

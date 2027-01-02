@@ -80,6 +80,10 @@ func (u *Facade) RollbackProviderCore(id string) (domain.AsyncOperation, error) 
 	return u.service.StartCoreRollback(u.ctx, domain.ProviderID(id))
 }
 
+func (u *Facade) OptimizeCoreSource(id string) (domain.CoreDownloadSourceOptimization, error) {
+	return u.service.OptimizeProviderCoreDownloadSource(u.ctx, domain.ProviderID(id))
+}
+
 func (u *Facade) GetOperation(id string) (domain.AsyncOperation, error) {
 	return u.service.Operation(u.ctx, id)
 }

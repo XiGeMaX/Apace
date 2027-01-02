@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xigemax/apace/internal/domain"
@@ -29,11 +30,15 @@ const (
 	defaultCloudflareReleaseAPIProxy = "https://gh-proxy.com/" + defaultCloudflareReleaseAPI
 	defaultCloudflareReleaseWebProxy = "https://ghfast.top/" + defaultCloudflareReleaseWeb
 	cloudflareMetadataTimeout        = 20 * time.Second
+	cloudflareSourceTestTimeout      = 8 * time.Second
 )
 
-var defaultCloudflareDownloadProxies = []string{
-	"https://gh-proxy.com/",
-	"https://ghfast.top/",
+var defaultCloudflareDownloadSources = []domain.CoreDownloadSource{
+	{ID: "github", Name: "GitHub 官方", BaseURL: "https://github.com/"},
+	{ID: "gh-proxy", Name: "gh-proxy.com", BaseURL: "https://gh-proxy.com/"},
+	{ID: "ghfast", Name: "ghfast.top", BaseURL: "https://ghfast.top/"},
+	{ID: "ghproxy", Name: "ghproxy.net", BaseURL: "https://ghproxy.net/"},
+	{ID: "gh-proxy-org", Name: "gh-proxy.org", BaseURL: "https://gh-proxy.org/"},
 }
 
 type CloudflareManager struct {
@@ -42,7 +47,7 @@ type CloudflareManager struct {
 	releaseWebURL      string
 	releaseProxyAPIURL string
 	releaseProxyWebURL string
-	downloadProxyURLs  []string
+	downloadSources    []domain.CoreDownloadSource
 }
 
 type release struct {
@@ -56,10 +61,47 @@ type resolvedRelease struct {
 	Official bool
 }
 
+type releaseMirrorProbe struct {
+	label   string
+	apiURL  string
+	webBase string
+}
+
 type asset struct {
 	Name   string `json:"name"`
 	URL    string `json:"browser_download_url"`
 	Digest string `json:"digest"`
+}
+
+func CloudflareDownloadSources() []domain.CoreDownloadSource {
+	return append([]domain.CoreDownloadSource(nil), defaultCloudflareDownloadSources...)
+}
+
+func NormalizeCloudflareDownloadSource(value string) (string, bool) {
+	return normalizeCloudflareDownloadSource(value, defaultCloudflareDownloadSources)
+}
+
+func normalizeCloudflareDownloadSource(
+	value string,
+	sources []domain.CoreDownloadSource,
+) (string, bool) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" || value == domain.CoreDownloadSourceAuto {
+		return domain.CoreDownloadSourceAuto, true
+	}
+	for _, source := range sources {
+		if source.ID == value {
+			return value, true
+		}
+	}
+	return "", false
+}
+
+func (m CloudflareManager) sources() []domain.CoreDownloadSource {
+	if m.downloadSources != nil {
+		return append([]domain.CoreDownloadSource(nil), m.downloadSources...)
+	}
+	return CloudflareDownloadSources()
 }
 
 func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider) (domain.CoreStatus, error) {
@@ -68,7 +110,13 @@ func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider
 	if err != nil {
 		return domain.CoreStatus{}, err
 	}
-	resolved, err := m.resolveRelease(ctx, client, provider.Endpoint, assetName)
+	resolved, err := m.resolveRelease(
+		ctx,
+		client,
+		provider.Endpoint,
+		assetName,
+		provider.CoreDownloadSource,
+	)
 	if err != nil {
 		return domain.CoreStatus{}, err
 	}
@@ -83,7 +131,7 @@ func (m CloudflareManager) Install(ctx context.Context, provider domain.Provider
 	}
 	defer os.RemoveAll(tempRoot)
 	archivePath := filepath.Join(tempRoot, resolved.Asset.Name)
-	hash, err := m.downloadRelease(ctx, client, resolved, expected, archivePath)
+	hash, err := m.downloadRelease(ctx, client, resolved, provider.CoreDownloadSource, expected, archivePath)
 	if err != nil {
 		return domain.CoreStatus{}, err
 	}
@@ -160,7 +208,13 @@ func (m CloudflareManager) client() *http.Client {
 	return &http.Client{Timeout: 10 * time.Minute}
 }
 
-func (m CloudflareManager) resolveRelease(ctx context.Context, client *http.Client, endpoint, assetName string) (resolvedRelease, error) {
+func (m CloudflareManager) resolveRelease(
+	ctx context.Context,
+	client *http.Client,
+	endpoint string,
+	assetName string,
+	sourceID string,
+) (resolvedRelease, error) {
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	if endpoint != "" && !strings.EqualFold(endpoint, defaultCloudflareReleaseAPI) {
 		return m.resolveAPIRelease(ctx, client, endpoint, assetName, false)
@@ -177,8 +231,8 @@ func (m CloudflareManager) resolveRelease(ctx context.Context, client *http.Clie
 		return direct, nil
 	}
 
-	// Public mirrors are only used after GitHub is unreachable. When both mirror
-	// protocols work, their version and digest must agree before the asset is used.
+	// Public mirrors are only used after GitHub is unreachable. When multiple
+	// mirror protocols work, their version and digest must agree before use.
 	proxyAPIURL := strings.TrimSpace(m.releaseProxyAPIURL)
 	if proxyAPIURL == "" {
 		proxyAPIURL = defaultCloudflareReleaseAPIProxy
@@ -187,25 +241,55 @@ func (m CloudflareManager) resolveRelease(ctx context.Context, client *http.Clie
 	if proxyWebURL == "" {
 		proxyWebURL = defaultCloudflareReleaseWebProxy
 	}
-
-	apiCtx, cancelAPI := context.WithTimeout(ctx, cloudflareMetadataTimeout)
-	apiRelease, apiErr := m.resolveAPIRelease(apiCtx, client, proxyAPIURL, assetName, true)
-	cancelAPI()
-	webCtx, cancelWeb := context.WithTimeout(ctx, cloudflareMetadataTimeout)
-	webRelease, webErr := m.resolveWebRelease(webCtx, client, proxyWebURL, assetName)
-	cancelWeb()
+	probes := []releaseMirrorProbe{
+		{
+			label:   "proxy",
+			apiURL:  proxyAPIURL,
+			webBase: proxyWebURL,
+		},
+	}
+	sources := m.sources()
+	normalizedSource, valid := normalizeCloudflareDownloadSource(sourceID, sources)
+	if !valid {
+		return resolvedRelease{}, fmt.Errorf(
+			"%w: unknown Cloudflare download source %q",
+			domain.ErrInvalidInput,
+			sourceID,
+		)
+	}
+	if normalizedSource != domain.CoreDownloadSourceAuto && normalizedSource != "github" {
+		for _, source := range sources {
+			if source.ID != normalizedSource {
+				continue
+			}
+			probes = append(probes, releaseMirrorProbe{
+				label:   source.Name,
+				apiURL:  mirroredURL(source.BaseURL, defaultCloudflareReleaseAPI),
+				webBase: mirroredURL(source.BaseURL, defaultCloudflareReleaseWeb),
+			})
+			break
+		}
+	}
 
 	var candidates []resolvedRelease
 	var failures []error
-	if apiErr == nil {
-		candidates = append(candidates, apiRelease)
-	} else {
-		failures = append(failures, fmt.Errorf("proxy release API: %w", apiErr))
-	}
-	if webErr == nil {
-		candidates = append(candidates, webRelease)
-	} else {
-		failures = append(failures, fmt.Errorf("proxy release page: %w", webErr))
+	for _, probe := range probes {
+		apiCtx, cancelAPI := context.WithTimeout(ctx, cloudflareMetadataTimeout)
+		apiRelease, apiErr := m.resolveAPIRelease(apiCtx, client, probe.apiURL, assetName, true)
+		cancelAPI()
+		if apiErr == nil {
+			candidates = append(candidates, apiRelease)
+		} else {
+			failures = append(failures, fmt.Errorf("%s release API: %w", probe.label, apiErr))
+		}
+		webCtx, cancelWeb := context.WithTimeout(ctx, cloudflareMetadataTimeout)
+		webRelease, webErr := m.resolveWebRelease(webCtx, client, probe.webBase, assetName)
+		cancelWeb()
+		if webErr == nil {
+			candidates = append(candidates, webRelease)
+		} else {
+			failures = append(failures, fmt.Errorf("%s release page: %w", probe.label, webErr))
+		}
 	}
 	if len(candidates) == 0 {
 		failures = append([]error{fmt.Errorf("official release page: %w", directErr)}, failures...)
@@ -324,9 +408,20 @@ func reconcileProxyReleases(candidates []resolvedRelease) (resolvedRelease, erro
 	return chosen, nil
 }
 
-func (m CloudflareManager) downloadRelease(ctx context.Context, client *http.Client, release resolvedRelease, expected, destination string) (string, error) {
+func (m CloudflareManager) downloadRelease(
+	ctx context.Context,
+	client *http.Client,
+	release resolvedRelease,
+	sourceID string,
+	expected string,
+	destination string,
+) (string, error) {
+	sources, err := m.downloadURLs(release, sourceID)
+	if err != nil {
+		return "", err
+	}
 	var failures []error
-	for _, source := range m.downloadURLs(release) {
+	for _, source := range sources {
 		hash, err := download(ctx, client, source, destination)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", downloadSourceLabel(source), err))
@@ -345,25 +440,115 @@ func (m CloudflareManager) downloadRelease(ctx context.Context, client *http.Cli
 	return "", fmt.Errorf("all cloudflared download sources failed: %w", errors.Join(failures...))
 }
 
-func (m CloudflareManager) downloadURLs(release resolvedRelease) []string {
-	urls := []string{release.Asset.URL}
-	if release.Official {
-		canonical := "https://github.com/cloudflare/cloudflared/releases/download/" +
-			url.PathEscape(release.TagName) + "/" + url.PathEscape(release.Asset.Name)
-		urls = append(urls, canonical)
-		proxies := m.downloadProxyURLs
-		if proxies == nil {
-			proxies = defaultCloudflareDownloadProxies
-		}
-		for _, proxy := range proxies {
-			proxy = strings.TrimSpace(proxy)
-			if proxy == "" {
+func (m CloudflareManager) TestDownloadSources(ctx context.Context) ([]domain.CoreDownloadSourceTest, error) {
+	assetName, err := cloudflareAssetName(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return nil, err
+	}
+	latestURL := "https://github.com/cloudflare/cloudflared/releases/latest/download/" +
+		url.PathEscape(assetName)
+	sources := m.sources()
+	results := make([]domain.CoreDownloadSourceTest, len(sources))
+	client := m.client()
+	var waitGroup sync.WaitGroup
+	for index, source := range sources {
+		waitGroup.Add(1)
+		go func() {
+			defer waitGroup.Done()
+			testURL := latestURL
+			if source.ID != "github" {
+				testURL = mirroredURL(source.BaseURL, latestURL)
+			}
+			latency, testErr := testDownloadURL(ctx, client, testURL)
+			result := domain.CoreDownloadSourceTest{
+				ID:        source.ID,
+				Name:      source.Name,
+				BaseURL:   source.BaseURL,
+				Available: testErr == nil,
+				LatencyMs: latency,
+			}
+			if testErr != nil {
+				result.Error = testErr.Error()
+			}
+			results[index] = result
+		}()
+	}
+	waitGroup.Wait()
+	return results, nil
+}
+
+func testDownloadURL(ctx context.Context, client *http.Client, source string) (int64, error) {
+	testCtx, cancel := context.WithTimeout(ctx, cloudflareSourceTestTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(testCtx, http.MethodGet, source, nil)
+	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("User-Agent", "Apace/0.1")
+	request.Header.Set("Range", "bytes=0-0")
+	started := time.Now()
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, fmt.Errorf("request failed: %w", err)
+	}
+	defer response.Body.Close()
+	latency := time.Since(started).Milliseconds()
+	if latency < 1 {
+		latency = 1
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return latency, fmt.Errorf("HTTP %s", response.Status)
+	}
+	contentType := strings.ToLower(response.Header.Get("Content-Type"))
+	if strings.Contains(contentType, "text/html") {
+		return latency, errors.New("received an HTML error page")
+	}
+	var firstByte [1]byte
+	if _, err := response.Body.Read(firstByte[:]); err != nil && !errors.Is(err, io.EOF) {
+		return latency, fmt.Errorf("reading response: %w", err)
+	}
+	return latency, nil
+}
+
+func (m CloudflareManager) downloadURLs(release resolvedRelease, sourceID string) ([]string, error) {
+	if !release.Official {
+		return uniqueURLs([]string{release.Asset.URL}), nil
+	}
+	sources := m.sources()
+	sourceID, valid := normalizeCloudflareDownloadSource(sourceID, sources)
+	if !valid {
+		return nil, fmt.Errorf("%w: unknown Cloudflare download source %q", domain.ErrInvalidInput, sourceID)
+	}
+	canonical := "https://github.com/cloudflare/cloudflared/releases/download/" +
+		url.PathEscape(release.TagName) + "/" + url.PathEscape(release.Asset.Name)
+	urls := make([]string, 0, len(sources)+3)
+	switch sourceID {
+	case domain.CoreDownloadSourceAuto:
+		urls = append(urls, release.Asset.URL, canonical)
+		for _, source := range sources {
+			if source.ID == "github" {
 				continue
 			}
-			urls = append(urls, strings.TrimRight(proxy, "/")+"/"+canonical)
+			urls = append(urls, mirroredURL(source.BaseURL, canonical))
+		}
+	default:
+		var source domain.CoreDownloadSource
+		for _, candidate := range sources {
+			if candidate.ID == sourceID {
+				source = candidate
+				break
+			}
+		}
+		if source.ID == "github" {
+			urls = append(urls, canonical)
+		} else {
+			urls = append(urls, mirroredURL(source.BaseURL, canonical))
 		}
 	}
+	return uniqueURLs(urls), nil
+}
 
+func uniqueURLs(urls []string) []string {
 	seen := make(map[string]struct{}, len(urls))
 	unique := make([]string, 0, len(urls))
 	for _, item := range urls {
@@ -377,6 +562,10 @@ func (m CloudflareManager) downloadURLs(release resolvedRelease) []string {
 		unique = append(unique, item)
 	}
 	return unique
+}
+
+func mirroredURL(baseURL, target string) string {
+	return strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/" + target
 }
 
 func downloadSourceLabel(source string) string {
