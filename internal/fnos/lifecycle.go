@@ -193,7 +193,8 @@ func Stop(paths Paths) error {
 			return errors.New("Apace fnOS service is reachable but no matching process could be identified; refusing to remove the gateway socket")
 		}
 		_ = os.Remove(paths.PIDPath())
-		return removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
+		_ = removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
+		return nil
 	}
 	for pid, startTicks := range candidates {
 		if err := terminate(pid, executable, startTicks, 12*time.Second); err != nil {
@@ -204,7 +205,8 @@ func Stop(paths Paths) error {
 		return errors.New("Apace fnOS service is still reachable after stopping matching processes; refusing to remove the gateway socket")
 	}
 	_ = os.Remove(paths.PIDPath())
-	return removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
+	_ = removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
+	return nil
 }
 
 func Status(paths Paths) int {
@@ -434,6 +436,23 @@ func lockLifecycle(paths Paths) (func(), error) {
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("locking fnOS lifecycle: %w", err)
+	}
+	if os.Geteuid() == 0 {
+		if uid, ok := serviceOwnerUID(); ok {
+			info, statErr := file.Stat()
+			if statErr != nil {
+				_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+				_ = file.Close()
+				return nil, fmt.Errorf("inspecting fnOS lifecycle lock ownership: %w", statErr)
+			}
+			if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Uid != uid {
+				if err := file.Chown(int(uid), -1); err != nil {
+					_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+					_ = file.Close()
+					return nil, fmt.Errorf("assigning fnOS lifecycle lock ownership: %w", err)
+				}
+			}
+		}
 	}
 	return func() {
 		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)

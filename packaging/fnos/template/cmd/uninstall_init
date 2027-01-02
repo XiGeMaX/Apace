@@ -21,16 +21,60 @@ if ! is_safe_runtime_path "${TRIM_APPDEST:-}" || ! is_safe_runtime_path "${TRIM_
   exit 1
 fi
 
-if ! "${TRIM_APPDEST}/cmd/main" stop; then
-  log_error "Apace could not stop safely; uninstall stopped before data handling."
+machine="$(printf '%s' "${TRIM_SYS_ARCH:-$(uname -m 2>/dev/null || true)}" | tr '[:upper:]' '[:lower:]')"
+case "${machine}" in
+  x86|x86_64|amd64|x64) binary_name="apace-fnos-x86" ;;
+  arm|aarch64|arm64) binary_name="apace-fnos-arm" ;;
+  *) binary_name="" ;;
+esac
+
+binary=""
+if [[ -n "${binary_name}" ]]; then
+  for candidate in "${TRIM_APPDEST}/${binary_name}" "${TRIM_APPDEST}/app/${binary_name}"; do
+    if [[ -x "${candidate}" ]]; then
+      binary="${candidate}"
+      break
+    fi
+  done
+fi
+
+main="${TRIM_APPDEST}/cmd/main"
+bridge_marker="# apace-fnos legacy-upgrade-bridge"
+if [[ "${TRIM_APP_STATUS:-}" == "UPGRADE" ]] &&
+  [[ ! -L "${TRIM_APPDEST}/cmd" ]] &&
+  [[ ! -L "${main}" ]] &&
+  [[ -f "${main}" ]] &&
+  grep -Fq -- "${bridge_marker}" "${main}" 2>/dev/null; then
+  stop_command=("${main}" stop)
+elif [[ -n "${binary}" ]]; then
+  stop_command=("${binary}" lifecycle stop)
+elif [[ -x "${main}" ]]; then
+  stop_command=("${main}" stop)
+else
+  log_error "Apace lifecycle entrypoint is unavailable; uninstall stopped before data handling."
   exit 1
 fi
 
-choice="${wizard_keep_data:-keep}"
-case "${choice}" in
-  keep|delete) ;;
-  *) choice="keep" ;;
-esac
+if [[ "${#stop_command[@]}" -gt 0 ]]; then
+  stop_output=""
+  if ! stop_output="$("${stop_command[@]}" 2>&1)"; then
+    if [[ -n "${stop_output}" ]]; then
+      log_error "${stop_output}"
+    fi
+    log_error "Apace could not stop safely; uninstall stopped before data handling."
+    exit 1
+  fi
+fi
+
+if [[ "${TRIM_APP_STATUS:-}" == "UPGRADE" ]]; then
+  choice="keep"
+else
+  choice="${wizard_keep_data:-keep}"
+  case "${choice}" in
+    keep|delete) ;;
+    *) choice="keep" ;;
+  esac
+fi
 
 umask 077
 if ! printf '%s\n' "${choice}" > "${TRIM_PKGVAR}/uninstall-choice"; then

@@ -20,6 +20,10 @@ if ! is_safe_runtime_path "${TRIM_PKGVAR:-}"; then
   keep_home "fnOS runtime directory is unavailable; runtime files were preserved."
 fi
 
+if [[ "${TRIM_APP_STATUS:-}" == "UPGRADE" ]]; then
+  keep_home "Apace application data preserved during upgrade."
+fi
+
 choice_file="${TRIM_PKGVAR:-}/uninstall-choice"
 choice="keep"
 if [[ -f "${choice_file}" ]]; then

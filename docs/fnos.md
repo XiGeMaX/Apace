@@ -60,9 +60,11 @@ Cloudflare Quick Tunnel 需要 `cloudflared`：共享核心会探测 `PATH` 并�
 - 进程身份以 PID、`/proc/<pid>/stat` 启动 ticks、应用 UID 和 `/proc/<pid>/cmdline` 中的二进制名 + `serve` 参数确认，不再要求 `/proc/<pid>/exe` 等于升级后的当前路径，因此升级后仍能正确查询和停止旧进程，也不会因 PID 复用或同名进程误杀。应用 UID 只接受包用户（`TRIM_UID`，或由 `TRIM_RUN_USERNAME` / `TRIM_USERNAME` 解析出的非 root 账户），root 拥有的进程永远不会被识别或停止。流程先 `SIGTERM`，12 秒后仍未退出才 `SIGKILL`；重复 `stop` 幂等。服务退出时只在 Socket inode 仍属于自己时删除网关 Socket，避免旧实例退出时删掉新实例的 Socket。
 - `lifecycle status` 运行中返回 `0`，未运行返回 `3`，无法定位可执行文件等错误返回 `1`。
 - 服务与 `lifecycle start` 明确拒绝以 root 运行；`cmd/main` 与全部进程入口都设置 `umask 077`，新建目录为 `0700`、数据库以及 Token/密钥文件为 `0600`。`install_init` 校验五类 `TRIM_*` 目录；`install_callback` 以 `0700` 创建配置、运行、临时、用户目录与 `${TRIM_PKGHOME}/data`。若 fnOS 以 root 执行安装/升级回调，只允许把已有目录递归交还给 `TRIM_UID` / `TRIM_GID`（或 `TRIM_USERNAME` / `TRIM_GROUPNAME`）对应的非 root 包用户，目标为 root 或无法解析包用户时直接失败，避免遗留 root 所有权。
-- `upgrade_init` 在替换文件前先修复已有数据所有权并显式停止旧服务，`upgrade_callback` 再用新版本生命周期入口清理一次残留实例，随后重新确认目录与所有权；数据库迁移属于共享核心，随 `serve` 启动按版本执行，升级不得覆盖已有数据。
+- `TRIM_APPDEST` 指向已安装的 `target`，其中包含应用 `app/` 载荷但不包含生命周期脚本；脚本必须调用 `${TRIM_APPDEST}/apace-fnos-x86` 或 `${TRIM_APPDEST}/apace-fnos-arm`，不能假定 `${TRIM_APPDEST}/cmd/main` 存在。已发布的旧版脚本存在这一错误路径，因此新包 `upgrade_init` 在停止服务后会临时写入带标记的 `target/cmd/main` 兼容桥，让覆盖升级随后执行的旧版 `uninstall_init` 仍能调用新包生命周期；新包 `upgrade_callback` 完成后再移除该桥。
+- `upgrade_init` 在替换文件前先修复已有数据所有权，并优先使用临时解压包内自带的新生命周期二进制停止旧实例，因此不会受旧版本 `stop` 实现缺陷影响；只有新包二进制不可执行时才回退已安装的架构二进制。`upgrade_callback` 再用新版本生命周期入口清理一次残留实例，随后重新确认目录与所有权；数据库迁移属于共享核心，随 `serve` 启动按版本执行，升级不得覆盖已有数据。
+- `uninstall_init` 在升级期间若检测到 `upgrade_init` 写入的兼容桥，则优先通过桥调用新包生命周期；否则和新包 `upgrade_callback` 一样直接定位已安装的架构二进制执行 `stop`，避免 `cmd/main` 缺失或覆盖安装中途目录状态导致误报。缺失任何可用生命周期入口都会中止操作，不会在无法确认服务已停止时继续替换文件。服务确认停止后，残留 Socket 清理失败不再被误判为停止失败。
 - 应用异常退出时仍在 `QUEUED` / `RUNNING` 的异步核心任务会在下次启动统一标记为 `FAILED`，错误说明为应用退出导致中断；前端等待并轮询任务结果，只有 `SUCCEEDED` 才显示完成，失败或中断会展示具体原因，不再把“已开始”误当成“已更新”。
-- 卸载向导 `wizard/uninstall` 默认“保留数据”。`uninstall_init` 先停止服务，再把 `keep` / `delete` 选择写入 `${TRIM_PKGVAR}/uninstall-choice`；`uninstall_callback` 只有在明确选择删除、且 PID 文件中的服务进程确实不在运行时，才删除 `${TRIM_PKGHOME}/data` 与 `${TRIM_PKGVAR}` 下的 `apace.pid`、`apace.log`、`uninstall-choice`。其它情况一律保留数据。
+- 卸载向导 `wizard/uninstall` 默认“保留数据”。`uninstall_init` 先停止服务，再把 `keep` / `delete` 选择写入 `${TRIM_PKGVAR}/uninstall-choice`；`uninstall_callback` 只有在明确选择删除、且 PID 文件中的服务进程确实不在运行时，才删除 `${TRIM_PKGHOME}/data` 与 `${TRIM_PKGVAR}` 下的 `apace.pid`、`apace.log`、`uninstall-choice`。新版本的升级流程固定按 `keep` 处理，不会删除已有数据；旧版本在无卸载向导变量的覆盖升级中同样默认写入 `keep`。其它情况一律保留数据。
 
 ## 签名与发布
 
@@ -110,7 +112,7 @@ PR 与分支调试包不会读取签名材料，不会上传到 GitHub Release�
 - `bash .github/scripts/check-platform-isolation.sh all` 通过，证明默认依赖图、macOS / Windows / Linux 源文件选择以及可移植前端产物互相隔离。
 - macOS 的 `amd64` / `arm64`、Windows 的 `386` / `amd64` / `arm64` 与 Linux `amd64` 桌面入口按目标 OS 交叉编译通过；Windows PE 校验确认对应架构和 `.rsrc` 图标资源 section。Linux 的真实 GTK/WebKitGTK 原生打包仍由对应 Linux runner 验证。
 - 在本机以 `-tags fnos` 启动 `serve` 并对 Unix Socket 做冒烟：`/app/apace` 返回 308 到 `/app/apace/`、`/app/apace/healthz`、`ui-api/info` 与静态资源返回 200，响应头为 `frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN`；前缀外路径、`/app/apace/api/v1/...` 与 `/app/apace/mcp` 返回 404；伪造 `Origin` 的 RPC 返回 403，飞牛网关丢失自定义端口的 authority 在同源浏览器证据下可恢复，明确的冲突主机、端口或缺少同源证据时仍返回 403。
-- `internal/fnos` 测试覆盖进程启动 ticks/命令行解析、升级前后路径变化与运行用户识别、root 进程拒绝、可执行目录回退、Socket inode 保护，以及升级脚本停止服务、修复数据所有权并拒绝 root 所有权。
+- `internal/fnos` 测试覆盖进程启动 ticks/命令行解析、升级前后路径变化与运行用户识别、root 进程拒绝、可执行目录回退、Socket inode 保护、停止后残留 Socket 清理失败的非致命处理，以及升级脚本优先调用新包生命周期、旧版 `TRIM_APPDEST/cmd/main` 卸载路径的兼容桥和升级期间数据保留。
 - 使用本机 `fnpack 1.3.3` 成功生成无签名调试 FPK，校验和通过；解包后确认 manifest 字段、两个架构的二进制、`ui/config`、`ui/images`、`cmd/*`、`config/*` 与 `wizard/uninstall` 均在包内。
 - 目标工作流 YAML 可解析，`actionlint`、`shellcheck -S warning` 与全部生命周期脚本的 `bash -n` 通过。
 

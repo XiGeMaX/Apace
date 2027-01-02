@@ -66,14 +66,49 @@ if [[ -n "${owner}" ]]; then
   fi
 fi
 
-main="${TRIM_APPDEST:-}/cmd/main"
-if [[ ! -x "${main}" ]]; then
+machine="$(printf '%s' "${TRIM_SYS_ARCH:-$(uname -m 2>/dev/null || true)}" | tr '[:upper:]' '[:lower:]')"
+case "${machine}" in
+  x86|x86_64|amd64|x64) binary_name="apace-fnos-x86" ;;
+  arm|aarch64|arm64) binary_name="apace-fnos-arm" ;;
+  *) binary_name="" ;;
+esac
+
+binary=""
+if [[ -n "${binary_name}" ]]; then
+  for candidate in "${TRIM_APPDEST}/${binary_name}" "${TRIM_APPDEST}/app/${binary_name}"; do
+    if [[ -x "${candidate}" ]]; then
+      binary="${candidate}"
+      break
+    fi
+  done
+fi
+
+main="${TRIM_APPDEST}/cmd/main"
+if [[ -n "${binary}" ]]; then
+  stop_command=("${binary}" lifecycle stop)
+elif [[ -x "${main}" ]]; then
+  stop_command=("${main}" stop)
+else
   log_error "Apace lifecycle entrypoint is missing after the upgrade."
   exit 1
 fi
-if ! "${main}" stop; then
+
+stop_output=""
+if ! stop_output="$("${stop_command[@]}" 2>&1)"; then
+  if [[ -n "${stop_output}" ]]; then
+    log_error "${stop_output}"
+  fi
   log_error "Apace could not clear the previous service instance after the upgrade."
   exit 1
+fi
+
+bridge_marker="# apace-fnos legacy-upgrade-bridge"
+if [[ ! -L "${TRIM_APPDEST}/cmd" ]] &&
+  [[ ! -L "${main}" ]] &&
+  [[ -f "${main}" ]] &&
+  grep -Fq -- "${bridge_marker}" "${main}" 2>/dev/null; then
+  rm -f -- "${main}" || log_error "Apace could not remove its temporary upgrade lifecycle bridge."
+  rmdir -- "$(dirname -- "${main}")" 2>/dev/null || true
 fi
 
 # SQLite migrations are part of the shared application core and run on start.

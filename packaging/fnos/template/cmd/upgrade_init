@@ -64,14 +64,143 @@ if [[ -n "${owner}" ]]; then
   fi
 fi
 
-main="${TRIM_APPDEST:-}/cmd/main"
-if [[ -x "${main}" ]]; then
-  if ! "${main}" stop; then
+script_dir="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+package_root="$(dirname -- "${script_dir}")"
+machine="$(printf '%s' "${TRIM_SYS_ARCH:-$(uname -m 2>/dev/null || true)}" | tr '[:upper:]' '[:lower:]')"
+case "${machine}" in
+  x86|x86_64|amd64|x64) binary_name="apace-fnos-x86" ;;
+  arm|aarch64|arm64) binary_name="apace-fnos-arm" ;;
+  *) binary_name="" ;;
+esac
+
+package_binary=""
+if [[ -n "${binary_name}" ]]; then
+  for candidate in \
+    "${package_root}/app/${binary_name}" \
+    "${package_root}/target/${binary_name}" \
+    "${package_root}/${binary_name}"; do
+    if [[ -x "${candidate}" ]]; then
+      package_binary="${candidate}"
+      break
+    fi
+  done
+fi
+
+installed_binary=""
+if [[ -n "${binary_name}" ]]; then
+  for candidate in \
+    "${TRIM_APPDEST}/${binary_name}" \
+    "${TRIM_APPDEST}/app/${binary_name}"; do
+    if [[ -x "${candidate}" ]]; then
+      installed_binary="${candidate}"
+      break
+    fi
+  done
+fi
+
+legacy_main="${TRIM_APPDEST}/cmd/main"
+stop_binary=""
+
+run_lifecycle_stop() {
+  local binary="$1"
+  local status=0
+  "${binary}" lifecycle stop || status=$?
+  if [[ "${status}" -eq 0 ]]; then
+    stop_binary="${binary}"
+    return 0
+  fi
+  if [[ "${status}" -eq 126 || "${status}" -eq 127 ]]; then
+    return 2
+  fi
+  return 1
+}
+
+run_stop() {
+  local binary="$1"
+  local result=0
+  run_lifecycle_stop "${binary}" || result=$?
+  if [[ "${result}" -eq 0 ]]; then
+    return 0
+  fi
+  log_error "Apace could not stop the running service before the upgrade; no files were replaced."
+  exit 1
+}
+
+if [[ -n "${package_binary}" ]]; then
+  result=0
+  run_lifecycle_stop "${package_binary}" || result=$?
+  if [[ "${result}" -eq 1 ]]; then
     log_error "Apace could not stop the running service before the upgrade; no files were replaced."
     exit 1
   fi
-elif [[ -s "${TRIM_PKGVAR:-}/apace.pid" ]]; then
-  log_error "Apace service PID exists but the installed lifecycle entrypoint is missing; upgrade stopped."
+fi
+
+if [[ -z "${stop_binary}" && -n "${installed_binary}" ]]; then
+  run_stop "${installed_binary}"
+fi
+if [[ -z "${stop_binary}" && -x "${legacy_main}" ]]; then
+  if ! "${legacy_main}" stop; then
+    log_error "Apace could not stop the running service before the upgrade; no files were replaced."
+    exit 1
+  fi
+fi
+if [[ -z "${stop_binary}" && ! -x "${legacy_main}" ]]; then
+  log_error "Apace lifecycle binary is unavailable for ${machine:-unknown architecture}; upgrade stopped."
   exit 1
 fi
+
+bridge_marker="# apace-fnos legacy-upgrade-bridge"
+replace_bridge=false
+if [[ ! -e "${legacy_main}" && ! -L "${legacy_main}" ]]; then
+  replace_bridge=true
+elif [[ -f "${legacy_main}" ]] &&
+  grep -Fq -- "${bridge_marker}" "${legacy_main}" 2>/dev/null; then
+  replace_bridge=true
+elif [[ ! -f "${legacy_main}" || ! -x "${legacy_main}" ]]; then
+  log_error "Apace found an unusable lifecycle entrypoint at ${legacy_main}."
+  exit 1
+fi
+
+if [[ "${replace_bridge}" == "true" ]]; then
+  legacy_dir="$(dirname -- "${legacy_main}")"
+  if [[ -L "${legacy_dir}" || ( -e "${legacy_dir}" && ! -d "${legacy_dir}" ) ]]; then
+    log_error "Apace cannot create its compatibility lifecycle entrypoint at ${legacy_dir}."
+    exit 1
+  fi
+  if ! install -d -m 0755 "${legacy_dir}"; then
+    log_error "Apace cannot create the compatibility lifecycle directory."
+    exit 1
+  fi
+  if ! bridge_tmp="$(mktemp "${legacy_dir}/.apace-bridge.XXXXXX")"; then
+    log_error "Apace cannot create its upgrade compatibility lifecycle entrypoint."
+    exit 1
+  fi
+  if ! {
+    printf '%s\n' '#!/usr/bin/env bash'
+    printf '%s\n' "${bridge_marker}"
+    printf '%s\n' 'set -euo pipefail'
+    printf 'preferred=%q\n' "${stop_binary}"
+    printf 'binary_name=%q\n' "${binary_name}"
+    printf '%s\n' 'binary=""'
+    printf '%s\n' 'if [[ -x "${preferred}" ]]; then'
+    printf '%s\n' '  binary="${preferred}"'
+    printf '%s\n' 'else'
+    printf '%s\n' '  for candidate in "${TRIM_APPDEST:-}/${binary_name}" "${TRIM_APPDEST:-}/app/${binary_name}"; do'
+    printf '%s\n' '    if [[ -x "${candidate}" ]]; then'
+    printf '%s\n' '      binary="${candidate}"'
+    printf '%s\n' '      break'
+    printf '%s\n' '    fi'
+    printf '%s\n' '  done'
+    printf '%s\n' 'fi'
+    printf '%s\n' 'if [[ -z "${binary}" ]]; then'
+    printf '%s\n' '  exit 1'
+    printf '%s\n' 'fi'
+    printf '%s\n' 'exec "${binary}" lifecycle "$@"'
+  } > "${bridge_tmp}" || ! chmod 0755 "${bridge_tmp}" || ! mv -f -- "${bridge_tmp}" "${legacy_main}"; then
+    rm -f -- "${bridge_tmp}"
+    log_error "Apace cannot install its upgrade compatibility lifecycle entrypoint."
+    exit 1
+  fi
+fi
+
 exit 0

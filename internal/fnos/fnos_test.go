@@ -548,11 +548,11 @@ func TestUpgradeScriptsStopTheInstalledService(t *testing.T) {
 			root := t.TempDir()
 			appDest := filepath.Join(root, "app")
 			callLog := filepath.Join(root, "calls")
-			if err := os.MkdirAll(filepath.Join(appDest, "cmd"), 0o755); err != nil {
+			if err := os.MkdirAll(appDest, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			fakeMain := "#!/usr/bin/env bash\nprintf '%s\\n' \"$1\" >> \"${TEST_CALL_LOG}\"\n"
-			if err := os.WriteFile(filepath.Join(appDest, "cmd", "main"), []byte(fakeMain), 0o755); err != nil {
+			fakeBinary := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"${TEST_CALL_LOG}\"\n"
+			if err := os.WriteFile(filepath.Join(appDest, "apace-fnos-x86"), []byte(fakeBinary), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			script := filepath.Join(repository, "packaging", "fnos", "template", "cmd", name)
@@ -563,6 +563,7 @@ func TestUpgradeScriptsStopTheInstalledService(t *testing.T) {
 				"TRIM_PKGVAR="+filepath.Join(root, "var"),
 				"TRIM_PKGTMP="+filepath.Join(root, "tmp"),
 				"TRIM_PKGHOME="+filepath.Join(root, "home"),
+				"TRIM_SYS_ARCH=x86_64",
 				"TEST_CALL_LOG="+callLog,
 			)
 			if output, err := command.CombinedOutput(); err != nil {
@@ -572,10 +573,410 @@ func TestUpgradeScriptsStopTheInstalledService(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.TrimSpace(string(calls)) != "stop" {
-				t.Fatalf("%s calls = %q, want stop", name, calls)
+			if strings.TrimSpace(string(calls)) != "lifecycle stop" {
+				t.Fatalf("%s calls = %q, want lifecycle stop", name, calls)
 			}
 		})
+	}
+}
+
+func TestMainAcceptsFnOSArmArchitectureName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	root := t.TempDir()
+	appDest := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	callLog := filepath.Join(root, "calls")
+	armBinary := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"${TEST_CALL_LOG}\"\n"
+	if err := os.WriteFile(filepath.Join(appDest, "apace-fnos-arm"), []byte(armBinary), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(
+		filepath.Clean("../../"),
+		"packaging",
+		"fnos",
+		"template",
+		"cmd",
+		"main",
+	)
+	command := exec.Command("bash", script, "status")
+	command.Env = append(
+		os.Environ(),
+		"TRIM_APPDEST="+appDest,
+		"TRIM_SYS_ARCH=arm",
+		"TEST_CALL_LOG="+callLog,
+	)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("main failed for fnOS arm architecture: %v\n%s", err, output)
+	}
+	calls, err := os.ReadFile(callLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(calls)) != "lifecycle status" {
+		t.Fatalf("arm lifecycle calls = %q", calls)
+	}
+}
+
+func TestUpgradeInitUsesNewPackageLifecycleBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "package")
+	if err := os.MkdirAll(filepath.Join(packageRoot, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(packageRoot, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scriptSource := filepath.Join(
+		filepath.Clean("../../"),
+		"packaging",
+		"fnos",
+		"template",
+		"cmd",
+		"upgrade_init",
+	)
+	scriptData, err := os.ReadFile(scriptSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(packageRoot, "cmd", "upgrade_init")
+	if err := os.WriteFile(script, scriptData, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	packageCalls := filepath.Join(root, "package-calls")
+	packageBinary := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"${TEST_PACKAGE_CALLS}\"\n"
+	if err := os.WriteFile(
+		filepath.Join(packageRoot, "app", "apace-fnos-x86"),
+		[]byte(packageBinary),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	installedApp := filepath.Join(root, "installed")
+	if err := os.MkdirAll(installedApp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installedCalls := filepath.Join(root, "installed-calls")
+	installedBinary := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"${TEST_INSTALLED_CALLS}\"\n"
+	if err := os.WriteFile(
+		filepath.Join(installedApp, "apace-fnos-x86"),
+		[]byte(installedBinary),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	tools := filepath.Join(root, "tools")
+	if err := os.MkdirAll(tools, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(tools, "id"),
+		[]byte("#!/usr/bin/env bash\nprintf '1000\\n'\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TEST_PACKAGE_CALLS", packageCalls)
+	t.Setenv("TEST_INSTALLED_CALLS", installedCalls)
+	for key, value := range map[string]string{
+		"TRIM_APPDEST":  installedApp,
+		"TRIM_PKGETC":   filepath.Join(root, "etc"),
+		"TRIM_PKGVAR":   filepath.Join(root, "var"),
+		"TRIM_PKGTMP":   filepath.Join(root, "tmp"),
+		"TRIM_PKGHOME":  filepath.Join(root, "home"),
+		"TRIM_SYS_ARCH": "x86_64",
+	} {
+		t.Setenv(key, value)
+	}
+
+	output, err := exec.Command("bash", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("upgrade_init failed: %v\n%s", err, output)
+	}
+	calls, err := os.ReadFile(packageCalls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(calls)) != "lifecycle stop" {
+		t.Fatalf("upgrade_init package calls = %q, want package lifecycle stop", calls)
+	}
+	if _, err := os.Stat(installedCalls); !os.IsNotExist(err) {
+		t.Fatalf("upgrade_init used the installed lifecycle instead of the new package: %v", err)
+	}
+
+	legacyUninstall := filepath.Join(root, "legacy-uninstall-init")
+	legacyScript := "#!/usr/bin/env bash\nset -euo pipefail\n" +
+		"\"${TRIM_APPDEST}/cmd/main\" stop\n"
+	if err := os.WriteFile(legacyUninstall, []byte(legacyScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("bash", legacyUninstall).CombinedOutput(); err != nil {
+		t.Fatalf("legacy uninstall_init failed after upgrade_init: %v\n%s", err, output)
+	}
+	calls, err = os.ReadFile(packageCalls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(calls)) != "lifecycle stop\nlifecycle stop" {
+		t.Fatalf("legacy uninstall bridge calls = %q, want two lifecycle stops", calls)
+	}
+	bridge, err := os.ReadFile(filepath.Join(installedApp, "cmd", "main"))
+	if err != nil {
+		t.Fatalf("upgrade_init did not install the legacy uninstall bridge: %v", err)
+	}
+	if !strings.Contains(string(bridge), "# apace-fnos legacy-upgrade-bridge") {
+		t.Fatalf("legacy uninstall bridge = %q", bridge)
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(installedApp, "cmd", "main"),
+		[]byte("#!/usr/bin/env bash\n# apace-fnos legacy-upgrade-bridge\nexit 1\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("bash", script).CombinedOutput(); err != nil {
+		t.Fatalf("repeated upgrade_init failed: %v\n%s", err, output)
+	}
+	if output, err := exec.Command("bash", legacyUninstall).CombinedOutput(); err != nil {
+		t.Fatalf("legacy uninstall_init failed after bridge refresh: %v\n%s", err, output)
+	}
+	calls, err = os.ReadFile(packageCalls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(calls)) !=
+		strings.Repeat("lifecycle stop\n", 3)+"lifecycle stop" {
+		t.Fatalf("bridge refresh calls = %q, want four lifecycle stops", calls)
+	}
+	if err := os.Remove(filepath.Join(packageRoot, "app", "apace-fnos-x86")); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("bash", legacyUninstall).CombinedOutput(); err != nil {
+		t.Fatalf("legacy uninstall bridge fallback failed: %v\n%s", err, output)
+	}
+	installedCallsData, err := os.ReadFile(installedCalls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(installedCallsData)) != "lifecycle stop" {
+		t.Fatalf("installed lifecycle fallback calls = %q", installedCallsData)
+	}
+}
+
+func TestUninstallInitPrefersLifecycleBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	root := t.TempDir()
+	appDest := filepath.Join(root, "app")
+	if err := os.MkdirAll(filepath.Join(appDest, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binaryCalls := filepath.Join(root, "binary-calls")
+	binary := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"${TEST_BINARY_CALLS}\"\n"
+	if err := os.WriteFile(filepath.Join(appDest, "apace-fnos-x86"), []byte(binary), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mainCalls := filepath.Join(root, "main-calls")
+	main := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"${TEST_MAIN_CALLS}\"\n"
+	if err := os.WriteFile(filepath.Join(appDest, "cmd", "main"), []byte(main), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runtimeDir := filepath.Join(root, "var")
+	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_BINARY_CALLS", binaryCalls)
+	t.Setenv("TEST_MAIN_CALLS", mainCalls)
+	t.Setenv("TRIM_APPDEST", appDest)
+	t.Setenv("TRIM_PKGVAR", runtimeDir)
+	t.Setenv("TRIM_SYS_ARCH", "x86_64")
+	t.Setenv("wizard_keep_data", "keep")
+
+	script := filepath.Join(
+		filepath.Clean("../../"),
+		"packaging",
+		"fnos",
+		"template",
+		"cmd",
+		"uninstall_init",
+	)
+	output, err := exec.Command("bash", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("uninstall_init failed: %v\n%s", err, output)
+	}
+	calls, err := os.ReadFile(binaryCalls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(calls)) != "lifecycle stop" {
+		t.Fatalf("uninstall_init binary calls = %q, want lifecycle stop", calls)
+	}
+	if _, err := os.Stat(mainCalls); !os.IsNotExist(err) {
+		t.Fatalf("uninstall_init unnecessarily invoked cmd/main: %v", err)
+	}
+}
+
+func TestUninstallInitUsesUpgradeBridge(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	root := t.TempDir()
+	appDest := filepath.Join(root, "app")
+	runtimeDir := filepath.Join(root, "var")
+	if err := os.MkdirAll(filepath.Join(appDest, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	binaryCalls := filepath.Join(root, "binary-calls")
+	binary := "#!/usr/bin/env bash\nprintf 'binary\\n' >> \"${TEST_BINARY_CALLS}\"\n"
+	if err := os.WriteFile(filepath.Join(appDest, "apace-fnos-x86"), []byte(binary), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bridgeCalls := filepath.Join(root, "bridge-calls")
+	bridge := "#!/usr/bin/env bash\n# apace-fnos legacy-upgrade-bridge\nprintf 'bridge\\n' >> \"${TEST_BRIDGE_CALLS}\"\n"
+	if err := os.WriteFile(filepath.Join(appDest, "cmd", "main"), []byte(bridge), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_BINARY_CALLS", binaryCalls)
+	t.Setenv("TEST_BRIDGE_CALLS", bridgeCalls)
+	t.Setenv("TRIM_APPDEST", appDest)
+	t.Setenv("TRIM_PKGVAR", runtimeDir)
+	t.Setenv("TRIM_SYS_ARCH", "x86_64")
+	t.Setenv("TRIM_APP_STATUS", "UPGRADE")
+	script := filepath.Join(
+		filepath.Clean("../../"),
+		"packaging",
+		"fnos",
+		"template",
+		"cmd",
+		"uninstall_init",
+	)
+	if output, err := exec.Command("bash", script).CombinedOutput(); err != nil {
+		t.Fatalf("uninstall_init failed: %v\n%s", err, output)
+	}
+	calls, err := os.ReadFile(bridgeCalls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(calls)) != "bridge" {
+		t.Fatalf("upgrade bridge calls = %q", calls)
+	}
+	if _, err := os.Stat(binaryCalls); !os.IsNotExist(err) {
+		t.Fatalf("uninstall_init bypassed the upgrade bridge: %v", err)
+	}
+	choice, err := os.ReadFile(filepath.Join(runtimeDir, "uninstall-choice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(choice) != "keep\n" {
+		t.Fatalf("upgrade uninstall choice = %q, want keep", choice)
+	}
+}
+
+func TestUninstallInitRequiresEntrypointDuringUpgrade(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	for _, test := range []struct {
+		name      string
+		appStatus string
+	}{
+		{name: "upgrade", appStatus: "UPGRADE"},
+		{name: "uninstall", appStatus: "UNINSTALL"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			appDest := filepath.Join(root, "app")
+			runtimeDir := filepath.Join(root, "var")
+			if err := os.MkdirAll(appDest, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("TRIM_APPDEST", appDest)
+			t.Setenv("TRIM_PKGVAR", runtimeDir)
+			t.Setenv("TRIM_APP_STATUS", test.appStatus)
+			t.Setenv("wizard_keep_data", "delete")
+			script := filepath.Join(
+				filepath.Clean("../../"),
+				"packaging",
+				"fnos",
+				"template",
+				"cmd",
+				"uninstall_init",
+			)
+			output, err := exec.Command("bash", script).CombinedOutput()
+			if err == nil {
+				t.Fatalf("uninstall_init succeeded without an entrypoint during %s", test.appStatus)
+			}
+			if !strings.Contains(string(output), "lifecycle entrypoint is unavailable") {
+				t.Fatalf("uninstall_init output = %q", output)
+			}
+			if _, err := os.Stat(filepath.Join(runtimeDir, "uninstall-choice")); !os.IsNotExist(err) {
+				t.Fatalf("uninstall_init wrote a data policy without stopping the service: %v", err)
+			}
+		})
+	}
+}
+
+func TestUpgradeCallbackRemovesTemporaryLifecycleBridge(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	root := t.TempDir()
+	appDest := filepath.Join(root, "app")
+	if err := os.MkdirAll(filepath.Join(appDest, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(appDest, "apace-fnos-x86"),
+		[]byte("#!/usr/bin/env bash\nexit 0\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	bridge := filepath.Join(appDest, "cmd", "main")
+	if err := os.WriteFile(
+		bridge,
+		[]byte("#!/usr/bin/env bash\n# apace-fnos legacy-upgrade-bridge\nexit 0\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRIM_APPDEST", appDest)
+	t.Setenv("TRIM_PKGETC", filepath.Join(root, "etc"))
+	t.Setenv("TRIM_PKGVAR", filepath.Join(root, "var"))
+	t.Setenv("TRIM_PKGTMP", filepath.Join(root, "tmp"))
+	t.Setenv("TRIM_PKGHOME", filepath.Join(root, "home"))
+	t.Setenv("TRIM_SYS_ARCH", "x86_64")
+	script := filepath.Join(
+		filepath.Clean("../../"),
+		"packaging",
+		"fnos",
+		"template",
+		"cmd",
+		"upgrade_callback",
+	)
+	if output, err := exec.Command("bash", script).CombinedOutput(); err != nil {
+		t.Fatalf("upgrade_callback failed: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(appDest, "cmd")); !os.IsNotExist(err) {
+		t.Fatalf("temporary lifecycle bridge was not removed: %v", err)
 	}
 }
 
@@ -643,6 +1044,45 @@ func TestLifecycleOwnershipRepairCoversExistingData(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestStopIgnoresStaleSocketCleanupFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle requires Unix sockets")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("permission failure test requires a non-root test user")
+	}
+	root, err := os.MkdirTemp("/tmp", "apace-stop-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	appDest := filepath.Join(root, "app")
+	pkgVar := filepath.Join(root, "var")
+	if err := os.MkdirAll(appDest, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(pkgVar, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	socketPath := filepath.Join(appDest, "app.sock")
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(appDest, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(appDest, 0o700) })
+
+	if err := Stop(Paths{AppDest: appDest, PkgVar: pkgVar}); err != nil {
+		t.Fatalf("Stop() returned an error after the service stopped: %v", err)
 	}
 }
 
@@ -895,5 +1335,49 @@ func TestUninstallCallbackPreservesDataForTraversalPaths(t *testing.T) {
 	}
 	if !strings.Contains(string(message), "Refusing to clean an unsafe data directory") {
 		t.Fatalf("callback log = %q", message)
+	}
+}
+
+func TestUninstallCallbackPreservesDataDuringUpgrade(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fnOS lifecycle scripts require bash")
+	}
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	runtimeDir := filepath.Join(root, "var")
+	if err := os.MkdirAll(filepath.Join(home, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(home, "data", "sentinel")
+	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(runtimeDir, "uninstall-choice"),
+		[]byte("delete\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRIM_APP_STATUS", "UPGRADE")
+	t.Setenv("TRIM_PKGHOME", home)
+	t.Setenv("TRIM_PKGVAR", runtimeDir)
+	t.Setenv("TRIM_TEMP_LOGFILE", filepath.Join(root, "callback.log"))
+	script := filepath.Join(
+		filepath.Clean("../../"),
+		"packaging",
+		"fnos",
+		"template",
+		"cmd",
+		"uninstall_callback",
+	)
+	if output, err := exec.Command("bash", script).CombinedOutput(); err != nil {
+		t.Fatalf("uninstall_callback failed: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("upgrade cleanup deleted application data: %v", err)
 	}
 }
