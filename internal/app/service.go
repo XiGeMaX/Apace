@@ -134,6 +134,11 @@ func New(ctx context.Context, options Options) (*Service, error) {
 	service.runners[domain.ProviderLocaltunnel] = provider.Localtunnel{}
 	service.runners[domain.ProviderServeo] = provider.SSHRunner{ProviderID: domain.ProviderServeo, Name: "Serveo"}
 	service.runners[domain.ProviderLocalhostRun] = provider.SSHRunner{ProviderID: domain.ProviderLocalhostRun, Name: "localhost.run"}
+	service.runners[domain.ProviderSrvUS] = provider.SSHRunner{
+		ProviderID: domain.ProviderSrvUS,
+		Name:       "srv.us",
+		KeyPath:    filepath.Join(options.Paths.DataDir, "srv.us.key"),
+	}
 	service.vars = service.newVariableRegistry()
 	webhookKeyPath := options.Paths.WebhookKeyPath
 	if webhookKeyPath == "" {

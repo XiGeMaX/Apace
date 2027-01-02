@@ -152,6 +152,13 @@ func (s *Store) seed(ctx context.Context) error {
 			SSHHost: "localhost.run", SSHPort: 22, SSHUser: "nokey",
 			Enabled: true, Priority: 3, Status: domain.HealthUnknown,
 		},
+		{
+			ID: domain.ProviderSrvUS, Name: "srv.us",
+			Description: "Built-in SSH client that creates a temporary link through srv.us.",
+			CoreMode:    domain.CoreModeBuiltin, Endpoint: "https://srv.us",
+			SSHHost: "srv.us", SSHPort: 22, SSHUser: "nomatch",
+			Enabled: true, Priority: 4, Status: domain.HealthUnknown,
+		},
 	}
 	for _, p := range providers {
 		_, err := s.db.ExecContext(ctx, `

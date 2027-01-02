@@ -13,11 +13,12 @@ const (
 	ProviderLocaltunnel  ProviderID = "localtunnel"
 	ProviderServeo       ProviderID = "serveo"
 	ProviderLocalhostRun ProviderID = "localhost.run"
+	ProviderSrvUS        ProviderID = "srv.us"
 )
 
 func (p ProviderID) Valid() bool {
 	switch p {
-	case ProviderCloudflare, ProviderLocaltunnel, ProviderServeo, ProviderLocalhostRun:
+	case ProviderCloudflare, ProviderLocaltunnel, ProviderServeo, ProviderLocalhostRun, ProviderSrvUS:
 		return true
 	default:
 		return false
@@ -39,6 +40,7 @@ func CanonicalProviderIDs(ids []ProviderID) []ProviderID {
 		ProviderLocaltunnel:  1,
 		ProviderServeo:       2,
 		ProviderLocalhostRun: 3,
+		ProviderSrvUS:        4,
 	}
 	sort.SliceStable(unique, func(left, right int) bool {
 		leftOrder, leftKnown := order[unique[left]]

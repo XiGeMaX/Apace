@@ -10,7 +10,7 @@
 - 单个 FPK 同时携带 `apace-fnos-x86`（x86_64）与 `apace-fnos-arm`（aarch64），manifest 的 `platform=all`，`os_min_version=1.1.3100`（统一网关所需最低版本）。`cmd/main` 按 `TRIM_SYS_ARCH`（回退 `uname -m`）选择实际启动的二进制。
 - 两个服务二进制都以 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 -tags fnos` 编译，是静态 ELF：SQLite 使用纯 Go 驱动，不依赖 fnOS 宿主的 glibc 版本。打包脚本用 `file` 检查 ELF 架构与 `statically linked`，与默认 Linux 桌面/AppImage 的 CGO 构建完全分离。
 - 作者与发布者统一为 `XiGeMaX`，链接统一为 `https://github.com/XiGeMaX/Apace`：manifest 写入 `maintainer` / `maintainer_url` 与 `distributor` / `distributor_url`。
-- 包图标 `ICON.PNG`、`ICON_256.PNG` 与入口图标 `app/ui/images/icon_64.png`、`icon_256.png` 均使用品牌 256 x 256 px 母版；`icon_64.png` 保留文件名以匹配入口配置的 `{0}` 占位，内容仍为 256 x 256。
+- 打包脚本在暂存阶段把当前 `brand/logo/exports/app-icons/apace-256.png` 注入包图标 `ICON.PNG`、`ICON_256.PNG` 与入口图标 `app/ui/images/icon_64.png`、`icon_256.png`，确保新旧构建都使用同一份最新品牌图标；`icon_64.png` 保留文件名以匹配入口配置的 `{0}` 占位，内容仍为 256 x 256。
 
 ## 构建隔离
 
@@ -51,7 +51,7 @@
 
 ### 外部依赖
 
-Cloudflare Quick Tunnel 需要 `cloudflared`：共享核心会探测 `PATH` 并支持在应用内安装/回滚 core；fnOS 优先使用 `${TRIM_PKGHOME}/data/cores`，若该目录不可执行则自动回退到 `${TRIM_PKGVAR}/cores` 或 `${TRIM_APPDEST}/cores`。安装包先在临时目录实际执行 `cloudflared version` 验证架构与权限，通过后再原子替换正式文件。fnOS 包不额外内嵌该二进制，首次使用需要 NAS 可访问外网，缺失时由服务商检查返回可诊断状态。localtunnel、Serveo 与 localhost.run 由共享核心在进程内通过 HTTP/SSH 实现，不依赖 Node.js、Python 或系统 `ssh` 命令。
+Cloudflare Quick Tunnel 需要 `cloudflared`：共享核心会探测 `PATH` 并支持在应用内安装/回滚 core；fnOS 优先使用 `${TRIM_PKGHOME}/data/cores`，若该目录不可执行则自动回退到 `${TRIM_PKGVAR}/cores` 或 `${TRIM_APPDEST}/cores`。安装包先在临时目录实际执行 `cloudflared version` 验证架构与权限，通过后再原子替换正式文件。fnOS 包不额外内嵌该二进制，首次使用需要 NAS 可访问外网，缺失时由服务商检查返回可诊断状态。localtunnel、Serveo、localhost.run 与 srv.us 由共享核心在进程内通过 HTTP/SSH 实现，不依赖 Node.js、Python 或系统 `ssh` 命令。
 
 ## 生命周期与卸载
 

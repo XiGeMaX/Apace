@@ -24,11 +24,14 @@ func TestOpenSeedsProvidersInCloudflareFirstOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(providers) != 4 {
-		t.Fatalf("provider count = %d, want 4", len(providers))
+	if len(providers) != 5 {
+		t.Fatalf("provider count = %d, want 5", len(providers))
 	}
 	if providers[0].ID != domain.ProviderCloudflare {
 		t.Fatalf("first provider = %s, want cloudflare", providers[0].ID)
+	}
+	if providers[4].ID != domain.ProviderSrvUS {
+		t.Fatalf("last provider = %s, want srv.us", providers[4].ID)
 	}
 }
 
@@ -352,7 +355,7 @@ func TestTunnelProviderSetAndConcurrentRuns(t *testing.T) {
 	defer store.Close()
 
 	profile, err := store.CreateTunnel(ctx, domain.CreateTunnelInput{
-		Name:       "四路预览",
+		Name:       "五路预览",
 		LocalURL:   "http://127.0.0.1:8080",
 		ProviderID: domain.ProviderCloudflare,
 		ProviderIDs: []domain.ProviderID{
@@ -360,6 +363,7 @@ func TestTunnelProviderSetAndConcurrentRuns(t *testing.T) {
 			domain.ProviderServeo,
 			domain.ProviderCloudflare,
 			domain.ProviderLocaltunnel,
+			domain.ProviderSrvUS,
 		},
 		HealthPath:            "/",
 		HealthIntervalSeconds: 30,
@@ -374,6 +378,7 @@ func TestTunnelProviderSetAndConcurrentRuns(t *testing.T) {
 		domain.ProviderLocaltunnel,
 		domain.ProviderServeo,
 		domain.ProviderLocalhostRun,
+		domain.ProviderSrvUS,
 	}
 	if len(profile.ProviderIDs) != len(wantProviders) {
 		t.Fatalf("providerIds = %v, want %v", profile.ProviderIDs, wantProviders)
@@ -394,8 +399,8 @@ func TestTunnelProviderSetAndConcurrentRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.ProviderRuns) != 4 {
-		t.Fatalf("provider run count = %d, want 4", len(saved.ProviderRuns))
+	if len(saved.ProviderRuns) != 5 {
+		t.Fatalf("provider run count = %d, want 5", len(saved.ProviderRuns))
 	}
 	for index, run := range saved.ProviderRuns {
 		if run.ProviderID != wantProviders[index] {

@@ -29,7 +29,7 @@ tell whether that link is currently healthy.
 
 ## Positioning
 
-One local-first control plane for four temporary tunnel providers, with the
+One local-first control plane for five temporary tunnel providers, with the
 same persistent tunnel profile across provider changes, automatic local/public
 health verification, local QR generation, and both desktop and authenticated
 REST access.
@@ -46,8 +46,8 @@ process is still alive.
 ## Capabilities and Constraints
 
 - Cloudflare Quick Tunnel is the default and first-priority provider.
-- localtunnel, Serveo, and localhost.run are also supported.
-- One local target can run all four providers at the same time, with an
+- localtunnel, Serveo, localhost.run, and srv.us are also supported.
+- One local target can run all five providers at the same time, with an
   independent public URL, run state, health result, copy action, and QR code for
   each route.
 - Cloudflare uses a managed official `cloudflared` binary that can be checked,

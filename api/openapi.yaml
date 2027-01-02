@@ -372,7 +372,7 @@ paths:
               sourceType: LOCAL
               localUrl: http://127.0.0.1:5173
               providerId: cloudflare
-              providerIds: [cloudflare, localtunnel, serveo, localhost.run]
+              providerIds: [cloudflare, localtunnel, serveo, localhost.run, srv.us]
               autoStart: false
               healthPath: /
               healthIntervalSeconds: 30
@@ -1008,7 +1008,7 @@ components:
       required: true
       schema:
         type: string
-        enum: [cloudflare, localtunnel, serveo, localhost.run]
+        enum: [cloudflare, localtunnel, serveo, localhost.run, srv.us]
     TunnelId:
       name: tunnelId
       in: path
@@ -1809,11 +1809,11 @@ components:
           type: array
           description: All configured providers in Cloudflare-first canonical order.
           minItems: 1
-          maxItems: 4
+          maxItems: 5
           uniqueItems: true
           items:
             type: string
-            enum: [cloudflare, localtunnel, serveo, localhost.run]
+            enum: [cloudflare, localtunnel, serveo, localhost.run, srv.us]
         isEnabled:
           type: boolean
         autoStart:
@@ -1876,16 +1876,16 @@ components:
           description: Required when sourceType is STATIC. The server computes localUrl.
         providerId:
           type: string
-          enum: [cloudflare, localtunnel, serveo, localhost.run]
+          enum: [cloudflare, localtunnel, serveo, localhost.run, srv.us]
         providerIds:
           type: array
           description: Configure all routes for one local URL. Omit to preserve single-provider behavior.
           minItems: 1
-          maxItems: 4
+          maxItems: 5
           uniqueItems: true
           items:
             type: string
-            enum: [cloudflare, localtunnel, serveo, localhost.run]
+            enum: [cloudflare, localtunnel, serveo, localhost.run, srv.us]
         autoStart:
           type: boolean
         healthPath:
@@ -1930,16 +1930,16 @@ components:
           description: Required when sourceType is STATIC.
         providerId:
           type: string
-          enum: [cloudflare, localtunnel, serveo, localhost.run]
+          enum: [cloudflare, localtunnel, serveo, localhost.run, srv.us]
         providerIds:
           type: array
           description: Replace the configured provider set. The first canonical entry becomes providerId.
           minItems: 1
-          maxItems: 4
+          maxItems: 5
           uniqueItems: true
           items:
             type: string
-            enum: [cloudflare, localtunnel, serveo, localhost.run]
+            enum: [cloudflare, localtunnel, serveo, localhost.run, srv.us]
         isEnabled:
           type: boolean
         autoStart:

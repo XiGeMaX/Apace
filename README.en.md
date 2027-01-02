@@ -29,7 +29,7 @@
 
 ## Features
 
-- **Parallel providers**: One tunnel profile can enable Cloudflare Quick Tunnel, localtunnel, Serveo, and localhost.run at the same time. Each route gets its own public URL, run state, health score, and QR code.
+- **Parallel providers**: One tunnel profile can enable Cloudflare Quick Tunnel, localtunnel, Serveo, localhost.run, and srv.us at the same time. Each route gets its own public URL, run state, health score, and QR code.
 - **Local + public health checks**: Session alive 30, local target 25, public endpoint 35, public latency ≤ 800 ms 10. `HEALTHY` 85–100, `USABLE` 60–84, `DEGRADED` 0–59. Three consecutive public failures move a route to `DEGRADED`.
 - **Persistent profiles**: Name, local URL, provider set, health path, and interval are stored in local SQLite; public URLs can be replaced at any time.
 - **Static HTML publishing**: Upload files or a folder to serve an isolated loopback site; limits are 500 files, 20 MiB per file, and 100 MiB total.
@@ -42,6 +42,7 @@
 | localtunnel | Built-in Go client | `*.loca.lt`, `*.localtunnel.me` |
 | Serveo | Built-in SSH client | `*.serveo.net`, `*.serveousercontent.com` |
 | localhost.run | Built-in SSH client | `*.localhost.run`, `*.lhr.life` |
+| srv.us | Built-in SSH client | `*.srv.us` |
 
 Temporary tunnels have no SLA; when a link fails, rely on health status and run logs.
 

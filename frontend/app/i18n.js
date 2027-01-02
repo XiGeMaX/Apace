@@ -177,6 +177,7 @@
     '内置 Go 客户端，通过 localtunnel 公共代理建立临时链接。': 'Built-in Go client using the localtunnel public proxy.',
     '内置 SSH 客户端，通过 serveo.net 建立临时链接。': 'Built-in SSH client using serveo.net.',
     '内置 SSH 客户端，通过 localhost.run 建立临时链接。': 'Built-in SSH client using localhost.run.',
+    '内置 SSH 客户端，通过 srv.us 建立临时链接。': 'Built-in SSH client using srv.us.',
     '内置核心': 'Built-in core',
     '托管核心': 'Managed core',
     '本地文件': 'Local file',
@@ -369,6 +370,7 @@
     '二维码': 'QR code',
     '{title} 二维码': '{title} QR code',
     '二维码在本地生成，不会上传给第三方。': 'The QR code is generated locally and never uploaded.',
+    '服务提供商': 'Service provider',
     '下载 PNG': 'Download PNG',
     '复制链接': 'Copy link'
   };

@@ -265,8 +265,8 @@ func TestBackupDataCreatesReadableSnapshot(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM providers`).Scan(&providers); err != nil {
 		t.Fatal(err)
 	}
-	if providers != 4 {
-		t.Fatalf("backup provider count = %d, want 4", providers)
+	if providers != 5 {
+		t.Fatalf("backup provider count = %d, want 5", providers)
 	}
 	var tunnelName string
 	if err := db.QueryRow(`SELECT name FROM tunnel_profiles LIMIT 1`).Scan(&tunnelName); err != nil {

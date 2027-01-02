@@ -1,11 +1,15 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -102,6 +106,119 @@ func TestSSHRunnerSupportsAnonymousKeyboardInteractiveAuth(t *testing.T) {
 	}
 }
 
+func TestSSHRunnerSrvUSUsesStableKeyAndReturnsURL(t *testing.T) {
+	host, port, requests, keys := startPublicKeyForwardTestServer(t)
+	keyPath := filepath.Join(t.TempDir(), "keys", "srv.us.key")
+	runner := SSHRunner{ProviderID: domain.ProviderSrvUS, Name: "srv.us", KeyPath: keyPath}
+	profile := domain.TunnelProfile{ID: "profile-srv-us", LocalURL: "http://127.0.0.1:8080"}
+	session, err := runner.Start(context.Background(), StartRequest{
+		Profile: profile,
+		Provider: domain.Provider{
+			ID:      domain.ProviderSrvUS,
+			SSHHost: host,
+			SSHPort: port,
+			SSHUser: "nomatch",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = session.Stop(ctx)
+	}()
+
+	select {
+	case key := <-keys:
+		if key.Type() != ssh.KeyAlgoED25519 {
+			t.Fatalf("authorized key type = %q, want %q", key.Type(), ssh.KeyAlgoED25519)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSH server did not receive a public key")
+	}
+
+	wantPort := runner.remoteForwardPort(profile)
+	select {
+	case request := <-requests:
+		if request.Address != "localhost" || request.Port != wantPort {
+			t.Fatalf(
+				"remote forward request = %s:%d, want localhost:%d",
+				request.Address,
+				request.Port,
+				wantPort,
+			)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSH server did not receive a tcpip-forward request")
+	}
+
+	timeout := time.NewTimer(2 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case event, ok := <-session.Events():
+			if !ok {
+				t.Fatal("SSH session ended before returning a public URL")
+			}
+			if event.Type == EventURL {
+				if event.URL != "https://apace-test.srv.us/" {
+					t.Fatalf("public URL = %q", event.URL)
+				}
+				info, err := os.Stat(keyPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if os.PathSeparator == '/' && info.Mode().Perm() != 0o600 {
+					t.Fatalf("SSH key mode = %o, want 600", info.Mode().Perm())
+				}
+				return
+			}
+		case <-timeout.C:
+			t.Fatal("SSH session did not return its public URL")
+		}
+	}
+}
+
+func TestLoadOrCreateSSHSignerPersistsStableKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys", "srv.us.key")
+	first, err := loadOrCreateSSHSigner(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := loadOrCreateSSHSigner(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first.PublicKey().Marshal(), second.PublicKey().Marshal()) {
+		t.Fatal("reloading the SSH key produced a different public key")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.PathSeparator == '/' && info.Mode().Perm() != 0o600 {
+		t.Fatalf("SSH key mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestSSHRunnerSrvUSRemoteForwardPortIsStablePerProfile(t *testing.T) {
+	runner := SSHRunner{ProviderID: domain.ProviderSrvUS}
+	first := runner.remoteForwardPort(domain.TunnelProfile{ID: "profile-a"})
+	again := runner.remoteForwardPort(domain.TunnelProfile{ID: "profile-a"})
+	other := runner.remoteForwardPort(domain.TunnelProfile{ID: "profile-b"})
+	if first == 0 || first != again {
+		t.Fatalf("srv.us forward port = %d then %d, want a stable non-zero port", first, again)
+	}
+	if first == other {
+		t.Fatalf("different profiles both used srv.us forward port %d", first)
+	}
+	serveo := SSHRunner{ProviderID: domain.ProviderServeo}
+	if got := serveo.remoteForwardPort(domain.TunnelProfile{ID: "profile-a"}); got != 80 {
+		t.Fatalf("Serveo forward port = %d, want 80", got)
+	}
+}
+
 func startForwardTestServer(t *testing.T) (string, int, <-chan forwardedPortRequest) {
 	t.Helper()
 	return startForwardTestServerWithConfig(t, &ssh.ServerConfig{NoClientAuth: true})
@@ -117,6 +234,141 @@ func startKeyboardInteractiveForwardTestServer(t *testing.T) (string, int, <-cha
 			return &ssh.Permissions{}, nil
 		},
 	})
+}
+
+func startPublicKeyForwardTestServer(
+	t *testing.T,
+) (string, int, <-chan forwardedPortRequest, <-chan ssh.PublicKey) {
+	t.Helper()
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make(chan ssh.PublicKey, 4)
+	config := &ssh.ServerConfig{
+		PublicKeyCallback: func(
+			_ ssh.ConnMetadata,
+			key ssh.PublicKey,
+		) (*ssh.Permissions, error) {
+			select {
+			case keys <- key:
+			default:
+			}
+			return &ssh.Permissions{}, nil
+		},
+	}
+	config.AddHostKey(signer)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = listener.Close()
+	})
+	host, portText, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan forwardedPortRequest, 1)
+	go func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go servePublicKeyForwardTestConnection(conn, config, requests)
+		}
+	}()
+	return host, port, requests, keys
+}
+
+func servePublicKeyForwardTestConnection(
+	conn net.Conn,
+	config *ssh.ServerConfig,
+	requests chan<- forwardedPortRequest,
+) {
+	defer conn.Close()
+	serverConn, channels, globalRequests, err := ssh.NewServerConn(conn, config)
+	if err != nil {
+		return
+	}
+	defer serverConn.Close()
+
+	sessionCh := make(chan ssh.Channel, 1)
+	go func() {
+		for newChannel := range channels {
+			if newChannel.ChannelType() != "session" {
+				_ = newChannel.Reject(ssh.UnknownChannelType, "session required")
+				continue
+			}
+			channel, sessionRequests, acceptErr := newChannel.Accept()
+			if acceptErr != nil {
+				continue
+			}
+			select {
+			case sessionCh <- channel:
+			default:
+				_ = channel.Close()
+				continue
+			}
+			go func() {
+				for request := range sessionRequests {
+					switch request.Type {
+					case "pty-req", "shell":
+						_ = request.Reply(true, nil)
+					default:
+						_ = request.Reply(false, nil)
+					}
+				}
+			}()
+		}
+	}()
+
+	var session ssh.Channel
+	for request := range globalRequests {
+		if request.Type != "tcpip-forward" {
+			if request.WantReply {
+				_ = request.Reply(false, nil)
+			}
+			continue
+		}
+		var payload forwardedPortRequest
+		if err := ssh.Unmarshal(request.Payload, &payload); err != nil {
+			if request.WantReply {
+				_ = request.Reply(false, nil)
+			}
+			continue
+		}
+		select {
+		case requests <- payload:
+		default:
+		}
+		if session == nil {
+			select {
+			case session = <-sessionCh:
+			case <-time.After(2 * time.Second):
+				if request.WantReply {
+					_ = request.Reply(false, nil)
+				}
+				continue
+			}
+		}
+		if err := request.Reply(true, nil); err != nil {
+			return
+		}
+		_, _ = session.Write([]byte(
+			fmt.Sprintf("%d: https://apace-test.srv.us/\r\n", payload.Port),
+		))
+	}
 }
 
 func startForwardTestServerWithConfig(

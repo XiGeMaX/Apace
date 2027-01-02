@@ -3,13 +3,20 @@ package provider
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xigemax/apace/internal/domain"
@@ -18,7 +25,9 @@ import (
 
 var sshURL = regexp.MustCompile(`https://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s]*)?`)
 
-const sshRemoteForwardAddress = "localhost:80"
+const sshDefaultRemoteForwardPort = 80
+
+var sshKeyMu sync.Mutex
 
 // tcpipForwardRequest 是 RFC 4254 §7.1 的 tcpip-forward 全局请求负载。
 type tcpipForwardRequest struct {
@@ -37,6 +46,7 @@ type forwardedTCPIPPayload struct {
 type SSHRunner struct {
 	ProviderID domain.ProviderID
 	Name       string
+	KeyPath    string
 }
 
 func (s SSHRunner) ID() domain.ProviderID {
@@ -98,21 +108,30 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		return nil, err
 	}
 	session := newSession(ctx)
+	auth := []ssh.AuthMethod{
+		// Serveo and localhost.run accept anonymous sessions through
+		// keyboard-interactive authentication with no credentials.
+		ssh.KeyboardInteractive(func(
+			_ string,
+			_ string,
+			questions []string,
+			_ []bool,
+		) ([]string, error) {
+			return make([]string, len(questions)), nil
+		}),
+	}
+	if s.ProviderID == domain.ProviderSrvUS {
+		signer, err := loadOrCreateSSHSigner(s.KeyPath)
+		if err != nil {
+			session.finish()
+			return nil, fmt.Errorf("%s SSH key: %w", s.Name, err)
+		}
+		auth = []ssh.AuthMethod{ssh.PublicKeys(signer)}
+	}
 	config := &ssh.ClientConfig{
 		User:    request.Provider.SSHUser,
 		Timeout: 15 * time.Second,
-		// Serveo and localhost.run accept anonymous sessions through
-		// keyboard-interactive authentication with no credentials.
-		Auth: []ssh.AuthMethod{
-			ssh.KeyboardInteractive(func(
-				_ string,
-				_ string,
-				questions []string,
-				_ []bool,
-			) ([]string, error) {
-				return make([]string, len(questions)), nil
-			}),
-		},
+		Auth:    auth,
 	}
 	if config.User == "" {
 		config.User = "apace"
@@ -135,10 +154,26 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		session.finish()
 		return nil, fmt.Errorf("requesting remote forward: forwarded-tcpip channel already handled")
 	}
+	session.setStopFunc(func() {
+		_ = client.Close()
+	})
+	var shell *sshShell
+	if s.ProviderID == domain.ProviderSrvUS {
+		// srv.us writes the public URL to an open shell session before it
+		// replies to tcpip-forward, so the session must exist first.
+		shell, err = openSSHShell(client)
+		if err != nil {
+			_ = client.Close()
+			session.finish()
+			return nil, fmt.Errorf("opening SSH session: %w", err)
+		}
+	}
+	forwardPort := s.remoteForwardPort(request.Profile)
+	forwardAddress := "localhost:" + strconv.FormatUint(uint64(forwardPort), 10)
 	ok, _, err := client.SendRequest(
 		"tcpip-forward",
 		true,
-		ssh.Marshal(&tcpipForwardRequest{Addr: "localhost", Port: 80}),
+		ssh.Marshal(&tcpipForwardRequest{Addr: "localhost", Port: forwardPort}),
 	)
 	if err != nil {
 		_ = client.Close()
@@ -150,20 +185,25 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		session.finish()
 		return nil, fmt.Errorf("requesting remote forward: tcpip-forward request denied by peer")
 	}
-	session.setStopFunc(func() {
-		_ = client.Close()
-	})
-	session.log("INFO", "SSH remote forwarding created at "+sshRemoteForwardAddress)
+	session.log("INFO", "SSH remote forwarding created at "+forwardAddress)
 
-	if !session.addWorker() {
-		_ = client.Close()
-		session.finish()
-		return nil, fmt.Errorf("SSH session could not start")
+	if shell == nil {
+		if err := s.startBanner(session, client); err != nil {
+			_ = client.Close()
+			session.finish()
+			return nil, err
+		}
+	} else {
+		if !session.addWorker() {
+			_ = client.Close()
+			session.finish()
+			return nil, fmt.Errorf("SSH session could not start")
+		}
+		go func() {
+			defer session.wg.Done()
+			s.readBanner(session, shell)
+		}()
 	}
-	go func() {
-		defer session.wg.Done()
-		s.readBanner(session, client)
-	}()
 	if !session.addWorker() {
 		_ = client.Close()
 		session.finish()
@@ -176,6 +216,22 @@ func (s SSHRunner) Start(ctx context.Context, request StartRequest) (Session, er
 		session.finish()
 	}()
 	return session, nil
+}
+
+func (s SSHRunner) startBanner(session *session, client *ssh.Client) error {
+	if !session.addWorker() {
+		return fmt.Errorf("SSH session could not start")
+	}
+	go func() {
+		defer session.wg.Done()
+		shell, err := openSSHShell(client)
+		if err != nil {
+			session.log("WARN", "Could not start the SSH session: "+err.Error())
+			return
+		}
+		s.readBanner(session, shell)
+	}()
+	return nil
 }
 
 func (s SSHRunner) connect(
@@ -224,23 +280,105 @@ func (s SSHRunner) connectionPorts(port int) []int {
 	return ports
 }
 
-func (s SSHRunner) readBanner(session *session, client *ssh.Client) {
+type sshShell struct {
+	session *ssh.Session
+	stdout  io.Reader
+	stderr  io.Reader
+}
+
+func openSSHShell(client *ssh.Client) (*sshShell, error) {
 	sshSession, err := client.NewSession()
 	if err != nil {
-		session.log("WARN", "Could not read the server link output: "+err.Error())
-		return
+		return nil, err
 	}
-	defer sshSession.Close()
 	stdout, _ := sshSession.StdoutPipe()
 	stderr, _ := sshSession.StderrPipe()
 	_ = sshSession.RequestPty("xterm-256color", 40, 120, ssh.TerminalModes{})
 	if err := sshSession.Shell(); err != nil {
-		session.log("WARN", "Could not start the SSH session: "+err.Error())
-		return
+		_ = sshSession.Close()
+		return nil, err
 	}
+	return &sshShell{session: sshSession, stdout: stdout, stderr: stderr}, nil
+}
+
+func (s SSHRunner) remoteForwardPort(profile domain.TunnelProfile) uint32 {
+	if s.ProviderID != domain.ProviderSrvUS {
+		return sshDefaultRemoteForwardPort
+	}
+	if profile.ID == "" {
+		return sshDefaultRemoteForwardPort
+	}
+	digest := fnv.New32a()
+	_, _ = digest.Write([]byte(profile.ID))
+	return 1 + digest.Sum32()%65535
+}
+
+func loadOrCreateSSHSigner(path string) (ssh.Signer, error) {
+	sshKeyMu.Lock()
+	defer sshKeyMu.Unlock()
+
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("SSH key path is empty")
+	}
+	signer, err := readSSHSigner(path)
+	if err == nil {
+		return signer, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("creating SSH key directory: %w", err)
+	}
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generating SSH key: %w", err)
+	}
+	block, err := ssh.MarshalPrivateKey(privateKey, "apace srv.us")
+	if err != nil {
+		return nil, fmt.Errorf("encoding SSH key: %w", err)
+	}
+	encoded := pem.EncodeToMemory(block)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return readSSHSigner(path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("creating SSH key: %w", err)
+	}
+	if _, err := file.Write(encoded); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("writing SSH key: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("closing SSH key: %w", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil && os.PathSeparator == '/' {
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("securing SSH key: %w", err)
+	}
+	return ssh.NewSignerFromKey(privateKey)
+}
+
+func readSSHSigner(path string) (ssh.Signer, error) {
+	encoded, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := ssh.ParsePrivateKey(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("parsing SSH key %s: %w", path, err)
+	}
+	return signer, nil
+}
+
+func (s SSHRunner) readBanner(session *session, shell *sshShell) {
+	defer shell.session.Close()
 	lines := make(chan string, 16)
-	go scanSSHLines(session.ctx, stdout, lines)
-	go scanSSHLines(session.ctx, stderr, lines)
+	go scanSSHLines(session.ctx, shell.stdout, lines)
+	go scanSSHLines(session.ctx, shell.stderr, lines)
 	timeout := time.NewTimer(30 * time.Second)
 	defer timeout.Stop()
 	var found bool
@@ -263,7 +401,7 @@ func (s SSHRunner) readBanner(session *session, client *ssh.Client) {
 			}
 		}
 	}
-	_ = sshSession.Wait()
+	_ = shell.session.Wait()
 }
 
 func (s SSHRunner) acceptForwarded(session *session, forwards <-chan ssh.NewChannel, local target) {

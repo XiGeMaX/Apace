@@ -11,7 +11,7 @@ app/app.css           L6 业务样式（只用 var(--…) / color-mix；断点�
 app/boot.js           首帧防闪（同步、在 <head>，CSP 不允许内联脚本）
 app/icons.js          IC.svg(name) → <svg class="i d">，每个 <path> 都带 pathLength="1"
 app/i18n.js           I18N：key = 源语言（中文）原文，英文查表；data-t / data-ta / data-tp
-app/qr.js             QR：byte 模式 · 纠错 M · 版本 1–40，本地生成（window.QR.draw）
+app/qr.js             QR：byte 模式 · 纠错 M · 版本 1–40；本地生成 1080×1350 品牌成品图
 app/app.js            window.APP / 状态 / api() / 渲染 / ACT 动作表 / 轮询 / SSE
 app/ui.js             L3 外壳 + L4 控件（rail+blob 弹簧、主题三切、Seg、.sw、sheet、confirm、toast、tip、pop）
 app/stage.js          画布舞台：10101010101 二进制点阵（3×5 点阵字模）+ 本机→公网 数据管道（KIT.Dots 34000）
@@ -19,7 +19,7 @@ app/start.js          KIT.boot()
 scripts/build.mjs     构建：拷 index.html / kit/ / app/ / public/ → dist/（给本地资源加 ?v=<VERSION>-<内容哈希>）
 scripts/serve.mjs     开发服务器：5173，静态伺服 + 代理 /ui-api、/wails → 127.0.0.1:8080
 tests/rules.test.mjs  node --test 静态检查（套件哈希、硬规则、i18n 覆盖、RPC 白名单、QR 黄金摘要）
-public/               图标等静态资源（拷到 dist/ 根）
+public/               图标、横排标志与服务商 logo（拷到 dist/ 根）
 ```
 
 ## 契约速查

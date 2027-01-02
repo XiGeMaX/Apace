@@ -269,6 +269,7 @@ test('QR：byte 模式矩阵稳定（黄金摘要）且尺寸符合版本公式'
   vm.createContext(sandbox);
   vm.runInContext(await read('app/qr.js'), sandbox);
   const QR = sandbox.window.QR;
+  assert.equal(typeof QR.draw, 'function');
   const cases = [
     ['http://localhost:3000', 25, '00c125ecdcc4534fce173776a94bc45ee84e341b'],
     ['https://design-preview.loca.lt', 29, '0ab9f6ca1dccd18eebaa1c8c6ac6041d9ccd721c'],
@@ -287,6 +288,37 @@ test('QR：byte 模式矩阵稳定（黄金摘要）且尺寸符合版本公式'
   assert.equal(at(0, 0), 1); assert.equal(at(0, 6), 1); assert.equal(at(3, 3), 1); assert.equal(at(1, 1), 0);
   assert.equal(at(0, n - 1), 1); assert.equal(at(n - 1, 0), 1); assert.equal(at(n - 8, 8), 1);
   for (let i = 8; i < n - 8; i += 2) assert.equal(at(6, i), 1, '时序线 ' + i);
+});
+
+test('QR：成品图带中心标志、横排字标、署名与全部服务商 logo', async () => {
+  const src = await read('app/qr.js');
+  const app = await js();
+  const svgAssets = [
+    'apace-logo.svg',
+    'apace-lockup-horizontal.svg',
+    'providers/cloudflare.svg',
+    'providers/localtunnel.svg',
+    'providers/serveo.svg',
+    'providers/localhost-run.svg'
+  ];
+  for (const asset of svgAssets) {
+    assert.match(await read('public/' + asset), /<svg\b/, asset + ' 不是有效 SVG');
+  }
+  assert.ok((await readFile(join(root, 'public', 'providers', 'srv-us.png'))).length > 0, '缺 srv.us logo');
+  assert.match(src, /apace-lockup-horizontal\.svg/);
+  assert.match(src, /XiGeMaX\/Apace/);
+  for (const path of [
+    'providers/cloudflare.svg',
+    'providers/localtunnel.svg',
+    'providers/serveo.svg',
+    'providers/localhost-run.svg',
+    'providers/srv-us.png'
+  ]) {
+    assert.ok(src.includes(path), '二维码服务商 logo 映射缺 ' + path);
+  }
+  assert.match(app, /btn\('qr'\)\.dataset\.pid = pid/);
+  assert.match(app, /width="1080" height="1350"/);
+  assert.match(app, /Promise\.resolve\(ready\)\.then\(function \(\) \{[\s\S]*toDataURL\('image\/png'\)/);
 });
 
 test('错误 toast 使用明确的高对比度前景色', async () => {

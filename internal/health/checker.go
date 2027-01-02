@@ -124,6 +124,7 @@ func allowedPublicURL(raw string) bool {
 		".serveousercontent.com",
 		".localhost.run",
 		".lhr.life",
+		".srv.us",
 	} {
 		if strings.HasSuffix(host, suffix) {
 			return true

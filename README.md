@@ -29,7 +29,7 @@
 
 ## 功能
 
-- **多服务商并行**：一条隧道配置可同时启用 Cloudflare Quick Tunnel、localtunnel、Serveo、localhost.run；每条路由有独立的公网地址、运行状态、健康分数和二维码。
+- **多服务商并行**：一条隧道配置可同时启用 Cloudflare Quick Tunnel、localtunnel、Serveo、localhost.run、srv.us；每条路由有独立的公网地址、运行状态、健康分数和二维码。
 - **本地 + 公网健康检查**：会话存活 30 分、本地目标 25 分、公网入口 35 分、公网延迟 ≤ 800 ms 10 分。`HEALTHY` 85–100，`USABLE` 60–84，`DEGRADED` 0–59；公网连续失败 3 次进入 `DEGRADED`。
 - **配置持久化**：名称、本地地址、服务商集合、健康检查路径与间隔保存在本地 SQLite，公网链接可以随时替换。
 - **静态 HTML 发布**：上传文件或文件夹生成独立 loopback 站点，上限 500 个文件、单文件 20 MiB、总计 100 MiB。
@@ -42,6 +42,7 @@
 | localtunnel | 内置 Go 客户端 | `*.loca.lt`、`*.localtunnel.me` |
 | Serveo | 内置 SSH 客户端 | `*.serveo.net`、`*.serveousercontent.com` |
 | localhost.run | 内置 SSH 客户端 | `*.localhost.run`、`*.lhr.life` |
+| srv.us | 内置 SSH 客户端 | `*.srv.us` |
 
 临时隧道没有 SLA；链接失效时以健康状态和运行日志为准。
 

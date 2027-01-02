@@ -44,9 +44,9 @@
   var page = 0;
   var F = null;                           // 当前 sheet 表单上下文
 
-  var ORDER = ['cloudflare', 'localtunnel', 'serveo', 'localhost.run'];
-  var PNAME = { cloudflare: 'Cloudflare', localtunnel: 'localtunnel', serveo: 'Serveo', 'localhost.run': 'localhost.run' };
-  var PMARK = { cloudflare: 'CF', localtunnel: 'LT', serveo: 'SV', 'localhost.run': 'LR' };
+  var ORDER = ['cloudflare', 'localtunnel', 'serveo', 'localhost.run', 'srv.us'];
+  var PNAME = { cloudflare: 'Cloudflare', localtunnel: 'localtunnel', serveo: 'Serveo', 'localhost.run': 'localhost.run', 'srv.us': 'srv.us' };
+  var PMARK = { cloudflare: 'CF', localtunnel: 'LT', serveo: 'SV', 'localhost.run': 'LR', 'srv.us': 'SU' };
 
   /* ══════════════════════════════════════════════════ 传输：web RPC / 桌面桥 */
   var WAILS_SERVICE = 'github.com/xigemax/apace/internal/uiapi.Facade';
@@ -385,6 +385,7 @@
     btn('checkRoute').setAttribute('data-tip', T('检查此服务商健康状态'));
     btn('copyUrl').hidden = !url; btn('copyUrl').dataset.key = url;
     btn('qr').hidden = !url; btn('qr').dataset.key = url;
+    btn('qr').dataset.pid = pid;
     btn('qr').dataset.name = t.name + ' · ' + PNAME[pid];
     btn('checkRoute').hidden = !(pOn && url && active); btn('checkRoute').dataset.key = t.id; btn('checkRoute').dataset.pid = pid; btn('checkRoute').dataset.run = (run && run.id) || '';
     btn('refreshRoute').hidden = !(enabled && pOn && pids(t).length > 1); btn('refreshRoute').dataset.key = t.id; btn('refreshRoute').dataset.pid = pid;
@@ -456,7 +457,8 @@
     cloudflare: '使用托管 cloudflared 核心的官方临时隧道。',
     localtunnel: '内置 Go 客户端，通过 localtunnel 公共代理建立临时链接。',
     serveo: '内置 SSH 客户端，通过 serveo.net 建立临时链接。',
-    'localhost.run': '内置 SSH 客户端，通过 localhost.run 建立临时链接。'
+    'localhost.run': '内置 SSH 客户端，通过 localhost.run 建立临时链接。',
+    'srv.us': '内置 SSH 客户端，通过 srv.us 建立临时链接。'
   };
   function coreModeLabel(m) {
     return m === 'BUILTIN' ? T('内置核心') : m === 'MANAGED' ? T('托管核心') : T('本地文件');
@@ -994,7 +996,7 @@
     F = { type: 'provider', id: id, draft: { endpoint: p.endpoint || '', coreMode: p.coreMode || 'BUILTIN', corePath: p.corePath || '', coreDownloadSource: p.coreDownloadSource || 'auto', sshHost: p.sshHost || '', sshPort: p.sshPort || 22, sshUser: p.sshUser || '', priority: p.priority || 0 } };
     var d = F.draft;
     var isCF = id === 'cloudflare';
-    var hasSSH = id === 'serveo' || id === 'localhost.run';
+    var hasSSH = id === 'serveo' || id === 'localhost.run' || id === 'srv.us';
     var sourceOptions = '<option value="auto">' + esc(T('自动（官方优先，失败时切换镜像）')) + '</option>';
     coreSources.forEach(function (source) {
       sourceOptions += '<option value="' + esc(source.id) + '">' + esc(source.name) + '</option>';
@@ -1203,13 +1205,14 @@
   }
 
   /* ══════════════════════════════════════════════════════════════ QR 弹窗 */
-  function openQr(url, name) {
+  function openQr(url, name, providerId) {
     name = name || T('隧道');
+    providerId = providerId || '';
     window.UI.openSheet(
       '<header class="sh-head"><h2 id="sheetTitle">' + esc(name) + '</h2>' +
         '<button type="button" class="sq h" data-close aria-label="' + esc(T('关闭')) + '">' + IC.svg('x') + '</button></header>' +
       '<div class="sh-body qr-body">' +
-        '<div class="qr-box"><canvas id="qrCv" width="440" height="440" role="img" aria-label="' + esc(T('{title} 二维码', { title: name })) + '"></canvas></div>' +
+        '<div class="qr-box"><canvas id="qrCv" width="1080" height="1350" role="img" aria-label="' + esc(T('{title} 二维码', { title: name })) + '"></canvas></div>' +
         '<p class="qr-url mono">' + esc(url) + '</p>' +
         '<p class="hint">' + esc(T('二维码在本地生成，不会上传给第三方。')) + '</p>' +
       '</div>' +
@@ -1217,7 +1220,19 @@
         '<button type="button" class="btn" data-act="qrDownload">' + esc(T('下载 PNG')) + '</button>' +
         '<button type="button" class="btn pri" data-cp="' + esc(url) + '">' + esc(T('复制链接')) + '</button>' +
       '</footer>', { center: true, focus: false });
-    window.QR.draw(el('qrCv'), url);
+    var cv = el('qrCv');
+    var options = {
+      provider: providerId,
+      providerName: PNAME[providerId] || providerId,
+      providerLabel: T('服务提供商'),
+      providerMark: PMARK[providerId] || ''
+    };
+    cv.dataset.url = url;
+    cv.dataset.provider = options.provider;
+    cv.dataset.providerName = options.providerName;
+    cv.dataset.providerLabel = options.providerLabel;
+    cv.dataset.providerMark = options.providerMark;
+    cv._qrReady = window.QR.draw(cv, url, options);
   }
 
   /* ══════════════════════════════════════════════════════════════ 动作表 */
@@ -1297,7 +1312,7 @@
     },
     copyUrl: function (t) { window.UI.copy(t.dataset.key || '').then(function (ok) { window.UI.toast(ok ? T('已复制公网链接') : T('剪贴板不可用'), ok ? 'ok' : 'err'); }); },
     openUrl: function (t) { api('OpenExternalURL', t.dataset.key || ''); },
-    qr: function (t) { openQr(t.dataset.key || '', t.dataset.name || ''); },
+    qr: function (t) { openQr(t.dataset.key || '', t.dataset.name || '', t.dataset.pid || ''); },
     checkRoute: function (t) {
       var key = 'health:' + t.dataset.key + ':' + t.dataset.pid;
       if (isBusy(key)) return;
@@ -1623,8 +1638,22 @@
     },
     qrDownload: function () {
       var cv = el('qrCv'); if (!cv) return;
-      var a = document.createElement('a');
-      a.href = cv.toDataURL('image/png'); a.download = 'apace-qr.png'; a.click();
+      var options = {
+        provider: cv.dataset.provider || '',
+        providerName: cv.dataset.providerName || '',
+        providerLabel: cv.dataset.providerLabel || '',
+        providerMark: cv.dataset.providerMark || ''
+      };
+      var ready = cv._qrReady || window.QR.draw(cv, cv.dataset.url || '', options);
+      Promise.resolve(ready).then(function () {
+        if (!el('qrCv')) return;
+        var a = document.createElement('a');
+        a.href = cv.toDataURL('image/png');
+        a.download = 'apace-qr.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      });
     }
   };
   window.ACT = ACT;
