@@ -33,8 +33,18 @@ html.hd { --host: #111820; }       /* 深色 ground，首帧脚本先写 html.hd
   --gsh: 0 10px 30px rgba(23, 35, 44, .10), 0 1px 3px rgba(23, 35, 44, .06);
   --scrim: rgba(18, 28, 35, .32);
   --tour-scrim: rgba(18, 28, 35, .32);
-  /* 二维码画布（始终深码浅底，保证任何主题下都能扫） */
+  /* 二维码成品图（始终浅色，不随界面主题变化） */
   --qr-fg: #10202b; --qr-bg: #ffffff;
+  --qr-canvas-hi: #f8fafb; --qr-canvas: #eaf0f3; --qr-canvas-lo: #e1e9ee;
+  --qr-card: #ffffff; --qr-frame: #f3f7f9;
+  --qr-ink: #17232c; --qr-muted: #53636e;
+  --qr-rule: rgba(23, 35, 44, .11); --qr-line: #d9e2e8;
+  --qr-blue: #2367c9; --qr-teal: #087a5b;
+  --qr-glow-blue: rgba(35, 103, 201, .13); --qr-glow-teal: rgba(8, 122, 91, .09);
+  --qr-grid: rgba(23, 35, 44, .07);
+  --qr-shadow: rgba(23, 35, 44, .18); --qr-shadow-soft: rgba(23, 35, 44, .11);
+  --qr-badge-shadow: rgba(23, 35, 44, .24);
+  --qr-font: "Avenir Next", "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
   /* 类别色（必须 6 位 hex） */
   --cat-a: #2367c9; --cat-b: #6c4fd8; --cat-c: #087a5b;
 }
@@ -58,5 +68,14 @@ html.hd { --host: #111820; }       /* 深色 ground，首帧脚本先写 html.hd
   --scrim: rgba(2, 7, 10, .62);
   --tour-scrim: rgba(2, 7, 10, .62);
   --qr-fg: #10202b; --qr-bg: #ffffff;
+  --qr-canvas-hi: #f8fafb; --qr-canvas: #eaf0f3; --qr-canvas-lo: #e1e9ee;
+  --qr-card: #ffffff; --qr-frame: #f3f7f9;
+  --qr-ink: #17232c; --qr-muted: #53636e;
+  --qr-rule: rgba(23, 35, 44, .11); --qr-line: #d9e2e8;
+  --qr-blue: #2367c9; --qr-teal: #087a5b;
+  --qr-glow-blue: rgba(35, 103, 201, .13); --qr-glow-teal: rgba(8, 122, 91, .09);
+  --qr-grid: rgba(23, 35, 44, .07);
+  --qr-shadow: rgba(23, 35, 44, .18); --qr-shadow-soft: rgba(23, 35, 44, .11);
+  --qr-badge-shadow: rgba(23, 35, 44, .24);
   --cat-a: #6ea8ff; --cat-b: #a78bff; --cat-c: #58d6ad;
 }

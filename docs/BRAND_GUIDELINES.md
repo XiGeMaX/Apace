@@ -156,4 +156,3 @@ node brand/logo/scripts/export-logos.mjs --check
 - 商标近似检索尚未执行；公开商用前应检索目标国家或地区的商标数据库，并做反向
   图片搜索。本规范不构成法律意见。
 - Pantone 与 CMYK 数值需在选定纸张和工艺后打样确认。
-- 现有 5 个探索方向保存在 `brand/logo-redesign/`；C 方向已完成正式化。

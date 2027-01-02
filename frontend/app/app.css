@@ -462,9 +462,9 @@ code, kbd { font-family: var(--mono) }
 .dl-row .btn { margin-left: auto }
 
 /* ══════════════════════════════════════════════════════════════ 17 · 二维码 */
-.qr-body { align-items: center; text-align: center; gap: 10px }
-.qr-box { padding: 10px; border-radius: 18px; background: var(--qr-bg); box-shadow: 0 0 0 .5px var(--line) }
-.qr-box canvas { display: block; width: min(300px, 68cqw); height: auto; aspect-ratio: 1 }
+.qr-body { align-items: center; text-align: center; gap: 12px }
+.qr-box { width: min(316px, 72cqw); padding: 8px; overflow: hidden; border-radius: 26px; background: var(--qr-canvas); box-shadow: 0 18px 46px var(--qr-shadow-soft), 0 0 0 .5px var(--line) }
+.qr-box canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; border-radius: 19px }
 .qr-url { max-width: 100%; font-size: 12px; color: var(--ink2); overflow-wrap: anywhere }
 
 /* ══════════════════════════════════════════════════════════════ 18 · 窄屏 */

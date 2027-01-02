@@ -1,6 +1,7 @@
 /* Apace · 本地二维码（byte 模式 · 纠错 M · 版本 1–40）
    不联网、不依赖第三方：GF(256) + Reed–Solomon + 8 种掩模评分都在本文件内。
-   用法：window.QR.draw(canvas, text)；颜色只从 CSS 变量读（--qr-fg / --qr-bg）。     */
+   用法：window.QR.draw(canvas, text, options)；返回绘制完成的 Promise。
+   品牌图与颜色只读本地 public 资源和 CSS 变量，二维码矩阵保持原样。              */
 (function (root) {
   'use strict';
 
@@ -289,32 +290,415 @@
     return fallback || '';
   }
 
-  /* 画到 canvas：整数缩放 + 4 模块静区，颜色取自 CSS 变量（深色主题下仍是可扫的深码浅底） */
-  function draw(canvas, text) {
-    if (!canvas || !canvas.getContext) return;
-    var m;
-    try { m = matrix(text == null ? '' : text); } catch (e) { return; }
-    var cs = root.getComputedStyle(canvas);
-    var fg = cssColor(cs, ['--qr-fg', '--ink']);
+  /* ───────────────────────────────────────────────────── 品牌成品图 */
+  var POSTER_W = 1080, POSTER_H = 1350;
+  var IMAGE_CACHE = {};
+  var PROVIDER_LOGOS = {
+    cloudflare: 'providers/cloudflare.svg',
+    localtunnel: 'providers/localtunnel.svg',
+    serveo: 'providers/serveo.svg',
+    'localhost.run': 'providers/localhost-run.svg',
+    'srv.us': 'providers/srv-us.png'
+  };
+  var PROVIDER_MARKS = {
+    cloudflare: 'CF', localtunnel: 'LT', serveo: 'SV', 'localhost.run': 'LR', 'srv.us': 'SU'
+  };
+
+  function assetUrl(path) {
+    var doc = root.document;
+    if (doc && doc.baseURI && typeof root.URL === 'function') {
+      try { return new root.URL(path, doc.baseURI).href; } catch (e) { /* 相对路径兜底 */ }
+    }
+    return path;
+  }
+
+  function loadImage(path) {
+    if (!path || typeof root.Image === 'undefined') return Promise.resolve(null);
+    var url = assetUrl(path);
+    if (IMAGE_CACHE[url]) return IMAGE_CACHE[url];
+    IMAGE_CACHE[url] = new Promise(function (resolve) {
+      var img = new root.Image();
+      img.decoding = 'async';
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { resolve(null); };
+      img.src = url;
+    });
+    return IMAGE_CACHE[url];
+  }
+
+  function roundPath(c, x, y, w, h, r) {
+    var q = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + q, y);
+    c.lineTo(x + w - q, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + q);
+    c.lineTo(x + w, y + h - q);
+    c.quadraticCurveTo(x + w, y + h, x + w - q, y + h);
+    c.lineTo(x + q, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - q);
+    c.lineTo(x, y + q);
+    c.quadraticCurveTo(x, y, x + q, y);
+    c.closePath();
+  }
+
+  function circle(c, x, y, r) {
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.closePath();
+  }
+
+  function trackedWidth(c, text, tracking) {
+    var chars = String(text).split(''), width = 0, i;
+    for (i = 0; i < chars.length; i++) {
+      width += c.measureText(chars[i]).width;
+      if (i < chars.length - 1) width += tracking;
+    }
+    return width;
+  }
+
+  function trackedText(c, text, x, baseline, tracking, center) {
+    var chars = String(text).split(''), widths = [], width = 0, i;
+    for (i = 0; i < chars.length; i++) {
+      widths[i] = c.measureText(chars[i]).width;
+      width += widths[i] + (i < chars.length - 1 ? tracking : 0);
+    }
+    var cur = center ? x - width / 2 : x;
+    c.textAlign = 'left';
+    for (i = 0; i < chars.length; i++) {
+      c.fillText(chars[i], cur, baseline);
+      cur += widths[i] + tracking;
+    }
+  }
+
+  function containImage(c, img, x, y, w, h) {
+    if (!img) return false;
+    var iw = img.naturalWidth || img.width || 1;
+    var ih = img.naturalHeight || img.height || 1;
+    var k = Math.min(w / iw, h / ih);
+    var dw = iw * k, dh = ih * k;
+    c.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    return true;
+  }
+
+  function palette(cs) {
     var bg = cssColor(cs, ['--qr-bg', '--sf']);
-    if (!fg || !bg) return;
+    return {
+      fg: cssColor(cs, ['--qr-fg', '--ink']),
+      bg: bg,
+      canvasHi: cssColor(cs, ['--qr-canvas-hi']) || bg,
+      canvas: cssColor(cs, ['--qr-canvas', '--host']) || bg,
+      canvasLo: cssColor(cs, ['--qr-canvas-lo']) || bg,
+      card: cssColor(cs, ['--qr-card']) || bg,
+      frame: cssColor(cs, ['--qr-frame']) || bg,
+      ink: cssColor(cs, ['--qr-ink', '--ink']),
+      muted: cssColor(cs, ['--qr-muted', '--ink2']),
+      rule: cssColor(cs, ['--qr-rule', '--line']),
+      line: cssColor(cs, ['--qr-line', '--line']),
+      blue: cssColor(cs, ['--qr-blue', '--blue']),
+      teal: cssColor(cs, ['--qr-teal', '--up']),
+      glowBlue: cssColor(cs, ['--qr-glow-blue']) || 'transparent',
+      glowTeal: cssColor(cs, ['--qr-glow-teal']) || 'transparent',
+      grid: cssColor(cs, ['--qr-grid']) || 'transparent',
+      shadow: cssColor(cs, ['--qr-shadow']) || 'transparent',
+      shadowSoft: cssColor(cs, ['--qr-shadow-soft']) || 'transparent',
+      badgeShadow: cssColor(cs, ['--qr-badge-shadow']) || 'transparent',
+      family: cssColor(cs, ['--qr-font']) || 'ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif'
+    };
+  }
+
+  function drawFallbackAppLogo(c, p, cx, cy, size) {
+    var u = size / 1024;
+    c.save();
+    roundPath(c, cx - 512 * u, cy - 512 * u, 1024 * u, 1024 * u, 224 * u);
+    c.fillStyle = p.blue;
+    c.fill();
+    c.translate(cx - 512 * u, cy - 512 * u);
+    c.scale(u, u);
+    c.translate(38.4, 38.4);
+    c.scale(3.7, 3.7);
+    c.strokeStyle = p.bg;
+    c.lineWidth = 24;
+    c.lineCap = 'round';
+    var ys = [44, 100, 156, 212];
+    for (var i = 0; i < ys.length; i++) {
+      c.beginPath();
+      c.moveTo(68, 128);
+      c.bezierCurveTo(108, 128, 114, ys[i], 156, ys[i]);
+      c.lineTo(208, ys[i]);
+      c.stroke();
+    }
+    roundPath(c, 36, 98, 60, 60, 17);
+    c.fillStyle = p.bg;
+    c.fill();
+    c.restore();
+  }
+
+  function drawProvider(c, p, options, img) {
+    var name = String(options.providerName || '').trim();
+    if (!name) return;
+    var label = String(options.providerLabel || '').trim().toUpperCase();
+    var family = p.family;
+    var labelFont = '650 15px ' + family;
+    var nameFont = '650 31px ' + family;
+    c.font = labelFont;
+    var labelW = label ? trackedWidth(c, label, 1.8) : 0;
+    c.font = nameFont;
+    var nameW = c.measureText(name).width;
+    var textW = Math.max(labelW, nameW);
+    var logoBox = 60, gap = 16;
+    var innerW = logoBox + gap + textW;
+    var pillW = Math.max(430, Math.min(700, Math.ceil(innerW + 68)));
+    var pillX = (POSTER_W - pillW) / 2, pillY = 1192, pillH = 94;
+    var contentX = (POSTER_W - innerW) / 2;
+    var logoX = contentX, logoY = pillY + 17;
+    var textX = logoX + logoBox + gap;
+
+    c.save();
+    c.shadowColor = p.shadowSoft;
+    c.shadowBlur = 18;
+    c.shadowOffsetY = 5;
+    roundPath(c, pillX, pillY, pillW, pillH, pillH / 2);
+    c.fillStyle = p.bg;
+    c.fill();
+    c.restore();
+    roundPath(c, pillX, pillY, pillW, pillH, pillH / 2);
+    c.strokeStyle = p.rule;
+    c.lineWidth = 1.5;
+    c.stroke();
+
+    roundPath(c, logoX, logoY, logoBox, logoBox, 18);
+    c.fillStyle = p.frame;
+    c.fill();
+    c.strokeStyle = p.line;
+    c.lineWidth = 1.2;
+    c.stroke();
+
+    if (!containImage(c, img, logoX + 11, logoY + 11, logoBox - 22, logoBox - 22)) {
+      var mark = options.providerMark || PROVIDER_MARKS[options.provider] ||
+        name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase();
+      c.font = '750 18px ' + family;
+      c.textAlign = 'center';
+      c.fillStyle = p.blue;
+      c.fillText(mark || 'AP', logoX + logoBox / 2, logoY + 37);
+    }
+
+    if (label) {
+      c.font = labelFont;
+      c.fillStyle = p.muted;
+      trackedText(c, label, textX, pillY + 35, 1.8, false);
+      c.font = nameFont;
+      c.fillStyle = p.ink;
+      c.textAlign = 'left';
+      c.fillText(name, textX, pillY + 72);
+    } else {
+      c.font = nameFont;
+      c.fillStyle = p.ink;
+      c.textAlign = 'left';
+      c.fillText(name, textX, pillY + 59);
+    }
+  }
+
+  function drawPoster(c, m, p, art, options) {
+    var cardX = 54, cardY = 44, cardW = 972, cardH = 1262, cardR = 56;
+    var frameX = 168, frameY = 128, frameW = 744, frameR = 54;
+    var tileX = 206, tileY = 166, tileW = 668, tileR = 32;
+
+    c.save();
+    c.clearRect(0, 0, POSTER_W, POSTER_H);
+    c.fillStyle = p.canvas;
+    c.fillRect(0, 0, POSTER_W, POSTER_H);
+
+    var back = c.createLinearGradient(0, 0, POSTER_W, POSTER_H);
+    back.addColorStop(0, p.canvasHi);
+    back.addColorStop(.55, p.canvas);
+    back.addColorStop(1, p.canvasLo);
+    c.fillStyle = back;
+    c.fillRect(0, 0, POSTER_W, POSTER_H);
+
+    c.save();
+    var blueGlow = c.createRadialGradient(70, 20, 0, 70, 20, 620);
+    blueGlow.addColorStop(0, p.glowBlue);
+    blueGlow.addColorStop(1, 'transparent');
+    c.fillStyle = blueGlow;
+    c.fillRect(0, 0, POSTER_W, POSTER_H);
+    var tealGlow = c.createRadialGradient(1040, 1320, 0, 1040, 1320, 560);
+    tealGlow.addColorStop(0, p.glowTeal);
+    tealGlow.addColorStop(1, 'transparent');
+    c.fillStyle = tealGlow;
+    c.fillRect(0, 0, POSTER_W, POSTER_H);
+    c.restore();
+
+    c.save();
+    c.strokeStyle = p.rule;
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.arc(1084, -24, 330, 0, Math.PI * 2);
+    c.stroke();
+    c.beginPath();
+    c.arc(-24, 1376, 286, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+
+    c.fillStyle = p.grid;
+    for (var gx = 24; gx < POSTER_W; gx += 36) {
+      for (var gy = 24; gy < POSTER_H; gy += 36) c.fillRect(gx, gy, 2, 2);
+    }
+
+    c.save();
+    c.shadowColor = p.shadow;
+    c.shadowBlur = 62;
+    c.shadowOffsetY = 22;
+    roundPath(c, cardX, cardY, cardW, cardH, cardR);
+    c.fillStyle = p.card;
+    c.fill();
+    c.restore();
+
+    c.save();
+    roundPath(c, cardX, cardY, cardW, cardH, cardR);
+    c.clip();
+    var cardLight = c.createRadialGradient(170, 90, 0, 170, 90, 590);
+    cardLight.addColorStop(0, p.glowBlue);
+    cardLight.addColorStop(1, 'transparent');
+    c.fillStyle = cardLight;
+    c.fillRect(cardX, cardY, cardW, cardH);
+    var cardCool = c.createLinearGradient(0, 840, 0, cardY + cardH);
+    cardCool.addColorStop(0, 'transparent');
+    cardCool.addColorStop(1, p.frame);
+    c.fillStyle = cardCool;
+    c.fillRect(cardX, cardY, cardW, cardH);
+    c.restore();
+
+    roundPath(c, cardX, cardY, cardW, cardH, cardR);
+    c.strokeStyle = p.rule;
+    c.lineWidth = 1.5;
+    c.stroke();
+
+    roundPath(c, 519, 94, 31, 6, 3);
+    c.fillStyle = p.blue;
+    c.fill();
+    circle(c, 563, 97, 3);
+    c.fillStyle = p.teal;
+    c.fill();
+
+    var frame = c.createLinearGradient(frameX, frameY, frameX + frameW, frameY + frameW);
+    frame.addColorStop(0, p.frame);
+    frame.addColorStop(1, p.bg);
+    roundPath(c, frameX, frameY, frameW, frameW, frameR);
+    c.fillStyle = frame;
+    c.fill();
+    c.strokeStyle = p.rule;
+    c.lineWidth = 1.5;
+    c.stroke();
+
+    c.save();
+    c.shadowColor = p.shadowSoft;
+    c.shadowBlur = 28;
+    c.shadowOffsetY = 11;
+    roundPath(c, tileX, tileY, tileW, tileW, tileR);
+    c.fillStyle = p.bg;
+    c.fill();
+    c.restore();
 
     var quiet = 4, total = m.size + quiet * 2;
-    var W = canvas.width, H = canvas.height;
-    var s = Math.max(1, Math.floor(Math.min(W, H) / total));
-    var ox = Math.floor((W - s * total) / 2), oy = Math.floor((H - s * total) / 2);
-    var c = canvas.getContext('2d');
-    if (!c) return;
-    c.clearRect(0, 0, W, H);
-    c.fillStyle = bg;
-    if (typeof c.roundRect === 'function') { c.beginPath(); c.roundRect(0, 0, W, H, W * .06); c.fill(); }
-    else c.fillRect(0, 0, W, H);
-    c.fillStyle = fg;
-    for (var r = 0; r < m.size; r++) {
-      for (var q = 0; q < m.size; q++) {
-        if (m.bits[r * m.size + q]) c.fillRect(ox + (q + quiet) * s, oy + (r + quiet) * s, s, s);
+    var module = Math.max(1, Math.floor(tileW / total));
+    var used = module * total;
+    var qx = tileX + Math.floor((tileW - used) / 2);
+    var qy = tileY + Math.floor((tileW - used) / 2);
+    c.fillStyle = p.fg;
+    for (var row = 0; row < m.size; row++) {
+      for (var col = 0; col < m.size; col++) {
+        if (m.bits[row * m.size + col]) {
+          c.fillRect(qx + (col + quiet) * module, qy + (row + quiet) * module, module, module);
+        }
       }
     }
+
+    var cx = POSTER_W / 2, cy = tileY + tileW / 2;
+    var badge = m.size <= 25 ? 116 : 140;
+    var badgeR = badge * 36 / 140;
+    var logoSize = badge - 36;
+    c.save();
+    c.shadowColor = p.badgeShadow;
+    c.shadowBlur = 22;
+    c.shadowOffsetY = 7;
+    roundPath(c, cx - badge / 2, cy - badge / 2, badge, badge, badgeR);
+    c.fillStyle = p.bg;
+    c.fill();
+    c.restore();
+    roundPath(c, cx - badge / 2, cy - badge / 2, badge, badge, badgeR);
+    c.strokeStyle = p.line;
+    c.lineWidth = 1.5;
+    c.stroke();
+    if (!containImage(c, art.logo, cx - logoSize / 2, cy - logoSize / 2, logoSize, logoSize)) {
+      drawFallbackAppLogo(c, p, cx, cy, logoSize);
+    }
+
+    c.strokeStyle = p.rule;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(282, 925);
+    c.lineTo(512, 925);
+    c.moveTo(568, 925);
+    c.lineTo(798, 925);
+    c.stroke();
+    circle(c, 540, 925, 11);
+    c.strokeStyle = p.rule;
+    c.stroke();
+    circle(c, 540, 925, 4.8);
+    c.fillStyle = p.blue;
+    c.fill();
+
+    if (art.lockup) {
+      var lockW = 520, lockH = lockW * 204 / 744;
+      var nw = art.lockup.naturalWidth || 800, nh = art.lockup.naturalHeight || 256;
+      c.drawImage(
+        art.lockup,
+        28 * nw / 800, 8 * nh / 256, 744 * nw / 800, 204 * nh / 256,
+        (POSTER_W - lockW) / 2, 966, lockW, lockH
+      );
+    } else {
+      c.font = '700 74px ' + p.family;
+      c.fillStyle = p.ink;
+      c.textAlign = 'center';
+      c.fillText('apace', cx, 1060);
+    }
+
+    c.font = '600 29px ' + p.family;
+    c.fillStyle = p.muted;
+    trackedText(c, 'XiGeMaX/Apace', cx, 1164, 4.2, true);
+    drawProvider(c, p, options, art.provider);
+    c.restore();
+  }
+
+  /* 画到 canvas：固定 1080×1350 成品图；二维码仍整数缩放并保留 4 模块静区 */
+  function draw(canvas, text, options) {
+    if (!canvas || !canvas.getContext || !root.getComputedStyle) return Promise.resolve();
+    options = options || {};
+    var m;
+    try { m = matrix(text == null ? '' : text); } catch (e) { return Promise.resolve(); }
+    var cs = root.getComputedStyle(canvas);
+    var p = palette(cs);
+    if (!p.fg || !p.bg) return Promise.resolve();
+    var c = canvas.getContext('2d');
+    if (!c) return Promise.resolve();
+
+    if (canvas.width !== POSTER_W || canvas.height !== POSTER_H) {
+      canvas.width = POSTER_W;
+      canvas.height = POSTER_H;
+    }
+    var token = (canvas.__qrToken || 0) + 1;
+    canvas.__qrToken = token;
+    drawPoster(c, m, p, {}, options);
+
+    var providerPath = PROVIDER_LOGOS[options.provider] || '';
+    return Promise.all([
+      loadImage('apace-logo.svg'),
+      loadImage('apace-lockup-horizontal.svg'),
+      providerPath ? loadImage(providerPath) : Promise.resolve(null)
+    ]).then(function (images) {
+      if (canvas.__qrToken !== token) return;
+      drawPoster(c, m, p, { logo: images[0], lockup: images[1], provider: images[2] }, options);
+    });
   }
 
   root.QR = { draw: draw, matrix: matrix };

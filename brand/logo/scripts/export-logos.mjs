@@ -310,6 +310,7 @@ await writeFile(
         "cmd/apace-desktop/rsrc_windows_amd64.syso",
         "cmd/apace-desktop/rsrc_windows_arm64.syso",
         "scripts/package-release.sh",
+        ".github/scripts/package-fnos.sh",
         "frontend/public/apace-logo.svg",
         "frontend/public/favicon.svg",
         "frontend/public/favicon.ico",

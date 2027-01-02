@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title description">
-  <title id="title">Apace concept B — Open Frame</title>
-  <desc id="description">A rounded square frame opens at the upper right and its side rail flows into a fused knob.</desc>
-  <path d="M128 50 H86 A40 40 0 0 0 46 90 V166 A40 40 0 0 0 86 206 H162 A40 40 0 0 0 202 166 V112" fill="none" stroke="#111111" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M188 114 V107.42 A7 7 0 0 0 185.9 102.43 A23 23 0 1 1 218.1 102.43 A7 7 0 0 0 216 107.42 V114 Z" fill="#111111"/>
-</svg>
