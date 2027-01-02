@@ -276,6 +276,20 @@ test('Cloudflare 卡片提供独立核心安装/更新按钮，下载源可手�
   assert.match(src, /input\.coreDownloadSource = el\('pCoreSource'\)\.value/);
 });
 
+test('路由故障文案只在 ERROR 状态显示，历史健康错误不误报', async () => {
+  const src = await js();
+  const start = src.indexOf('function fillRoute(');
+  const end = src.indexOf('\n  function fillTunnel(', start);
+  assert.ok(start >= 0 && end > start, '找不到 fillRoute');
+  const body = src.slice(start, end);
+  assert.equal(/else if \(run && run\.lastError\)/.test(body), false, '不能用 lastError 直接判定启动失败');
+  const errIdx = body.indexOf("run.state === 'ERROR'");
+  const faultIdx = body.indexOf('此路由无法启动或保持连接。');
+  const stoppingIdx = body.indexOf("run.state === 'STOPPING'");
+  assert.ok(errIdx >= 0 && errIdx < faultIdx && faultIdx < stoppingIdx, '故障文案必须只在 ERROR 分支');
+  assert.match(body, /run\.state === 'STOPPED' \|\| run\.state === 'INTERRUPTED'/);
+});
+
 /* ───────────────────────────────────────────── 按钮对齐基线（2026-12 审查的回归守卫） */
 test('动作簇间距、开关中心线、忙碌/禁用态与窄屏换行的对齐基线', async () => {
   const c = await css();

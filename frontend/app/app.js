@@ -350,21 +350,33 @@
     put1(row.querySelector('.rt-state'), 'text', state);
 
     var url = (pOn && enabled && active && run && run.publicUrl) ? run.publicUrl : '';
+    var lastError = run && run.lastError ? run.lastError : '';
     var html;
     if (url) {
       html = '<button type="button" class="lnk mono" data-act="openUrl" data-key="' + esc(url) + '" title="' + esc(url) + '">' +
         '<span class="u">' + esc(dispUrl(url, 46)) + '</span>' + IC.svg('ext') + '</button>';
+    } else if (!pOn) {
+      html = '<span class="pending">' + T('服务商已停用') + '</span>';
+    } else if (!enabled) {
+      html = '<span class="pending">' + T('隧道已停用') + '</span>';
     } else if (run && run.state === 'STARTING') {
       html = '<span class="pending"><svg class="i spin1" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 3a9 9 0 1 0 9 9"/></svg>' + T('等待服务商链接') + '</span>';
-    } else if (run && run.lastError) {
-      html = '<span class="fault">' + T('此路由无法启动或保持连接。') + '</span>';
+    } else if (run && run.state === 'ERROR') {
+      html = '<span class="fault"' + (lastError ? ' title="' + esc(lastError) + '"' : '') + '>' + T('此路由无法启动或保持连接。') + '</span>';
+    } else if (run && run.state === 'STOPPING') {
+      html = '<span class="pending">' + T('停止中') + '</span>';
+    } else if (run && (run.state === 'STOPPED' || run.state === 'INTERRUPTED')) {
+      html = '<span class="pending">' + T('等待启动') + '</span>';
+    } else if (run && active) {
+      html = '<span class="pending"' + (lastError ? ' title="' + esc(lastError) + '"' : '') + '>' + T('等待服务商链接') + '</span>';
     } else {
-      html = '<span class="pending">' + (enabled ? T('尚未创建入口') : T('隧道已停用')) + '</span>';
+      html = '<span class="pending">' + T('尚未创建入口') + '</span>';
     }
     put1(row.querySelector('.rt-url'), 'html', html);
 
     put1(row.querySelector('.rt-score'), 'text', run && run.healthScore != null ? String(run.healthScore) : '—');
     put1(row.querySelector('.rt-hl'), 'text', pOn ? (healthLabel(run && run.healthState) + (run && run.lastHealthAt ? ' · ' + relTime(run.lastHealthAt) : '')) : '');
+    put1(row.querySelector('.rt-hl'), 'title', pOn && lastError ? lastError : '');
 
     var btn = function (act) { return row.querySelector('[data-act="' + act + '"]'); };
     btn('copyUrl').setAttribute('data-tip', T('复制此服务商链接'));
