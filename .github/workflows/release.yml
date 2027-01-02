@@ -20,6 +20,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.value }}
+      fnos_version: ${{ steps.version.outputs.fnos_version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,7 +57,16 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION ${version}"
             exit 1
           fi
+          if [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]]; then
+            fnos_version="${version}"
+          elif [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-.+$ ]]; then
+            fnos_version="${version%%-*}-${GITHUB_RUN_NUMBER}"
+          else
+            echo "VERSION must be MAJOR.MINOR.PATCH with an optional prerelease suffix: ${version}" >&2
+            exit 1
+          fi
           echo "value=${version}" >> "${GITHUB_OUTPUT}"
+          echo "fnos_version=${fnos_version}" >> "${GITHUB_OUTPUT}"
 
       - name: Verify repository version metadata
         run: go test ./internal/version
@@ -70,6 +80,10 @@ jobs:
       - name: Build frontend
         run: pnpm --dir frontend build
 
+      - name: Verify platform isolation
+        shell: bash
+        run: bash .github/scripts/check-platform-isolation.sh all
+
       - name: Run Go tests
         run: go test -race -tags purego ./...
 
@@ -79,8 +93,8 @@ jobs:
       - name: Run Go vet
         run: go vet -tags purego ./...
 
-  package-native:
-    name: Package macOS and Windows
+  package-macos:
+    name: Package macOS
     needs: validate
     runs-on: macos-15
     timeout-minutes: 30
@@ -117,10 +131,13 @@ jobs:
       - name: Build frontend
         run: pnpm --dir frontend build
 
-      - name: Build macOS and Windows release files
+      - name: Test macOS platform adapters
+        run: go test -tags purego ./internal/config ./cmd/apace-desktop
+
+      - name: Build macOS release files
         shell: bash
         env:
-          TARGETS: darwin/amd64 darwin/arm64 windows/386 windows/amd64 windows/arm64
+          TARGETS: darwin/amd64 darwin/arm64
           CREATE_CHECKSUMS: "0"
         run: |
           set -euo pipefail
@@ -129,44 +146,102 @@ jobs:
           BUILD_DATE="$(git log -1 --format=%cI)" \
             bash scripts/package-release.sh
 
-      - name: Validate native packages
+      - name: Validate macOS packages
         shell: bash
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
-          for target in darwin/amd64 darwin/arm64 windows/386 windows/amd64 windows/arm64; do
-            goos="${target%/*}"
-            goarch="${target#*/}"
-            package="dist/release/apace_${version}_${goos}_${goarch}"
-            case "$goos" in
-              darwin)
-                package="${package}.dmg"
-                hdiutil verify "$package" >/dev/null
-                mount_dir="$(mktemp -d)"
-                hdiutil attach "$package" -nobrowse -readonly -mountpoint "$mount_dir" >/dev/null
-                test -f "$mount_dir/Apace.app/Contents/Resources/apace.icns"
-                test "$(plutil -extract CFBundleIconFile raw "$mount_dir/Apace.app/Contents/Info.plist")" = "apace.icns"
-                test "$(plutil -extract CFBundleDisplayName raw "$mount_dir/Apace.app/Contents/Info.plist")" = "Apace"
-                test -L "$mount_dir/Applications"
-                test "$(readlink "$mount_dir/Applications")" = "/Applications"
-                codesign --verify --deep --strict --verbose=2 "$mount_dir/Apace.app"
-                hdiutil detach "$mount_dir" >/dev/null
-                ;;
-              windows)
-                package="${package}.exe"
-                file_output="$(file "$package")"
-                objdump_output="$(objdump -h "$package")"
-                grep -q 'PE32' <<<"$file_output"
-                grep -q '\.rsrc' <<<"$objdump_output"
-                ;;
-            esac
+          for goarch in amd64 arm64; do
+            package="dist/release/apace_${version}_darwin_${goarch}.dmg"
             test -s "$package"
+            hdiutil verify "$package" >/dev/null
+            mount_dir="$(mktemp -d)"
+            hdiutil attach "$package" -nobrowse -readonly -mountpoint "$mount_dir" >/dev/null
+            test -f "$mount_dir/Apace.app/Contents/Resources/apace.icns"
+            test "$(plutil -extract CFBundleIconFile raw "$mount_dir/Apace.app/Contents/Info.plist")" = "apace.icns"
+            test "$(plutil -extract CFBundleDisplayName raw "$mount_dir/Apace.app/Contents/Info.plist")" = "Apace"
+            test -L "$mount_dir/Applications"
+            test "$(readlink "$mount_dir/Applications")" = "/Applications"
+            codesign --verify --deep --strict --verbose=2 "$mount_dir/Apace.app"
+            hdiutil detach "$mount_dir" >/dev/null
           done
 
-      - name: Upload macOS and Windows artifacts
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-macos-windows
+          name: release-macos
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  package-windows:
+    name: Package Windows
+    needs: validate
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.11.1
+          package-manager-cache: false
+
+      - name: Enable pnpm
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
+
+      - name: Install frontend dependencies
+        run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm --dir frontend build
+
+      - name: Test Windows platform adapters
+        run: go test -tags purego ./internal/config ./cmd/apace-desktop
+
+      - name: Build Windows release files
+        env:
+          TARGETS: windows/386 windows/amd64 windows/arm64
+          CREATE_CHECKSUMS: "0"
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)" \
+          COMMIT="${GITHUB_SHA}" \
+          BUILD_DATE="$(git log -1 --format=%cI)" \
+            bash scripts/package-release.sh
+
+      - name: Validate Windows executables
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          for arch in 386 amd64 arm64; do
+            package="dist/release/apace_${version}_windows_${arch}.exe"
+            test -s "$package"
+            go run scripts/verify_windows_exe.go "$package" "$arch"
+          done
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
           path: dist/release/*
           if-no-files-found: error
           retention-days: 7
@@ -311,7 +386,7 @@ jobs:
     permissions:
       contents: read
     with:
-      version: ${{ needs.validate.outputs.version }}
+      version: ${{ needs.validate.outputs.fnos_version }}
 
   package-fnos:
     name: Package signed fnOS FPK
@@ -363,7 +438,7 @@ jobs:
       - name: Package signed fnOS FPK
         shell: bash
         env:
-          FNOS_VERSION: ${{ needs.validate.outputs.version }}
+          FNOS_VERSION: ${{ needs.validate.outputs.fnos_version }}
           FNOS_SIGNING_KEY_B64: ${{ secrets.FNOS_SIGNING_KEY_B64 }}
           FNOS_SIGNING_CERT_B64: ${{ secrets.FNOS_SIGNING_CERT_B64 }}
         run: |
@@ -411,7 +486,9 @@ jobs:
   publish:
     name: Publish GitHub release
     needs:
-      - package-native
+      - validate
+      - package-macos
+      - package-windows
       - package-linux
       - package-fnos
     environment: release
@@ -420,6 +497,11 @@ jobs:
     permissions:
       contents: write # create the GitHub release and upload assets
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -454,6 +536,40 @@ jobs:
           sha256sum -- "${checksum_files[@]}" >SHA256SUMS
           sha256sum --check SHA256SUMS
 
+      - name: Build release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          FNOS_VERSION: ${{ needs.validate.outputs.fnos_version }}
+          DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || 'xigemax' }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          ghcr_image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          dockerhub_image="docker.io/${DOCKERHUB_NAMESPACE,,}/apace"
+          sed \
+            -e "s/{{VERSION}}/${RELEASE_VERSION}/g" \
+            -e "s/{{FNOS_VERSION}}/${FNOS_VERSION}/g" \
+            -e "s/{{TAG}}/${tag}/g" \
+            -e "s|{{REPOSITORY}}|${GITHUB_REPOSITORY}|g" \
+            -e "s|{{GHCR_IMAGE}}|${ghcr_image}|g" \
+            -e "s|{{DOCKERHUB_IMAGE}}|${dockerhub_image}|g" \
+            .github/release-notes/download-guide.md > release-guide.md
+
+          generated_notes="$(
+            gh api \
+              "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              --field "tag_name=${tag}" \
+              --jq .body
+          )"
+
+          {
+            cat release-guide.md
+            printf '\n---\n\n## 本版变更\n\n'
+            printf '%s\n' "${generated_notes}"
+          } > release-notes.md
+
       - name: Publish release
         shell: bash
         env:
@@ -464,13 +580,17 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" release-artifacts/* \
               --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --notes-file release-notes.md
             if [[ "$PRERELEASE" == "true" ]]; then
               gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease
             fi
           else
             gh release create "$GITHUB_REF_NAME" release-artifacts/* \
               --repo "$GITHUB_REPOSITORY" \
-              --generate-notes \
+              --title "Apace ${GITHUB_REF_NAME}" \
+              --notes-file release-notes.md \
               --verify-tag \
               --prerelease="$PRERELEASE"
           fi

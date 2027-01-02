@@ -26,7 +26,7 @@ Apace 目前没有账户或工作区模型：桌面、Web、Docker 与 fnOS 共�
 
 1. **共享行为只有一份实现。** 隧道编排、服务商协议、健康检查、Webhook、变量渲染、备份恢复、数据校验、错误语义和存储迁移由共享核心拥有，平台适配层不得复制或改写。
 2. **隔离发生在依赖边界。** 平台代码不仅要放在独立文件中，还不能被不包含该平台的构建图导入。默认 `go build ./...` 与 `go test ./...` 不得编译 `internal/fnos` 或 `cmd/apace-fnos`。
-3. **能力必须显式声明。** 调用方通过稳定的能力标识判断功能是否支持，不从操作系统、CPU 架构、视口宽度或产品名称猜测。平台差异必须由入口组装时传入的显式选项表达，例如 `webui.Options{BasePath, Gateway}`，不能在共享包里散落 `runtime.GOOS` 或 `os.Getenv("TRIM_*")` 判断。
+3. **能力必须显式声明。** 调用方通过稳定的能力标识判断功能是否支持，不从操作系统、CPU 架构、视口宽度或产品名称猜测。平台差异必须由编译期选择的适配文件或构建标签表达，不能在共享业务包里散落 `runtime.GOOS` 或 `os.Getenv("TRIM_*")` 功能分支。`runtime.GOOS` 只允许用于报告系统属性或查询静态映射表，例如 `system.os` 和 `cloudflareAssetName`。
 4. **合同优先于实现。** 平台适配器先实现共享合同，再接入平台入口；共享合同不得因某个平台而改变字段含义。Web API、OpenAPI、MCP 工具、备份格式和错误信封在所有平台保持同一结构。
 5. **不支持必须可预测。** 缺少能力时不得静默降级到另一个平台路径，不得伪造成功，也不得部分写入数据。例如 fnOS 网关不代理 `/api` 与 `/mcp`，这些路径必须稳定返回 404，而不是回退到静态页面或暴露到网关。
 6. **兼容性必须在边界上证明。** “能够交叉编译”不等于兼容；至少要在目标运行形态上执行合同测试、构建测试或安装验证，见“验证与发布门槛”。
@@ -37,7 +37,7 @@ Apace 目前没有账户或工作区模型：桌面、Web、Docker 与 fnOS 共�
 
 `internal/app`、`internal/domain`、`internal/store`、`internal/provider`、`internal/health`、`internal/webhook`、`internal/variables`、`internal/staticweb`、`internal/token`、`internal/config`、`internal/api/http`、`internal/uiapi` 与 `internal/webui` 属于共享核心。共享核心只能表达跨平台都成立的概念，不能读取 fnOS 运行时变量、安装目录、Socket 路径或 Wails 桥。
 
-共享核心需要宿主信息时，应由入口把信息作为参数或接口注入。例如 Web 服务的前缀与嵌入形态由入口通过 `webui.Options` 传入，共享包内不出现 `if fnos` 式分支；生命周期、Socket 监听和 `TRIM_*` 环境变量全部留在 `internal/fnos`。
+共享核心需要宿主信息时，应由入口把信息作为参数或接口注入。`internal/webui` 只提供通用的 `Handler()`，前缀路由、同源 authority 转换、iframe 响应头、`/api` 与 `/mcp` 屏蔽、`X-Trim-*` 剥离和生命周期、Socket 监听全部留在带 `fnos` 标签的 `internal/fnos` 中，共享 Web 处理器不出现 fnOS 分支。
 
 同一共享接口不得在不同平台返回不同结构。平台差异只能表现为：
 
@@ -50,7 +50,7 @@ Apace 目前没有账户或工作区模型：桌面、Web、Docker 与 fnOS 共�
 
 平台适配器拥有宿主特有行为，例如进程生命周期、Unix Socket、宿主身份头和安装目录解析。适配器可以把外部输入转换为共享类型，但不能把平台概念泄漏给调用方。
 
-当前 `internal/fnos`（路径解析、网关监听、生命周期、`X-Trim-*` 头剥离）与 `cmd/apace-fnos` 属于这一层。以后新增桌面系统适配时，应把真实的 OS 差异放进按业务能力命名的适配器，而不是继续扩大入口文件中的条件分支。
+当前 `internal/fnos`（路径解析、网关监听、生命周期、`X-Trim-*` 头剥离）与 `cmd/apace-fnos` 属于这一层。桌面操作系统差异同样按编译目标隔离：`internal/config/paths_<os>.go` 提供数据目录，`cmd/apace-desktop/menu_<os>.go` 提供原生菜单，`options_<os>.go` 提供窗口选项，`internal/provider/core/executable_windows.go` 提供 Windows 可执行文件名。每个平台文件只进入对应 OS 的构建图。
 
 fnOS 的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 只能在网关边缘消费并立即移除，不能进入共享处理器。Apace 不读取这三项头做授权，原因见“能力声明合同”；平台令牌、Socket 路径和宿主账户也不得进入共享模型。
 
@@ -71,6 +71,18 @@ fnOS 的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 只能在网关�
 - `frontend/app/app.js` 的 `detectBackend()` 只区分 Web 传输与 Wails 桌面桥，这是传输探测，不是功能开关。fnOS 走 Web 传输，因此不需要 fnOS 专用的前端分支或第二份前端构建。
 
 浏览器 User-Agent、`navigator.platform`、触控点和媒体查询可以用于快捷键显示、安装说明和布局，不得用于判断 fnOS、桌面权限或数据能力。
+
+## 桌面操作系统隔离
+
+macOS、Windows 与 Linux 不是共享代码里的运行期开关，而是三条独立编译配置。新增 OS 定制功能时，应先把差异收敛到该 OS 的文件或构建标签，再分别构建和验证：
+
+| 操作系统 | 编译选择 | 平台独有实现 | 发布任务 |
+| --- | --- | --- | --- |
+| macOS | `GOOS=darwin` | `internal/config/paths_darwin.go`、`cmd/apace-desktop/menu_darwin.go`、`options_darwin.go` | `package-macos`，在 `macos-15` runner 构建并验证 `.dmg` |
+| Windows | `GOOS=windows` | `internal/config/paths_windows.go`、`cmd/apace-desktop/menu_windows.go`、`options_windows.go`、`internal/provider/core/executable_windows.go`、`rsrc_windows_*.syso` | `package-windows`，在 `windows-latest` runner 构建并校验 PE 架构与 `.rsrc` |
+| Linux | `GOOS=linux` | `internal/config/paths_linux.go`、`cmd/apace-desktop/menu_linux.go`、`options_linux.go` | `package-linux`，在 `ubuntu-24.04` / `ubuntu-24.04-arm` 原生 runner 构建并验证桌面包 |
+
+`*_other.go` 只保证非目标系统仍可编译，不是产品平台，也不能承载某个具体 OS 的功能默认值。macOS 与 Windows 桌面使用 `CGO_ENABLED=0` 和 `-tags "production,purego"`；Linux 桌面使用 `-tags production` 并通过 GTK4/WebKitGTK 的 CGO 依赖构建。任何平台都不允许通过启用其它 OS 的文件来补齐符号，否则会把该平台定制功能带入另一平台。
 
 ## 平台代码的放置规则
 
@@ -100,9 +112,12 @@ fnOS 的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 只能在网关�
 | 平台配置 | 默认数据目录 |
 | --- | --- |
 | macOS 桌面 | `~/Library/Application Support/Apace` |
+| Windows 桌面 | `%APPDATA%\Apace` |
 | Linux 桌面与无头服务 | `$XDG_DATA_HOME/Apace` 或 `~/.local/share/Apace` |
 | Docker | `APACE_DATA_DIR=/data` |
 | fnOS | `${TRIM_PKGHOME}/data` |
+
+桌面发布按操作系统拆分任务、runner 与 artifact：`package-macos` 上传 `release-macos`，`package-windows` 上传 `release-windows`，`package-linux` 按架构上传 `release-linux-*`，`package-fnos` 上传 `release-fnos`。`publish` 只汇总这些独立产物的校验结果，不能在一个 runner 上交叉打包并替代目标平台的签名、媒体文件或安装结构校验。
 
 桌面、fnOS 与 Docker 的 `api-token`、`mcp-token`、`webhook.key` 与 SQLite 数据库不得互相代为解锁或静默迁移。备份文件只有在按文档提供原 profile 的密钥并且数据库格式兼容时才可恢复；仅仅复制 `apace.db` 不代表 profile 可以无缝迁移。
 
@@ -130,7 +145,7 @@ fnOS 的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 只能在网关�
 | --- | --- | --- | --- | --- |
 | `ui.desktop_shell` | 桌面入口 | 仅默认桌面 | 其它配置无此能力，不提供 HTTP 路径 | 桌面发布验证 |
 | `ui.web_console` | 共享核心 `webui` + 入口 | 默认 Web、Docker、fnOS 网关 | 纯桌面窗口不启动该服务 | `internal/webui` 测试、Docker 验证、fnOS 真机 |
-| `api.rest_loopback` | 共享核心 `uiapi`/`httpapi` | 所有配置按设置启动回环监听；默认 Web/Docker 经同源代理可达 | fnOS 网关不代理 `/api` 与 `/mcp`，网关内请求返回 404；回环监听保持仅本机可达 | `internal/webui` 网关路由测试、fnOS 验收 |
+| `api.rest_loopback` | 共享核心 `uiapi`/`httpapi` | 所有配置按设置启动回环监听；默认 Web/Docker 经同源代理可达 | fnOS 网关不代理 `/api` 与 `/mcp`，网关内请求返回 404；回环监听保持仅本机可达 | `internal/fnos` 网关路由测试、fnOS 验收 |
 | `mcp.http_loopback` | 共享核心 `uiapi`/`httpapi` | 同上 | 同上 | 同上 |
 | `provider.cloudflare` | 共享核心 `provider` | 所有平台配置 | 需要 `cloudflared` 可用或可安装；缺失时由服务商检查返回可诊断消息，不伪造在线 | `internal/provider` 测试、fnOS 真机 |
 | `gateway.fnos` | `internal/fnos` | 仅 fnOS 网关 | 其它配置不监听 Unix Socket，也不读取 `TRIM_*` 或 `X-Trim-*` | `internal/fnos` 标签测试、fnOS 真机 |
@@ -139,7 +154,7 @@ fnOS 的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 只能在网关�
 
 - fnOS 网关只提供“经飞牛统一网关访问的 Web 控制台”。Apace 没有登录页，因此 fnOS 包不提供独立 TCP Web 监听，也不在网关之外暴露 Web 端口；网关校验登录态后复用系统域名与同源环境。
 - fnOS 桌面入口是 iframe：网关配置下响应头使用 `frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN`；默认 Web 与桌面测试继续使用 `frame-ancestors 'none'` 与 `DENY`。两种形态由入口显式选择，前端不参与判断。
-- 网关请求的浏览器可见 authority 由 `X-Forwarded-Host/Proto/Port` 转发；只有 fnOS 网关配置信任这些头做同源校验，默认配置不信任。`Origin: null` 仍被拒绝。
+- 网关请求的浏览器可见 authority 由 `X-Forwarded-Host/Proto/Port` 转发。共享 `internal/webui` 始终要求 `Origin == Host`；fnOS 适配器只在转发 authority 与 `Origin` 完全一致时把它转换为请求 `Host`，否则交给共享处理器返回 403。`Origin: null` 仍被拒绝。
 - 网关模式下 `X-Trim-*` 头在进入共享处理器前全部移除。Apace 不提供 fnOS 用户映射、当前用户改密或按 fnOS 用户隔离数据的功能；如果未来需要，必须先形成共享账户与权限合同。
 - fnOS 网关不代理 REST 与 MCP。Apace 自带的回环 REST/MCP 监听仍由共享设置控制，只监听回环地址，不能通过 fnOS 网关从局域网访问。
 
@@ -187,6 +202,8 @@ fnOS 的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 只能在网关�
 
 - 默认 Go 测试、前端 `node --test` 与 `vet` 在 Linux、macOS、Windows 运行；默认 Web 构建在每个默认目标通过。
 - 桌面应用在 macOS、Windows、Linux 分别构建；涉及系统依赖、对话框或菜单时还要运行宿主集成测试。
+- `.github/scripts/check-platform-isolation.sh all` 必须证明默认依赖图不含 fnOS、macOS / Windows / Linux 各自只编译对应源文件，且前端相对路径产物可挂载到任一前缀；`Makefile` 的 `make check-isolation` 提供同一入口。
+- OS 专属 `*_test.go` 在对应 OS runner 运行；仅交叉编译或在本机 `go list` 不能替代 Windows、Linux、macOS 上的真实测试。
 - fnOS 使用独立的 `fnos` 构建和带标签测试，在 Linux 原生环境构建所发布的全部架构（x86_64 与 ARM64），并在真实 fnOS 设备验证安装、启动、停止、升级、卸载与统一网关访问。
 - 默认 Web 与网关前缀挂载都要验证资源路径和 `ui-api` 相对路径；网关变体不得代理 `/api`、`/mcp`，不得注册遗留的桌面桥。
 - Docker 验证默认产品配置、浏览器工作区、非 root 运行与只读根文件系统；它复用默认 Web 功能时不需要复制一套业务测试。

@@ -6,7 +6,7 @@
 
 - 正式签名版（GitHub Release）：`apace_<version>_fnos_all.fpk` 与配套的 `apace_<version>_fnos_all.fpk.sha256`
 - 无签名调试版（仅 Actions 调试产物）：`apace_<version>-<run_number>_fnos_all-unsigned.fpk` 与配套的 `.fpk.sha256`
-- 版本号规则：fnpack 只接受 `x.y.z` 或 `x.y.z-<整数>`，因此正式标签直接使用 `VERSION` 的 `x.y.z`，调试构建映射为 `x.y.z-<run_number>`。
+- 版本号规则：fnpack 只接受 `x.y.z` 或 `x.y.z-<整数>`。`VERSION` 本身符合时直接使用；带非数字预发布后缀（例如 `x.y.z-rc1`）时，正式与调试构建都映射为 `x.y.z-<run_number>`。GitHub Release 下载向导中的 fnOS 链接使用映射后的版本。
 - 单个 FPK 同时携带 `apace-fnos-x86`（x86_64）与 `apace-fnos-arm`（aarch64），manifest 的 `platform=all`，`os_min_version=1.1.3100`（统一网关所需最低版本）。`cmd/main` 按 `TRIM_SYS_ARCH`（回退 `uname -m`）选择实际启动的二进制。
 - 两个服务二进制都以 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 -tags fnos` 编译，是静态 ELF：SQLite 使用纯 Go 驱动，不依赖 fnOS 宿主的 glibc 版本。打包脚本用 `file` 检查 ELF 架构与 `statically linked`，与默认 Linux 桌面/AppImage 的 CGO 构建完全分离。
 - 作者与发布者统一为 `XiGeMaX`，链接统一为 `https://github.com/XiGeMaX/Apace`：manifest 写入 `maintainer` / `maintainer_url` 与 `distributor` / `distributor_url`。
@@ -14,14 +14,14 @@
 
 ## 构建隔离
 
-飞牛运行时全部位于 `//go:build fnos` 文件中，默认 `go build ./...` 与 `go test ./...` 不会编译它们：
+飞牛运行时全部位于 `//go:build fnos` 文件中，默认 `go build ./...` 与 `go test ./...` 不会编译它们。macOS、Windows、Linux 自身的差异也分别放在对应 OS 文件或平台构建标签中，不会与 fnOS 或彼此混入同一构建图：
 
 - `cmd/apace-fnos`：独立服务入口，支持 `serve`、`lifecycle start|stop|status` 与 `version`，不依赖 Wails、GTK 或桌面打包依赖。
 - `internal/fnos`：`TRIM_*` 路径解析、Unix Socket 监听、网关边界、进程生命周期与 Socket 清理。
-- `internal/webui` 只增加显式的传输选项：`Options.BasePath` 把全部路由挂到前缀下，`Options.Gateway` 选择受信任网关形态（放行同源转发 authority、允许同源 iframe、关闭回环 REST/MCP 代理）。只有 fnOS 入口传入这两个选项，默认 Web 与桌面行为不变。
+- `internal/webui` 只提供跨平台通用的 `Handler()`，不包含 fnOS 分支。`/app/apace` 前缀检查、`/api` 与 `/mcp` 屏蔽、iframe 响应头改写、`X-Trim-*` 剥离和转发 authority 转换全部位于 `internal/fnos/gateway.go`，只随 `fnos` 标签编译。
 - 前端不需要第二份构建：`frontend/index.html` 的图标与 `frontend/app/app.js` 的 `ui-api/rpc`、`ui-api/events`、`ui-api/info` 均使用相对路径。页面挂在 `/` 或 `/app/apace/` 时解析结果分别落在对应前缀下；`frontend/tests/rules.test.mjs` 会拒绝新增根绝对路径。
 
-`reusable-fnos-build.yml` 的 `frontend` 任务会先证明默认构建图不含 `internal/fnos` 与 `cmd/apace-fnos`（`go list` 必须失败），再确认 `-tags fnos` 可以列出两个包，然后构建默认 `apace-web`、运行默认与带标签测试及 `vet`；`binary` 矩阵在原生 x86_64 / aarch64 runner 上编译并上传二进制。普通发布 `validate` 仍只运行原有的默认前端构建与默认测试，两条产物互不覆盖。
+`.github/scripts/check-platform-isolation.sh` 是可重复执行的隔离门槛：`go-default` 证明默认依赖图不含 fnOS 包，`go-darwin`、`go-windows`、`go-linux` 证明每个 OS 只编译自己的 `paths_*`、`menu_*`、`options_*` 与可执行文件名实现，`web-portable` 检查相对路径产物。`reusable-fnos-build.yml` 的 `frontend` 任务运行这五项检查，再确认 `-tags fnos` 可以列出两个包，然后构建默认 `apace-web`、运行默认与带标签测试及 `vet`；`binary` 矩阵在原生 x86_64 / aarch64 runner 上编译并上传二进制。发布工作流的 `validate` 运行 `check-platform-isolation.sh all`，各平台桌面产物仍由各自 runner 独立构建和校验。
 
 ## 运行架构与网关
 
@@ -45,7 +45,7 @@
 - 网关前缀下提供静态页面与资源、`/app/apace/healthz`、`/app/apace/ui-api/info`、`/app/apace/ui-api/rpc`、`/app/apace/ui-api/events`。
 - `/app/apace/api`、`/app/apace/api/...`、`/app/apace/mcp`、`/app/apace/mcp/...` 一律返回 404。Apace 的回环 REST/MCP 监听仍按共享设置只在回环地址启动，不通过 fnOS 网关代理，也不从局域网暴露。
 - 网关模式下 CSP 使用 `frame-ancestors 'self'`，`X-Frame-Options: SAMEORIGIN`，允许飞牛 WebUI 在同源 iframe 中加载；默认 Web/桌面测试仍为 `frame-ancestors 'none'` 与 `DENY`。
-- RPC 与事件流继续要求同源。网关 Socket 请求的 `Host` 是网关内部值，浏览器实际打开的地址由 `X-Forwarded-Host`、`X-Forwarded-Proto`、`X-Forwarded-Port` 给出；同源校验只在 `Gateway` 配置下接受这些转发头，默认配置伪造它们不会放宽校验。`Origin: null` 继续拒绝。
+- RPC 与事件流继续要求同源。共享 `internal/webui` 始终做严格的 `Origin == Host` 校验，不读取转发头。fnOS 网关 Socket 请求的 `Host` 是内部值，浏览器实际打开的地址由 `X-Forwarded-Host/Proto/Port` 给出；只有适配器确认转发 authority 与 `Origin` 完全一致时，才把浏览器可见 authority 放入克隆请求的 `Host`。伪造或冲突的转发头不会放宽共享处理器，`Origin: null` 也继续被拒绝。
 - 来自飞牛网关的 `X-Trim-Userid`、`X-Trim-Username`、`X-Trim-Isadmin` 在适配器边缘全部移除，不进入共享处理器。Apace 是单工作区、无应用账户的产品：网关负责 NAS 登录态与访问控制，应用内没有 fnOS 用户映射、改密、PIN 恢复或按用户隔离；这是能力边界，不是缺失实现。
 - SSE（`/ui-api/events`）是实时刷新通道；前端已内置 3 秒轮询兜底，因此即使网关或中间层缓冲事件流，隧道状态与日志仍可更新。真实网关对 SSE 的行为需要在设备上验收。
 
@@ -70,7 +70,7 @@ Cloudflare Quick Tunnel 需要 `cloudflared`：共享核心会探测 `PATH` 并�
 | 工作流 | 触发范围 | 权限与密钥 | 产物 |
 | --- | --- | --- | --- |
 | `.github/workflows/fnos-debug.yml` | `pull_request`、`push` 到 `main`、`workflow_dispatch` | `contents: read`，不引用任何签名 Secret | 复用构建后调用 `package-fnos.sh --unsigned`，上传 `fnos-debug-unsigned-<run_id>` 调试 artifact |
-| `.github/workflows/release.yml` | `v*` 版本标签 | 普通任务只读；`package-fnos` 使用 `environment: fnos-signing` 的环境级 Secrets | 签名 FPK 与 `.fpk.sha256`，由 `release-fnos` artifact 进入 `publish` |
+| `.github/workflows/release.yml` | `v*` 版本标签 | 普通任务只读；`package-fnos` 使用 `environment: fnos-signing` 的环境级 Secrets | macOS、Windows、Linux 与 fnOS 分别由独立 job 构建校验；签名 FPK 与 `.fpk.sha256` 由 `release-fnos` artifact 进入 `publish` |
 | `.github/workflows/reusable-fnos-build.yml` | 上述两个工作流通过 `workflow_call` 调用 | `contents: read`，不接触签名材料 | 同一份前端产物、静态 x86/ARM 服务二进制、默认与 `fnos` 标签测试结果 |
 
 PR 与分支调试包不会读取签名材料，不会上传到 GitHub Release，也不会用于应用商店上架；Release 工作流只接受带证书签名的正式 FPK，缺少签名材料或出现未签名包时直接失败，不会退回未签名包。
@@ -97,14 +97,17 @@ PR 与分支调试包不会读取签名材料，不会上传到 GitHub Release�
 - 无签名模式显式使用 `--nosign`，签名模式必须同时提供 `--key-file` 与 `--cert-file`，不会隐式切换模式。
 - 脚本只接受唯一一个 FPK 输出，生成 `<fpk>.sha256`（内容为最终 FPK 原始字节的 SHA-256），并在目标文件或校验和文件已存在时直接失败，不静默覆盖。
 - `release.yml` 的 `publish` 会拒绝包含 `-unsigned` 的发布包，要求恰好一个签名 FPK 与一个 `.fpk.sha256`，校验 sidecar 后再生成汇总 `SHA256SUMS`；汇总文件不包含 `.fpk.sha256` 本身。
+- GitHub Release 正文由 `.github/release-notes/download-guide.md` 渲染：Windows、macOS、Linux、飞牛 fnOS 与 Docker 的下载入口按实际标签、`VERSION` 与 `FNOS_VERSION` 生成，其后拼接 GitHub 自动生成的“本版变更”。重新运行同一标签的发布时，也会按同一模板刷新 Release 说明。
 - 同一已发布版本不会用新构建覆盖：GitHub Release 创建遇到已存在的标签 release 会失败；需要修正代码或签名材料时应发布新版本。最终签名 FPK 仍必须在目标 fnOS 版本与架构上重新安装复测，构建成功不能替代真机验证。
 
 ## 验证状态
 
 已在本地完成以下验证：
 
-- `go test ./internal/webui ./internal/config`、`go test -tags fnos ./internal/fnos`、`go vet ./internal/webui`、`go vet -tags fnos ./internal/fnos ./cmd/apace-fnos` 通过；`pnpm --dir frontend build` 与 19 项前端静态测试通过。
+- `go test ./...`、`go test -race -tags purego ./...`、`go test -tags fnos ./internal/fnos ./internal/webui ./cmd/apace-fnos`、对应 `go vet` 通过；`pnpm --dir frontend build` 与 20 项前端静态测试通过。
 - `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build -tags fnos ./cmd/apace-fnos` 生成两份静态 ELF，`file` 确认为 x86-64 / aarch64 且 `statically linked`。
+- `bash .github/scripts/check-platform-isolation.sh all` 通过，证明默认依赖图、macOS / Windows / Linux 源文件选择以及可移植前端产物互相隔离。
+- macOS 的 `amd64` / `arm64`、Windows 的 `386` / `amd64` / `arm64` 与 Linux `amd64` 桌面入口按目标 OS 交叉编译通过；Windows PE 校验确认对应架构和 `.rsrc` 图标资源 section。Linux 的真实 GTK/WebKitGTK 原生打包仍由对应 Linux runner 验证。
 - 在本机以 `-tags fnos` 启动 `serve` 并对 Unix Socket 做冒烟：`/app/apace` 返回 308 到 `/app/apace/`，`/app/apace/healthz`、`ui-api/info` 与静态资源返回 200，响应头为 `frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN`；前缀外路径、`/app/apace/api/v1/...` 与 `/app/apace/mcp` 返回 404；伪造 `Origin` 的 RPC 返回 403，按 `X-Forwarded-*` 给出的浏览器 authority 匹配时返回 200。
 - 使用本机 `fnpack 1.3.3` 成功生成无签名调试 FPK，校验和通过；解包后确认 manifest 字段、两个架构的二进制、`ui/config`、`ui/images`、`cmd/*`、`config/*` 与 `wizard/uninstall` 均在包内。
 - 目标工作流 YAML 可解析，`actionlint`、`shellcheck -S warning` 与全部生命周期脚本的 `bash -n` 通过。

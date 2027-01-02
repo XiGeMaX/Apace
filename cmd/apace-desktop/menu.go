@@ -2,7 +2,6 @@ package main
 
 import (
 	"log/slog"
-	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -28,9 +27,18 @@ type applicationMenuEntry struct {
 	children []applicationMenuEntry
 }
 
-func applicationMenuEntries(goos string) []applicationMenuEntry {
+// platformMenuSpec describes the only menu traits that differ between OS
+// profiles. Each OS file in this package selects its own spec with a build
+// tag, so a macOS, Windows, or Linux menu change cannot leak into another
+// platform's binary.
+type platformMenuSpec struct {
+	appMenu     bool
+	aboutInHelp bool
+}
+
+func applicationMenuEntries(spec platformMenuSpec) []applicationMenuEntry {
 	entries := make([]applicationMenuEntry, 0, 6)
-	if goos == "darwin" {
+	if spec.appMenu {
 		entries = append(entries, applicationMenuEntry{role: application.AppMenu})
 	}
 
@@ -44,7 +52,7 @@ func applicationMenuEntries(goos string) []applicationMenuEntry {
 	helpItems := []applicationMenuEntry{
 		{label: "Apace on GitHub", action: menuActionOpenProject},
 	}
-	if goos != "darwin" {
+	if spec.aboutInHelp {
 		helpItems = append([]applicationMenuEntry{
 			{label: "About " + appName + "...", action: menuActionShowAbout},
 		}, helpItems...)
@@ -55,7 +63,7 @@ func applicationMenuEntries(goos string) []applicationMenuEntry {
 
 func installApplicationMenu(app *application.App) {
 	menu := application.NewMenu()
-	appendApplicationMenuEntries(menu, applicationMenuEntries(runtime.GOOS), app)
+	appendApplicationMenuEntries(menu, platformMenuEntries(), app)
 	app.Menu.Set(menu)
 }
 

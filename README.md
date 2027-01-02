@@ -445,6 +445,12 @@ make test-fnos
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags fnos -o bin/apace-fnos ./cmd/apace-fnos
 ```
 
+检查 macOS、Windows、Linux 与 fnOS 的构建图和源文件隔离：
+
+```bash
+make check-isolation
+```
+
 FPK 打包、签名与发布由 GitHub Actions 完成，步骤与本地验证范围见 [飞牛 fnOS 打包与隔离设计](docs/fnos.md)。
 
 常用命令：
@@ -458,6 +464,7 @@ FPK 打包、签名与发布由 GitHub Actions 完成，步骤与本地验证范
 | `make test` | 构建前端、运行 Go 测试和前端 `node --test` 静态检查。 |
 | `make test-race` | 运行 Go 竞态检测。 |
 | `make test-fnos` | 构建前端，运行 `fnos` 标签的测试与 `vet`。 |
+| `make check-isolation` | 校验默认依赖图、macOS / Windows / Linux 平台文件选择、fnOS 隔离与前端相对路径。 |
 | `make vet` | 运行 `go vet`。 |
 | `make verify` | 依次运行测试、竞态检测和 vet。 |
 | `make build-desktop` | 生成 `bin/apace-desktop`。 |
@@ -511,8 +518,8 @@ Web 运行时只用于 Docker 镜像，不再为 macOS、Windows 或 Linux 生�
 
 推送与 `VERSION` 完全一致的 `v*` 标签后，GitHub Actions 会：
 
-1. 校验版本、运行测试和 vet。
-2. 在 macOS 构建 Intel/Apple Silicon DMG 和 Windows x86/x64/ARM64 EXE。
+1. 校验版本、运行测试和 vet，并用 `check-platform-isolation.sh all` 校验各平台构建图。
+2. 在 macOS runner 独立构建并验证 Intel/Apple Silicon DMG；在 Windows runner 独立构建并校验 x86/x64/ARM64 EXE 的 PE 架构与图标资源。
 3. 在原生 Linux amd64/ARM64 runner 构建 ELF、DEB、RPM 和 AppImage。
 4. 在原生 x86_64/ARM64 runner 构建静态 fnOS 二进制，并在 `fnos-signing` 环境中签名 `platform=all` 的 `.fpk`。
 5. 合并全部平台文件（含 `.fpk` 与 `.fpk.sha256`），生成统一的 `SHA256SUMS` 并发布 GitHub Release。
@@ -521,6 +528,8 @@ Web 运行时只用于 Docker 镜像，不再为 macOS、Windows 或 Linux 生�
 GHCR 使用工作流自带的 `GITHUB_TOKEN`。Docker Hub 发布前需要在仓库 Secrets 中配置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`；镜像命名空间默认使用 `xigemax`，可通过仓库变量 `DOCKERHUB_NAMESPACE` 覆盖。
 
 正式 fnOS 包要求仓库已创建 Environment `fnos-signing`，并在该环境的 Secrets 中成对配置 `FNOS_SIGNING_KEY_B64` 与 `FNOS_SIGNING_CERT_B64`；缺少任一 Secret 时签名任务直接失败，不会退回未签名包。PR 调试包不读取这两项 Secret。
+
+GitHub Release 正文由 `.github/release-notes/download-guide.md` 生成，按下载向导列出 Windows、macOS、Linux、飞牛 fnOS 与 Docker 的下载入口，再附上 GitHub 自动汇总的本版变更。
 
 示例：
 

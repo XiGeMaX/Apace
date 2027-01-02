@@ -43,14 +43,12 @@ func Run(ctx context.Context, paths Paths) error {
 	}
 
 	web := webui.New(webui.Options{
-		Version:  version.String(),
-		Service:  service,
-		Facade:   facade,
-		Assets:   frontendassets.Dist(),
-		Events:   events,
-		Logger:   logger,
-		BasePath: GatewayPrefix,
-		Gateway:  true,
+		Version: version.String(),
+		Service: service,
+		Facade:  facade,
+		Assets:  frontendassets.Dist(),
+		Events:  events,
+		Logger:  logger,
 	})
 
 	listener, err := listenGateway(paths.SocketPath())

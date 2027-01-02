@@ -5,7 +5,11 @@ package fnos
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/xigemax/apace/internal/webui"
 )
 
 func TestLoadPaths(t *testing.T) {
@@ -67,5 +71,113 @@ func TestGatewayHandlerStripsIdentityHeaders(t *testing.T) {
 	}
 	if request.Header.Get("X-Trim-Userid") != "1000" {
 		t.Fatal("original request was mutated")
+	}
+}
+
+func testWebHandler() http.Handler {
+	return webui.New(webui.Options{
+		Version: "test",
+		Assets: fstest.MapFS{
+			"index.html": &fstest.MapFile{Data: []byte("<html>apace</html>")},
+		},
+	}).Handler()
+}
+
+func TestGatewayRoutingAndFraming(t *testing.T) {
+	shared := testWebHandler()
+	handler := gatewayHandler(shared)
+
+	tests := []struct {
+		name     string
+		method   string
+		path     string
+		status   int
+		location string
+	}{
+		{"health below prefix", http.MethodGet, "/app/apace/healthz", http.StatusOK, ""},
+		{"info below prefix", http.MethodGet, "/app/apace/ui-api/info", http.StatusOK, ""},
+		{"index below prefix", http.MethodGet, "/app/apace/", http.StatusOK, ""},
+		{"bare prefix redirects", http.MethodGet, "/app/apace", http.StatusPermanentRedirect, "/app/apace/"},
+		{"root is outside the mount", http.MethodGet, "/healthz", http.StatusNotFound, ""},
+		{"rest api is not proxied", http.MethodGet, "/app/apace/api/v1/tunnels", http.StatusNotFound, ""},
+		{"mcp is not proxied", http.MethodPost, "/app/apace/mcp", http.StatusNotFound, ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(test.method, "http://gateway"+test.path, nil)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != test.status {
+				t.Fatalf("status = %d, want %d, body = %s", response.Code, test.status, response.Body.String())
+			}
+			if test.location != "" && response.Header().Get("Location") != test.location {
+				t.Fatalf("location = %q, want %q", response.Header().Get("Location"), test.location)
+			}
+			if test.status == http.StatusOK && test.path == "/app/apace/" {
+				if response.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+					t.Fatalf("X-Frame-Options = %q", response.Header().Get("X-Frame-Options"))
+				}
+				if !strings.Contains(response.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") {
+					t.Fatalf("CSP = %q", response.Header().Get("Content-Security-Policy"))
+				}
+			}
+		})
+	}
+
+	raw := httptest.NewRecorder()
+	shared.ServeHTTP(raw, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/", nil))
+	if raw.Code != http.StatusOK {
+		t.Fatalf("shared handler status = %d", raw.Code)
+	}
+	if raw.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("shared handler X-Frame-Options = %q, want DENY", raw.Header().Get("X-Frame-Options"))
+	}
+	if !strings.Contains(raw.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Fatalf("shared handler CSP = %q", raw.Header().Get("Content-Security-Policy"))
+	}
+}
+
+func TestGatewaySameOriginUsesForwardedAuthority(t *testing.T) {
+	shared := testWebHandler()
+	handler := gatewayHandler(shared)
+	newRequest := func(origin string) *http.Request {
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"http://gateway/app/apace/ui-api/rpc",
+			strings.NewReader(`{}`),
+		)
+		request.Host = "gateway"
+		request.Header.Set("X-Apace-UI", "1")
+		if origin != "" {
+			request.Header.Set("Origin", origin)
+		}
+		request.Header.Set("X-Forwarded-Host", "nas.example")
+		request.Header.Set("X-Forwarded-Proto", "https")
+		request.Header.Set("X-Forwarded-Port", "5667")
+		return request
+	}
+
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, newRequest("https://nas.example:5667"))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("matching gateway origin status = %d, want 400 from the shared RPC handler", response.Code)
+	}
+
+	for _, origin := range []string{"https://evil.example", "https://nas.example:9999", "http://nas.example:5667", "null"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, newRequest(origin))
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("origin %q status = %d, want 403", origin, response.Code)
+		}
+	}
+
+	// The shared handler never trusts forwarded authority by itself: only the
+	// fnOS adapter exposes the browser-visible Host to it.
+	rawRequest := newRequest("https://nas.example:5667")
+	rawRequest.URL.Path = "/ui-api/rpc"
+	raw := httptest.NewRecorder()
+	shared.ServeHTTP(raw, rawRequest)
+	if raw.Code != http.StatusForbidden {
+		t.Fatalf("shared handler status = %d, want 403 without the gateway adapter", raw.Code)
 	}
 }

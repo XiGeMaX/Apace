@@ -51,18 +51,15 @@ jobs:
       - name: Build frontend
         run: pnpm --dir frontend build
 
-      - name: Verify fnOS platform isolation
+      - name: Verify platform isolation and default web build
         shell: bash
         run: |
           set -euo pipefail
-          if go list ./cmd/apace-fnos >/dev/null 2>&1; then
-            echo "cmd/apace-fnos must not be part of the default build" >&2
-            exit 1
-          fi
-          if go list ./internal/fnos >/dev/null 2>&1; then
-            echo "internal/fnos must not be part of the default build" >&2
-            exit 1
-          fi
+          bash .github/scripts/check-platform-isolation.sh go-default
+          bash .github/scripts/check-platform-isolation.sh go-darwin
+          bash .github/scripts/check-platform-isolation.sh go-windows
+          bash .github/scripts/check-platform-isolation.sh go-linux
+          bash .github/scripts/check-platform-isolation.sh web-portable
           go list -tags fnos ./internal/fnos ./cmd/apace-fnos >/dev/null
           go build -trimpath -buildvcs=false -o "${RUNNER_TEMP}/apace-web" ./cmd/apace-web
           file "${RUNNER_TEMP}/apace-web"

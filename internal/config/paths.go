@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -23,7 +22,7 @@ func DefaultPaths() (Paths, error) {
 	if dataDir := strings.TrimSpace(os.Getenv("APACE_DATA_DIR")); dataDir != "" {
 		return PathsFromDataDir(dataDir)
 	}
-	root, err := dataRoot()
+	root, err := defaultDataRoot()
 	if err != nil {
 		return Paths{}, err
 	}
@@ -51,30 +50,4 @@ func PathsFromDataDir(dataDir string) (Paths, error) {
 		}
 	}
 	return paths, nil
-}
-
-func dataRoot() (string, error) {
-	switch runtime.GOOS {
-	case "darwin":
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, "Library", "Application Support"), nil
-	case "windows":
-		root := os.Getenv("APPDATA")
-		if root == "" {
-			return "", fmt.Errorf("APPDATA is not set")
-		}
-		return root, nil
-	default:
-		if root := os.Getenv("XDG_DATA_HOME"); root != "" {
-			return root, nil
-		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, ".local", "share"), nil
-	}
 }

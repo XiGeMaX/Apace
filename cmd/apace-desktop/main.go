@@ -46,7 +46,7 @@ func run() error {
 	ui := uiapi.New(ctx, service, apiManager, func(raw string) error {
 		return wailsApp.Browser.OpenURL(raw)
 	})
-	wailsApp = application.New(application.Options{
+	appOptions := application.Options{
 		Name:        appName,
 		Description: fmt.Sprintf("%s\nVersion %s", appDescription, version.String()),
 		Icon:        logo.Icon,
@@ -56,10 +56,9 @@ func run() error {
 		Assets: application.AssetOptions{
 			Handler: application.BundledAssetFileServer(frontendassets.Dist()),
 		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
-	})
+	}
+	applyPlatformOptions(&appOptions)
+	wailsApp = application.New(appOptions)
 	installApplicationMenu(wailsApp)
 	service.SetEventSink(func(name string, payload any) {
 		wailsApp.Event.Emit(name, payload)

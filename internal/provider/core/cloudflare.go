@@ -587,13 +587,6 @@ func replaceFile(source, destination string) error {
 	return os.Rename(temp, destination)
 }
 
-func executableName() string {
-	if runtime.GOOS == "windows" {
-		return "cloudflared.exe"
-	}
-	return "cloudflared"
-}
-
 func sanitizeVersion(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.ReplaceAll(value, "/", "-")
