@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.10 — 2027-01-02 · fnOS Socket inode 固定
+
+- fnOS 网关在 Linux 上通过 `O_PATH` 引用固定 Socket inode，避免旧实例退出时误删重建后的新 Socket；非 Linux 平台继续用 `os.SameFile` 判断。
+
 ## 0.9.9 — 2027-01-02 · 安全加固与核心验证
 
 - 所有入口拒绝 root / Windows 提权令牌，统一使用 umask `077`；数据目录收紧为 `0700`，数据库与密钥文件收紧为 `0600`。
