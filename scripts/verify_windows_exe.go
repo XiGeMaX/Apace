@@ -9,9 +9,17 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: go run scripts/verify_windows_exe.go <exe> <386|amd64|arm64>")
+	if len(os.Args) < 3 || len(os.Args) > 4 {
+		fmt.Fprintln(os.Stderr, "usage: go run scripts/verify_windows_exe.go <exe> <386|amd64|arm64> [--headless]")
 		os.Exit(2)
+	}
+	headless := false
+	if len(os.Args) == 4 {
+		if os.Args[3] != "--headless" {
+			fmt.Fprintln(os.Stderr, "usage: go run scripts/verify_windows_exe.go <exe> <386|amd64|arm64> [--headless]")
+			os.Exit(2)
+		}
+		headless = true
 	}
 	machines := map[string]uint16{
 		"386":   pe.IMAGE_FILE_MACHINE_I386,
@@ -33,12 +41,20 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%s machine = %#x, want %#x\n", os.Args[1], file.FileHeader.Machine, want)
 		os.Exit(1)
 	}
+	hasResource := false
 	for _, section := range file.Sections {
 		if section.Name == ".rsrc" && section.Size > 0 {
-			fmt.Printf("%s: PE %s with .rsrc resource section\n", os.Args[1], os.Args[2])
-			return
+			hasResource = true
+			break
 		}
 	}
-	fmt.Fprintf(os.Stderr, "%s is missing a non-empty .rsrc section (icon resources were not embedded)\n", os.Args[1])
-	os.Exit(1)
+	if !hasResource && !headless {
+		fmt.Fprintf(os.Stderr, "%s is missing a non-empty .rsrc section (icon resources were not embedded)\n", os.Args[1])
+		os.Exit(1)
+	}
+	if headless {
+		fmt.Printf("%s: PE %s headless binary\n", os.Args[1], os.Args[2])
+		return
+	}
+	fmt.Printf("%s: PE %s with .rsrc resource section\n", os.Args[1], os.Args[2])
 }

@@ -27,6 +27,14 @@ macOS 应用使用 ad-hoc 临时签名，下载版首次打开可能需要在“
 - [x64 AppImage](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace_{{VERSION}}_linux_amd64.AppImage) | [x64 可执行文件](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace_{{VERSION}}_linux_amd64)
 - [ARM64 AppImage](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace_{{VERSION}}_linux_arm64.AppImage) | [ARM64 可执行文件](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace_{{VERSION}}_linux_arm64)
 
+### 无头客户端（apace-web）
+
+适合服务器、NAS 或没有桌面环境的主机；解压后运行，浏览器访问 `http://127.0.0.1:8080/`。
+
+- Linux：[x64](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace-web_{{VERSION}}_linux_amd64.tar.gz) | [ARM64](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace-web_{{VERSION}}_linux_arm64.tar.gz)
+- macOS：[Intel](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace-web_{{VERSION}}_darwin_amd64.tar.gz) | [Apple Silicon](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace-web_{{VERSION}}_darwin_arm64.tar.gz)
+- Windows：[x64](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace-web_{{VERSION}}_windows_amd64.tar.gz) | [ARM64](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace-web_{{VERSION}}_windows_arm64.tar.gz) | [x86](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace-web_{{VERSION}}_windows_386.tar.gz)
+
 ### 飞牛 fnOS
 
 - [fnOS all FPK](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace_{{FNOS_VERSION}}_fnos_all.fpk) | [SHA-256](https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/apace_{{FNOS_VERSION}}_fnos_all.fpk.sha256)

@@ -20,7 +20,7 @@ else
 DESKTOP_LDFLAGS := $(LDFLAGS)
 endif
 
-.PHONY: install dev frontend logo test test-race test-fnos check-isolation vet build-desktop package-release openapi verify docker-build docker-up docker-down docker-logs docker-verify
+.PHONY: install dev frontend logo test test-race test-fnos check-isolation vet build-desktop build-web package-release openapi verify docker-build docker-up docker-down docker-logs docker-verify
 
 install:
 	$(PNPM) --dir $(FRONTEND_DIR) install
@@ -57,6 +57,12 @@ build-desktop: frontend
 	$(GO) build -tags production -trimpath -buildvcs=false \
 		-ldflags "$(DESKTOP_LDFLAGS)" \
 		-o bin/apace-desktop$(BIN_EXT) ./cmd/apace-desktop
+
+build-web: frontend
+	mkdir -p bin
+	CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false \
+		-ldflags "$(LDFLAGS)" \
+		-o bin/apace-web$(BIN_EXT) ./cmd/apace-web
 
 package-release: frontend
 	VERSION="$(VERSION)" COMMIT="$(COMMIT)" BUILD_DATE="$(BUILD_DATE)" \

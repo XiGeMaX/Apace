@@ -160,6 +160,16 @@ jobs:
             test "$(readlink "$mount_dir/Applications")" = "/Applications"
             codesign --verify --deep --strict --verbose=2 "$mount_dir/Apace.app"
             hdiutil detach "$mount_dir" >/dev/null
+
+            web_package="dist/release/apace-web_${version}_darwin_${goarch}.tar.gz"
+            test -s "$web_package"
+            web_dir="$(mktemp -d)"
+            tar -xzf "$web_package" -C "$web_dir"
+            test -x "$web_dir/apace-web"
+            test -f "$web_dir/README.md"
+            test -f "$web_dir/VERSION"
+            file "$web_dir/apace-web" | grep -q 'Mach-O'
+            rm -rf "$web_dir"
           done
 
       - name: Upload macOS artifacts
@@ -231,6 +241,16 @@ jobs:
             package="dist/release/apace_${version}_windows_${arch}.exe"
             test -s "$package"
             go run scripts/verify_windows_exe.go "$package" "$arch"
+
+            web_package="dist/release/apace-web_${version}_windows_${arch}.tar.gz"
+            test -s "$web_package"
+            web_dir="$(mktemp -d)"
+            tar -xzf "$web_package" -C "$web_dir"
+            test -s "$web_dir/apace-web.exe"
+            test -f "$web_dir/README.md"
+            test -f "$web_dir/VERSION"
+            go run scripts/verify_windows_exe.go "$web_dir/apace-web.exe" "$arch" --headless
+            rm -rf "$web_dir"
           done
 
       - name: Upload Windows artifacts
@@ -338,6 +358,17 @@ jobs:
           test -s "$deb"
           test -s "$rpm"
           test -x "$appimage"
+
+          web_package="dist/release/apace-web_${version}_linux_${ARCH}.tar.gz"
+          test -s "$web_package"
+          web_dir="$(mktemp -d)"
+          tar -xzf "$web_package" -C "$web_dir"
+          test -x "$web_dir/apace-web"
+          test -f "$web_dir/README.md"
+          test -f "$web_dir/VERSION"
+          "$web_dir/apace-web" --version | grep -q "^apace-web ${version}"
+          rm -rf "$web_dir"
+
           dpkg-deb --info "$deb" >/dev/null
           deb_contents="$(dpkg-deb --contents "$deb")"
           grep -q '/usr/share/icons/hicolor/scalable/apps/apace.svg' <<<"$deb_contents"

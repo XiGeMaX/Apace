@@ -35,7 +35,7 @@ done
 rm -rf "$work_dir"
 mkdir -p "$out_dir" "$work_dir"
 find "$out_dir" -mindepth 1 -maxdepth 1 -type f \
-	\( -name 'apace_*' -o -name 'SHA256SUMS' \) \
+	\( -name 'apace_*' -o -name 'apace-web_*' -o -name 'SHA256SUMS' \) \
 	-exec rm -f {} +
 trap 'rm -rf "$work_dir"' EXIT
 
@@ -74,6 +74,13 @@ sha256_file() {
 	else
 		shasum -a 256 "$1" | awk '{print $1}'
 	fi
+}
+
+create_archive() {
+	local stage="$1"
+	local destination="$2"
+
+	COPYFILE_DISABLE=1 tar -C "$stage" -czf "$destination" .
 }
 
 sign_macos_app() {
@@ -410,16 +417,30 @@ EOF
 		printf 'unsupported release target: %s\n' "$target" >&2
 		exit 1
 	fi
+
+	web_stage="$work_dir/web-$goos-$goarch"
+	mkdir -p "$web_stage"
+	cp README.md VERSION "$web_stage/"
+	web_binary="$web_stage/apace-web"
+	if [[ "$goos" == "windows" ]]; then
+		web_binary="$web_binary.exe"
+	fi
+	CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+		go build -trimpath -buildvcs=false \
+		-ldflags "${common_ldflags[*]}" \
+		-o "$web_binary" ./cmd/apace-web
+	create_archive "$web_stage" \
+		"$out_dir/apace-web_${version}_${goos}_${goarch}.tar.gz"
 done
 
 if [[ "$create_checksums" == "1" ]]; then
 	(
 		cd "$out_dir"
 		if command -v sha256sum >/dev/null 2>&1; then
-			find . -maxdepth 1 -type f -name 'apace_*' -exec basename {} \; |
+			find . -maxdepth 1 -type f \( -name 'apace_*' -o -name 'apace-web_*' \) -exec basename {} \; |
 				sort | xargs sha256sum >SHA256SUMS
 		else
-			find . -maxdepth 1 -type f -name 'apace_*' -exec basename {} \; |
+			find . -maxdepth 1 -type f \( -name 'apace_*' -o -name 'apace-web_*' \) -exec basename {} \; |
 				sort | xargs shasum -a 256 >SHA256SUMS
 		fi
 	)
