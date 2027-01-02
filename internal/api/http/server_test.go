@@ -226,6 +226,64 @@ func TestCreateTunnelIdempotencyAndPagination(t *testing.T) {
 	}
 }
 
+func TestDecodeRejectsTrailingJSONValue(t *testing.T) {
+	t.Parallel()
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/tunnels",
+		strings.NewReader(`{"name":"one"}{"name":"two"}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	var target struct {
+		Name string `json:"name"`
+	}
+	if (&Server{}).decode(recorder, request, &target) {
+		t.Fatal("decode() accepted multiple JSON values")
+	}
+	if target.Name != "one" {
+		t.Fatalf("decoded target = %+v, want first value", target)
+	}
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", recorder.Code)
+	}
+}
+
+func TestIdempotencyCompletesAfterRequestCancellation(t *testing.T) {
+	t.Parallel()
+
+	service, _ := newTestService(t)
+	defer service.Close()
+	server := New(service, "127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	handler := server.idempotency(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		cancel()
+		writer.WriteHeader(http.StatusCreated)
+		_, _ = writer.Write([]byte(`{"ok":true}`))
+	}))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/tunnels", strings.NewReader(`{}`)).WithContext(ctx)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "canceled-request")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	record, claimed, err := service.ClaimIdempotency(
+		context.Background(),
+		"canceled-request",
+		idempotencyHash(http.MethodPost, "/api/v1/tunnels", []byte(`{}`)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed {
+		t.Fatal("canceled request left the idempotency key claimed and incomplete")
+	}
+	if record.Status != http.StatusCreated || string(record.Body) != `{"ok":true}` {
+		t.Fatalf("idempotency record = %+v", record)
+	}
+}
+
 func TestRemoveTunnelProviderAPI(t *testing.T) {
 	t.Parallel()
 	service, tokenValue := newTestService(t)

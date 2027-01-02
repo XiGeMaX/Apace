@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
@@ -246,7 +247,7 @@ func (s *Server) idempotency(next http.Handler) http.Handler {
 			next.ServeHTTP(writer, request)
 			return
 		}
-		if strings.HasPrefix(strings.ToLower(request.Header.Get("Content-Type")), "multipart/form-data") {
+		if requestHasMediaType(request, "multipart/form-data") {
 			next.ServeHTTP(writer, request)
 			return
 		}
@@ -292,10 +293,22 @@ func (s *Server) idempotency(next http.Handler) http.Handler {
 		if buffer.status == 0 {
 			buffer.status = http.StatusOK
 		}
+		persistCtx, cancelPersist := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelPersist()
 		if buffer.status >= http.StatusInternalServerError {
-			_ = s.service.ReleaseIdempotency(request.Context(), key)
+			if err := s.service.ReleaseIdempotency(persistCtx, key); err != nil {
+				s.logger.Error("releasing idempotency claim", "key", key, "error", err)
+			}
 		} else {
-			_ = s.service.CompleteIdempotency(request.Context(), key, buffer.status, buffer.header.Get("Content-Type"), buffer.body.Bytes())
+			if err := s.service.CompleteIdempotency(
+				persistCtx,
+				key,
+				buffer.status,
+				buffer.header.Get("Content-Type"),
+				buffer.body.Bytes(),
+			); err != nil {
+				s.logger.Error("completing idempotency claim", "key", key, "error", err)
+			}
 		}
 		copyHeader(writer.Header(), buffer.header)
 		writer.WriteHeader(buffer.status)
@@ -925,12 +938,16 @@ func (s *Server) decode(writer http.ResponseWriter, request *http.Request, targe
 		s.problem(writer, request, http.StatusBadRequest, "INVALID_JSON", "Request body is invalid JSON", err.Error())
 		return false
 	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		s.problem(writer, request, http.StatusBadRequest, "INVALID_JSON", "Request body must contain one JSON value", "")
+		return false
+	}
 	return true
 }
 
 func (s *Server) requireJSON(writer http.ResponseWriter, request *http.Request) bool {
-	contentType := request.Header.Get("Content-Type")
-	if !strings.HasPrefix(strings.ToLower(contentType), "application/json") {
+	if !requestHasMediaType(request, "application/json") {
 		s.problem(writer, request, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json", "")
 		return false
 	}
@@ -938,12 +955,16 @@ func (s *Server) requireJSON(writer http.ResponseWriter, request *http.Request) 
 }
 
 func (s *Server) requireMultipart(writer http.ResponseWriter, request *http.Request) bool {
-	contentType := request.Header.Get("Content-Type")
-	if !strings.HasPrefix(strings.ToLower(contentType), "multipart/form-data") {
+	if !requestHasMediaType(request, "multipart/form-data") {
 		s.problem(writer, request, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be multipart/form-data", "")
 		return false
 	}
 	return true
+}
+
+func requestHasMediaType(request *http.Request, expected string) bool {
+	mediaType, _, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
+	return err == nil && strings.EqualFold(mediaType, expected)
 }
 
 func (s *Server) data(writer http.ResponseWriter, status int, data any) {

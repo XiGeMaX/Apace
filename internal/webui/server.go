@@ -262,12 +262,12 @@ func (s *Server) proxyLocal(writer http.ResponseWriter, request *http.Request, l
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.FlushInterval = -1
-	originalDirector := proxy.Director
-	proxy.Director = func(outbound *http.Request) {
-		originalDirector(outbound)
-		outbound.Host = target.Host
-		if outbound.Header.Get("Origin") != "" {
-			outbound.Header.Set("Origin", target.Scheme+"://"+target.Host)
+	proxy.Rewrite = func(outbound *httputil.ProxyRequest) {
+		outbound.SetURL(target)
+		outbound.SetXForwarded()
+		outbound.Out.Host = target.Host
+		if outbound.Out.Header.Get("Origin") != "" {
+			outbound.Out.Header.Set("Origin", target.Scheme+"://"+target.Host)
 		}
 	}
 	proxy.ErrorHandler = func(outWriter http.ResponseWriter, _ *http.Request, proxyErr error) {

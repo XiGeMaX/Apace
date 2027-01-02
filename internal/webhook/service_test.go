@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -182,6 +183,68 @@ func TestSignatureUsesStandardWebhooksConstruction(t *testing.T) {
 	}
 }
 
+func TestDrainLeasesDeliveryAcrossFractionalTimestampWidths(t *testing.T) {
+	t.Parallel()
+	service, tunnelID := newTestWebhookService(t)
+	ctx := context.Background()
+	settings, err := service.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Enabled = true
+	if _, err := service.UpdateSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		mu       sync.Mutex
+		attempts int
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		attempts++
+		mu.Unlock()
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	created, err := service.Create(ctx, tunnelID, domain.CreateWebhookInput{
+		Name: "timestamp ordering", URLTemplate: server.URL,
+		EventTypes:          []string{domain.WebhookEventWebhookTestRequested},
+		AllowPrivateTargets: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	enqueuedAt := time.Date(2026, time.January, 2, 3, 4, 5, 123400000, time.UTC)
+	service.now = func() time.Time { return enqueuedAt }
+	delivery, err := service.SendTest(
+		ctx,
+		tunnelID,
+		created.ID,
+		domain.WebhookEventWebhookTestRequested,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leasedAt := enqueuedAt.Add(50 * time.Microsecond)
+	service.now = func() time.Time { return leasedAt }
+	service.drain(ctx)
+
+	stored, err := service.store.WebhookDelivery(ctx, delivery.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.AttemptCount != 1 || stored.State != domain.WebhookDeliverySucceeded {
+		t.Fatalf("delivery after drain = %+v, want one successful attempt", stored)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != 1 {
+		t.Fatalf("HTTP attempts = %d, want 1", attempts)
+	}
+}
+
 func TestNonRetriableAndSSRFClassifications(t *testing.T) {
 	t.Parallel()
 	service, tunnelID := newTestWebhookService(t)
@@ -228,6 +291,35 @@ func TestNonRetriableAndSSRFClassifications(t *testing.T) {
 	blocked := webhooks[len(webhooks)-1]
 	if _, err := service.SendTest(ctx, tunnelID, blocked.ID, ""); !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("private target error = %v, want invalid input", err)
+	}
+}
+
+func TestValidateIPAddressRejectsSpecialUseNetworks(t *testing.T) {
+	t.Parallel()
+
+	rejected := []string{
+		"100.64.0.1",
+		"192.0.0.8",
+		"198.18.0.1",
+		"240.0.0.1",
+		"64:ff9b::7f00:1",
+		"2001:db8::1",
+		"2002:7f00:1::1",
+	}
+	for _, raw := range rejected {
+		address := netip.MustParseAddr(raw)
+		if err := validateIPAddress(address, false); !errors.Is(err, domain.ErrInvalidInput) {
+			t.Errorf("validateIPAddress(%s, false) error = %v, want invalid input", raw, err)
+		}
+	}
+	for _, raw := range []string{"8.8.8.8", "2606:4700:4700::1111"} {
+		address := netip.MustParseAddr(raw)
+		if err := validateIPAddress(address, false); err != nil {
+			t.Errorf("validateIPAddress(%s, false) error = %v", raw, err)
+		}
+	}
+	if err := validateIPAddress(netip.MustParseAddr("100.64.0.1"), true); err != nil {
+		t.Fatalf("validateIPAddress(allowPrivate=true) error = %v", err)
 	}
 }
 

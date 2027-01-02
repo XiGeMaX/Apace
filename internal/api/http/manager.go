@@ -28,6 +28,9 @@ func NewManager(service *app.Service, logger *slog.Logger) *Manager {
 func (m *Manager) Apply(ctx context.Context, apiEnabled bool, mcpEnabled bool, listen string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	if m.server != nil {
 		shutdownCtx, cancel := context.WithTimeout(ctx, serverShutdownTimeout)
