@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/xigemax/apace/internal/fnos"
+	"github.com/xigemax/apace/internal/runuser"
 	"github.com/xigemax/apace/internal/version"
 )
 
@@ -19,6 +20,7 @@ func main() {
 		fmt.Println(version.Display("apace-fnos"))
 		return
 	}
+	runuser.HardenUmask()
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: apace-fnos serve|lifecycle start|stop|status|version")
 		os.Exit(2)
@@ -27,6 +29,14 @@ func main() {
 	if err != nil && os.Args[1] != "version" {
 		reportError(err)
 		os.Exit(1)
+	}
+	requiresUnprivilegedUser := os.Args[1] == "serve" ||
+		(os.Args[1] == "lifecycle" && len(os.Args) == 3 && os.Args[2] == "start")
+	if requiresUnprivilegedUser {
+		if err := runuser.EnsureUnprivileged("apace-fnos"); err != nil {
+			reportError(err)
+			os.Exit(1)
+		}
 	}
 
 	switch os.Args[1] {

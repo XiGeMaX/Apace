@@ -30,9 +30,18 @@ func DefaultPaths() (Paths, error) {
 }
 
 func PathsFromDataDir(dataDir string) (Paths, error) {
+	if strings.TrimSpace(dataDir) == "" {
+		return Paths{}, fmt.Errorf("data directory is required")
+	}
 	dataDir, err := filepath.Abs(dataDir)
 	if err != nil {
 		return Paths{}, fmt.Errorf("resolving data directory: %w", err)
+	}
+	filesystemRoot := filepath.Clean(
+		filepath.VolumeName(dataDir) + string(filepath.Separator),
+	)
+	if dataDir == filesystemRoot {
+		return Paths{}, fmt.Errorf("data directory must not be the filesystem root")
 	}
 	paths := Paths{
 		DataDir:        dataDir,
@@ -47,6 +56,9 @@ func PathsFromDataDir(dataDir string) (Paths, error) {
 	for _, dir := range []string{paths.DataDir, paths.LogDir, paths.CoreDir, paths.StaticDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return Paths{}, fmt.Errorf("creating %s: %w", dir, err)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil && os.PathSeparator == '/' {
+			return Paths{}, fmt.Errorf("tightening permissions on %s: %w", dir, err)
 		}
 	}
 	return paths, nil

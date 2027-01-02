@@ -15,6 +15,7 @@ import (
 	httpapi "github.com/xigemax/apace/internal/api/http"
 	"github.com/xigemax/apace/internal/app"
 	"github.com/xigemax/apace/internal/config"
+	"github.com/xigemax/apace/internal/runuser"
 	"github.com/xigemax/apace/internal/uiapi"
 	"github.com/xigemax/apace/internal/version"
 	"github.com/xigemax/apace/internal/webui"
@@ -24,6 +25,11 @@ func main() {
 	if version.Requested(os.Args) {
 		fmt.Println(version.Display("apace-web"))
 		return
+	}
+	runuser.HardenUmask()
+	if err := runuser.EnsureUnprivileged("apace-web"); err != nil {
+		slog.Error("web application refused to start", "error", err)
+		os.Exit(1)
 	}
 	if err := run(); err != nil {
 		slog.Error("web application failed", "error", err)

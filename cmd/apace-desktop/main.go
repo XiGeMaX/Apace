@@ -14,6 +14,7 @@ import (
 	httpapi "github.com/xigemax/apace/internal/api/http"
 	"github.com/xigemax/apace/internal/app"
 	"github.com/xigemax/apace/internal/config"
+	"github.com/xigemax/apace/internal/runuser"
 	"github.com/xigemax/apace/internal/uiapi"
 	"github.com/xigemax/apace/internal/version"
 )
@@ -22,6 +23,11 @@ func main() {
 	if version.Requested(os.Args) {
 		fmt.Println(version.Display("apace-desktop"))
 		return
+	}
+	runuser.HardenUmask()
+	if err := runuser.EnsureUnprivileged("apace-desktop"); err != nil {
+		slog.Error("desktop application refused to start", "error", err)
+		os.Exit(1)
 	}
 	if err := run(); err != nil {
 		slog.Error("desktop application failed", "error", err)

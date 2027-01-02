@@ -96,6 +96,16 @@ check_web_portable() {
   printf '%s\n' 'web distribution is base-path portable'
 }
 
+check_runtime_identity() {
+  local entry
+  for entry in cmd/apace-desktop/main.go cmd/apace-web/main.go cmd/apace-fnos/main.go; do
+    [[ -f "${entry}" ]] || fail "missing entrypoint ${entry}"
+    grep -Fq 'runuser.EnsureUnprivileged(' "${entry}" || fail "${entry} must refuse privileged execution"
+    grep -Fq 'runuser.HardenUmask()' "${entry}" || fail "${entry} must restrict new file permissions"
+  done
+  printf '%s\n' 'entrypoints enforce non-privileged identity and private file permissions'
+}
+
 mode="${1:-all}"
 case "${mode}" in
   go-default) check_default_graphs ;;
@@ -103,15 +113,17 @@ case "${mode}" in
   go-windows) check_os_profile windows ;;
   go-linux) check_os_profile linux ;;
   web-portable) check_web_portable ;;
+  runtime-identity) check_runtime_identity ;;
   all)
     check_default_graphs
     check_os_profile darwin
     check_os_profile windows
     check_os_profile linux
     check_web_portable
+    check_runtime_identity
     ;;
   *)
-    printf 'usage: %s {go-default|go-darwin|go-windows|go-linux|web-portable|all}\n' "$0" >&2
+    printf 'usage: %s {go-default|go-darwin|go-windows|go-linux|web-portable|runtime-identity|all}\n' "$0" >&2
     exit 2
     ;;
 esac

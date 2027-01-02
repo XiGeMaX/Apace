@@ -1,0 +1,7 @@
+skip:
+  # pnpm/action-setup is published by the pnpm organization itself and pinned to a
+  # full commit SHA. poutine's verified-creator list only covers GitHub Marketplace
+  # verified creators, where the pnpm organization is not listed.
+  - rule: github_action_from_unverified_creator_used
+    purl:
+      - pkg:githubactions/pnpm/action-setup
