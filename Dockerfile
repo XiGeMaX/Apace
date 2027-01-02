@@ -2,7 +2,7 @@
 
 ARG VERSION=0.9.8
 
-FROM node:24.11.1-bookworm-slim AS frontend-build
+FROM node:26.15.1-bookworm-slim AS frontend-build
 
 WORKDIR /src/frontend
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=false \
