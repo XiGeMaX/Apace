@@ -231,28 +231,40 @@
         </div></div>
       </details>
 
-      <!-- 语言 -->
+      <!-- 显示 -->
       <details class="card in fold" style="--n:4">
         <summary class="fold-summary">
           <span class="fold-title">
-            <span class="ct" id="set-lang" data-t="界面语言">界面语言</span>
-            <small class="fold-note" data-t="跟随系统语言启动">跟随系统语言启动</small>
+            <span class="ct" id="set-display" data-t="显示设置">显示设置</span>
+            <small class="fold-note" data-t="深色模式与界面语言">深色模式与界面语言</small>
           </span>
           <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
         </summary>
-        <div class="fold-reveal"><div class="fold-body" id="setLangBody">
-          <p class="cb" data-t="在你手动选择前，Apace 会跟随系统语言启动。">在你手动选择前，Apace 会跟随系统语言启动。</p>
-          <div class="fold-controls">
-            <div class="seg glass" id="th" role="radiogroup" data-ta="主题">
-              <i class="th" aria-hidden="true"></i>
-              <button type="button" role="radio" data-k="0" aria-checked="true" data-ta="固定浅色主题"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 4V2M12 22v-2M4 12H2M22 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M17.7 6.3l1.4-1.4M4.9 19.1l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
-              <button type="button" role="radio" data-k="1" aria-checked="false" data-ta="主题跟随系统"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 5h16v11H4zM9 20h6M12 16v4"/></svg></button>
-              <button type="button" role="radio" data-k="2" aria-checked="false" data-ta="固定深色主题"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
+        <div class="fold-reveal"><div class="fold-body" id="setDisplayBody">
+          <p class="cb" data-t="外观和语言保存在当前设备上，切换后立即生效。">外观和语言保存在当前设备上，切换后立即生效。</p>
+          <div class="dbox">
+            <div class="drow">
+              <div class="drow-c">
+                <b class="ct2" data-t="主题">主题</b>
+                <small data-t="浅色、深色或跟随系统外观。">浅色、深色或跟随系统外观。</small>
+              </div>
+              <div class="sg" id="th" role="radiogroup" data-ta="主题">
+                <i class="th" aria-hidden="true"></i>
+                <button type="button" role="radio" data-key="0" aria-checked="true" data-t="浅色">浅色</button>
+                <button type="button" role="radio" data-key="1" aria-checked="false" data-t="跟随系统">跟随系统</button>
+                <button type="button" role="radio" data-key="2" aria-checked="false" data-t="深色">深色</button>
+              </div>
             </div>
-            <div class="sg" id="langSeg" role="radiogroup" data-ta="界面语言">
-              <i class="th" aria-hidden="true"></i>
-              <button type="button" role="radio" data-key="zh-CN" aria-checked="true">简体中文</button>
-              <button type="button" role="radio" data-key="en-US" aria-checked="false">English</button>
+            <div class="drow">
+              <div class="drow-c">
+                <b class="ct2" data-t="界面语言">界面语言</b>
+                <small data-t="首次启动跟随系统，手动选择后会记住。">首次启动跟随系统，手动选择后会记住。</small>
+              </div>
+              <div class="sg" id="langSeg" role="radiogroup" data-ta="界面语言">
+                <i class="th" aria-hidden="true"></i>
+                <button type="button" role="radio" data-key="zh-CN" aria-checked="true">简体中文</button>
+                <button type="button" role="radio" data-key="en-US" aria-checked="false">English</button>
+              </div>
             </div>
           </div>
         </div></div>

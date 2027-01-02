@@ -80,20 +80,6 @@ code, kbd { font-family: var(--mono) }
 .ctl.up { transform: translateY(-72px) }
 .ctl .sq { border-radius: 11px }
 
-/* 主题三切 .seg：滑块 .th 的 transform 来自 ui.js 的 tx 弹簧 */
-.seg { position: relative; display: flex; padding: 3px; height: 38px; border-radius: 12px; touch-action: none }
-.seg > button {
-  position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 32px; border-radius: 9px; color: var(--ink3);
-  transition: color .2s;
-}
-.seg > button[aria-checked="true"] { color: var(--ink) }
-.seg > .th {
-  position: absolute; left: 3px; top: 3px; width: 34px; height: 32px; border-radius: 9px;
-  background: var(--sf); box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 18%, transparent), 0 0 0 .5px var(--line);
-  transform: var(--transform, translateX(0px));
-}
-
 /* ═════════════════════════════════════════════════════════════ 4 · 按钮 */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none;
@@ -305,7 +291,11 @@ code, kbd { font-family: var(--mono) }
 .fold[open] > .fold-reveal { display: block }
 .fold > .fold-reveal > .fold-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px }
 .fold.folding > .fold-reveal { overflow: hidden; will-change: height, opacity, transform }
-.fold-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 12px }
+.dbox { display: flex; flex-direction: column; gap: 12px }
+.drow { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap }
+.drow + .drow { padding-top: 12px; box-shadow: inset 0 .5px 0 var(--line) }
+.drow-c { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.drow-c small { color: var(--ink2); font-size: 11.5px; line-height: 1.45 }
 .ctrow { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .ctrow.end { justify-content: flex-end; flex-wrap: wrap }
 

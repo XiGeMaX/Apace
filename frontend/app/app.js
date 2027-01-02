@@ -583,7 +583,7 @@
   }
 
   /* ═══════════════════════════════════════════════════════ 页面 3 · 设置 */
-  var segMcp = null, segLang = null, swMcp = null, swWh = null;
+  var segMcp = null, segLang = null, segTheme = null, swMcp = null, swWh = null;
   var DEFAULT_LISTEN = { host: '127.0.0.1', port: '17890' };
 
   function splitListen(v) {
@@ -696,6 +696,7 @@
     put1(el('appVersion'), 'text', version || '—');
     put1(el('appRuntime'), 'text', (backend === 'desktop' ? 'Wails · ' : 'Web · ') + (version || ''));
     if (segLang) segLang.set(window.I18N.lang === 'en-US' ? 1 : 0, true);
+    if (segTheme) segTheme.set(KIT.theme.i, true);
     syncListen();
   }
   function setIf(input, v) { if (document.activeElement !== input) input.value = v == null ? '' : String(v); }
@@ -1774,12 +1775,18 @@
 
     segLog = window.UI.Seg(el('logLevel'), function (key) { logLevel = key; renderLogs(); });
     segMcp = window.UI.Seg(el('mcpPerm'), onMcpPerm);
+    segTheme = window.UI.Seg(el('th'), function (key, e) {
+      var i = +key;
+      if (i !== KIT.theme.i) KIT.theme.set(i, e, true);
+    });
+    segTheme.set(KIT.theme.i, true);
     segLang = window.UI.Seg(el('langSeg'), function (key) { if (key !== window.I18N.lang) setLang(key); });
     $$('details.fold').forEach(function (d) {
       window.UI.bindFold(d);
       d.addEventListener('toggle', function () {
         if (!d.open) return;
         if (d.querySelector('#mcpPerm') && segMcp) segMcp.up(true);
+        if (d.querySelector('#th') && segTheme) segTheme.up(true);
         if (d.querySelector('#langSeg') && segLang) segLang.up(true);
       });
     });
@@ -1822,7 +1829,7 @@
       if (!selTunnel && tunnels.length) selTunnel = tunnels[0].id;
       if (selTunnel) loadLogs(selTunnel, true);
     }
-    if (p === 3) { if (segMcp) segMcp.up(true); if (segLang) segLang.up(true); }
+    if (p === 3) { if (segMcp) segMcp.up(true); if (segTheme) segTheme.up(true); if (segLang) segLang.up(true); }
     if (p === 3) loadSites();
   }
 
@@ -1831,7 +1838,6 @@
     window.I18N.apply(document);
     document.title = T('Apace 快速隧道');
     window.UI.buildRail();
-    window.UI.thPaint();
     wire();
     window.UI.go(Math.max(0, Math.min(3, +KIT.kv.get('cur', 0) || 0)), 0);
     el('app').classList.add('ready');

@@ -1,5 +1,5 @@
 /* frontend-kit · L3 外壳 + L4 控件的无框架实现（kit/motion.js 之后加载，所以能直接用 KIT）
-   内容：rail + 液态 blob · 主题三切 · pop · toast · tip · sheet（弹簧抽屉）· confirm · Seg · Switch */
+   内容：rail + 液态 blob · pop · toast · tip · sheet（弹簧抽屉）· confirm · Seg · Switch */
 (function () {
   'use strict';
   var KIT = window.KIT, app = KIT.app;
@@ -127,57 +127,6 @@
       : 'left:6px;right:6px;top:0;height:' + s + 'px;transform:translateY(' + a + 'px)');
   });
 
-  /* ------------------------------------------------------- 主题三切 #th */
-  var th = $('#th'), thBar = $('#th .th');
-  var tx = new KIT.Sp(0, 460, 30), thDrag = null;
-
-  var thInit = 0;
-  function thPaint(target) {
-    var i = target === undefined ? KIT.theme.i : target;
-    tx.t = i * 34;
-    if (!thInit) { thInit = 1; tx.set(i * 34); }     // 首帧直接落位，不做入场滑动
-    $$('button', th).forEach(function (b, k) { b.setAttribute('aria-checked', k === i ? 'true' : 'false'); });
-  }
-  KIT.loops.push(function (d) {
-    tx.step(d);
-    var s = 1 + Math.min(.25, Math.abs(tx.v) / 1800);
-    KIT.put1(thBar, '--transform', 'translateX(' + tx.x.toFixed(2) + 'px) scale(' + s.toFixed(3) + ',' + (1 / s).toFixed(3) + ')');
-  });
-  th.addEventListener('pointerdown', function (e) {
-    var b = e.target.closest('button'); if (!b) return;
-    // 指针捕获后 pointerup 的 target 是 #th 自己，所以按下时先把要提交的序号记下来
-    thDrag = { x0: e.clientX, left: th.getBoundingClientRect().left, k: +b.dataset.k, moved: 0 };
-    th.setPointerCapture(e.pointerId);
-  });
-  th.addEventListener('pointermove', function (e) {
-    if (!thDrag) return;
-    var dx = e.clientX - thDrag.x0;
-    if (Math.abs(dx) > 3) thDrag.moved = 1;
-    if (thDrag.moved) tx.t = Math.max(0, Math.min(68, e.clientX - thDrag.left - 3 - 17));
-  });
-  function thEnd(e) {
-    if (!thDrag) return;
-    var d = thDrag; thDrag = null;
-    var next = d.moved ? Math.round(tx.t / 34) : d.k;
-    KIT.theme.set(next, e, true);
-    thPaint(next);
-  }
-  th.addEventListener('pointerup', thEnd);
-  th.addEventListener('pointercancel', function () { thDrag = null; thPaint(); });
-  th.addEventListener('click', function (e) {           // 键盘 Space/Enter（detail === 0）
-    if (e.detail) return;
-    var b = e.target.closest('button'); if (!b) return;
-    var next = +b.dataset.k;
-    KIT.theme.set(next, e, true); thPaint(next);
-  });
-  th.addEventListener('keydown', function (e) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    var i = KIT.theme.i + (e.key === 'ArrowRight' ? 1 : -1);
-    i = (i + 3) % 3; KIT.theme.set(i, null, true); thPaint(i);
-    var b = $$('button', th)[i]; if (b) b.focus();
-  });
-
   /* -------------------------------------------------- Seg（.sg 分段控件） */
   function Seg(el, onChange) {
     var bar = el.querySelector('.th'), btns = $$('button', el);
@@ -191,20 +140,20 @@
       x.t = b.offsetLeft; w.t = b.offsetWidth;
       if (silent) { x.set(b.offsetLeft); w.set(b.offsetWidth); }
     }
-    function set(i, silent) {
+    function set(i, silent, ev) {
       active = i;
       btns.forEach(function (b, k) { b.setAttribute('aria-checked', k === i ? 'true' : 'false'); });
       up(silent);
-      if (!silent && onChange) onChange(btns[i].dataset.key !== undefined ? btns[i].dataset.key : i);
+      if (!silent && onChange) onChange(btns[i].dataset.key !== undefined ? btns[i].dataset.key : i, ev);
     }
     btns.forEach(function (b, k) {
-      b.addEventListener('click', function () { set(k); });
+      b.addEventListener('click', function (e) { set(k, false, e); });
     });
     el.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
       var i = (active + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length;
-      set(i); btns[i].focus();
+      set(i, false, e); btns[i].focus();
     });
     KIT.loops.push(function (d) {
       if (!shown) return;                            // 每帧不读布局：可见性只在事件里量
@@ -535,7 +484,7 @@
     openSheet: openSheet, closeSheet: closeSheet, confirm: confirmBox,
     openPop: openPop, closePop: closePop, Seg: Seg, bindSwitch: bindSwitch,
     bindFold: bindFold,
-    thPaint: thPaint, relayout: relayout, get page() { return page; },
+    relayout: relayout, get page() { return page; },
     get sheetOpen() { return sheetOpen; }
   };
 })();

@@ -52,7 +52,7 @@ test('不用 @media (prefers-reduced-motion) 做 CSS 降级（统一走 JS 的 c
 test('弹簧元素没有 CSS transition：.blob / .th / .sw i / .tn / #sheet', async () => {
   const text = await css();
   assert.equal(/\.blob[^{]*\{[^}]*transition/.test(text), false, '.blob 不许写 transition');
-  for (const sel of ['.seg > .th', '.sg > .th', '.sw i', '.tn {', '.sheet {']) {
+  for (const sel of ['.sg > .th', '.sw i', '.tn {', '.sheet {']) {
     const i = text.indexOf(sel);
     assert.ok(i >= 0, '找不到选择器 ' + sel);
     const block = text.slice(i, text.indexOf('}', i));
@@ -92,7 +92,7 @@ function loopBodies(src) {
 
 test('ui.js 的每个 KIT.loops 循环里不读布局、不改 className', async () => {
   const bodies = loopBodies(await read('app/ui.js'));
-  assert.ok(bodies.length >= 4, '期望至少 4 个每帧循环（blob / 主题滑块 / Seg / 开关）');
+  assert.ok(bodies.length >= 4, '期望至少 4 个每帧循环（blob / Seg / 开关）');
   for (const b of bodies) {
     assert.equal(/getBoundingClientRect|offsetWidth|offsetHeight/.test(b), false, b.slice(0, 80));
   }
@@ -162,7 +162,7 @@ test('设置折叠与独立保存按钮保持可用性契约', async () => {
   const cards = html.match(/<details class="card in fold"/g) || [];
   assert.equal(cards.length, 5, '设置页所有卡片都应折叠');
   assert.equal((html.match(/class="fold-reveal"/g) || []).length, 5, '折叠内容应使用统一动画容器');
-  for (const key of ['setIf', 'setWh', 'setData', 'setLang', 'setApp']) {
+  for (const key of ['setIf', 'setWh', 'setData', 'setDisplay', 'setApp']) {
     assert.ok(html.includes(`id="${key}Body"`), key + ' 缺少折叠内容');
   }
   assert.equal(html.includes('toggleSettingsFold'), false, '折叠应由原生 details 完成');
@@ -176,10 +176,15 @@ test('设置折叠与独立保存按钮保持可用性契约', async () => {
   assert.equal(html.includes('id="langBtn"'), false, '顶栏语言弹层应移除');
   assert.equal(html.includes('<div class="ctl">'), false, '全局主题控件应移到设置页');
   assert.equal(html.includes('id="stage"'), false, '首页隧道场景应删除');
-  const langBody = html.slice(html.indexOf('id="setLangBody"'), html.indexOf('</details>', html.indexOf('id="setLangBody"')));
-  assert.ok(langBody.includes('id="th"'), '主题控件应放在界面语言折叠内容中');
-  assert.equal(langBody.includes('data-t="主题"'), false, '主题控件不应再显示文字标签');
-  assert.ok(langBody.includes('class="fold-controls"'), '主题与语言控件应使用统一布局');
+  const displayBody = html.slice(html.indexOf('id="setDisplayBody"'), html.indexOf('</details>', html.indexOf('id="setDisplayBody"')));
+  assert.ok(html.includes('id="set-display"') && html.includes('data-t="显示设置"'), '语言设置应升级为显示设置');
+  assert.ok(displayBody.includes('id="th"'), '主题控件应放在显示设置折叠内容中');
+  assert.ok(displayBody.includes('id="langSeg"'), '语言控件应放在显示设置折叠内容中');
+  assert.ok(displayBody.includes('class="sg" id="th"'), '主题切换应与语言切换同为分段控件');
+  assert.ok(displayBody.includes('class="sg" id="langSeg"'), '语言切换应保持分段控件');
+  assert.ok(displayBody.includes('data-t="主题"'), '主题切换应有文字标签');
+  assert.ok(displayBody.includes('data-t="浅色"') && displayBody.includes('data-t="深色"'), '主题选项应显示文字');
+  assert.equal(displayBody.includes('class="seg '), false, '主题切换不应再使用独立图标三切样式');
   const whBody = html.slice(html.indexOf('id="setWhBody"'), html.indexOf('</details>', html.indexOf('id="setWhBody"')));
   assert.ok(whBody.includes('id="whSw"'), 'Webhook 开关应放在折叠内容中');
 });
