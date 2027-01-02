@@ -1,10 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
-ARG NODE_VERSION=24.11.1
-ARG GO_VERSION=1.26.0
 ARG VERSION=0.9.7
 
-FROM node:${NODE_VERSION}-bookworm-slim AS frontend-build
+FROM node:24.11.1-bookworm-slim AS frontend-build
 
 WORKDIR /src/frontend
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=false \
@@ -15,7 +13,7 @@ RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=false \
 COPY frontend/ ./
 RUN pnpm build
 
-FROM golang:${GO_VERSION}-bookworm AS go-build
+FROM golang:1.26.12-bookworm AS go-build
 
 ARG VERSION
 ARG COMMIT=unknown
