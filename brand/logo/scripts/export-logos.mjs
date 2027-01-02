@@ -208,7 +208,9 @@ if (mode === "--check") {
   process.exit(0);
 }
 
-await rm(exportDir, { recursive: true, force: true });
+await rm(join(exportDir, "apace-logo"), { recursive: true, force: true });
+await rm(join(exportDir, "app-icons"), { recursive: true, force: true });
+await rm(join(exportDir, "manifest.json"), { force: true });
 await mkdir(exportDir, { recursive: true });
 
 for (const file of files) {
@@ -241,7 +243,7 @@ for (const file of files) {
     await writeFile(join(publicDir, "apace-logo.svg"), masterWithSize);
     await writeFile(
       join(publicDir, "favicon.svg"),
-      master.replace("<svg ", '<svg width="64" height="64" '),
+      small.replace("<svg ", '<svg width="64" height="64" '),
     );
   }
 }
@@ -275,7 +277,13 @@ await writeFile(join(appIconDir, "apace.icns"), makeIcns(icnsRecords));
 await validateIcns();
 
 const appleTouchIcon = join(publicDir, "apple-touch-icon.png");
-await rasterize(join(exportDir, "apace-logo", "apace-logo.svg"), 180, appleTouchIcon);
+let appleTouchSource = join(sourceDir, "apace-logo@bleed.svg");
+try {
+  await readFile(appleTouchSource);
+} catch {
+  appleTouchSource = join(exportDir, "apace-logo", "apace-logo.svg");
+}
+await rasterize(appleTouchSource, 180, appleTouchIcon);
 await writeFile(join(publicDir, "favicon.ico"), await readFile(join(appIconDir, "apace.ico")));
 await writeFile(join(publicDir, "favicon-16.png"), await readFile(join(appIconDir, "apace-16.png")));
 await writeFile(join(publicDir, "favicon-32.png"), await readFile(join(appIconDir, "apace-32.png")));
@@ -286,8 +294,8 @@ await writeFile(
     {
       product: "Apace",
       logo: "apace-logo",
-      design: "Relay Mark",
-      generatedFrom: "brand/logo/source",
+      design: "Manifold / 四路",
+      generatedFrom: "brand/logo/scripts/build_identity.py",
       sizes,
       appIcons: {
         directory: "brand/logo/exports/app-icons",
@@ -310,10 +318,15 @@ await writeFile(
         "frontend/public/apple-touch-icon.png",
       ],
       palette: {
-        ink: "#102a32",
-        ivory: "#f0f6f3",
-        teal: "#087f75",
+        routeBlue: "#2367c9",
+        signalTeal: "#087a5b",
+        ink: "#17232c",
+        ground: "#e9eef1",
+        surface: "#ffffff",
+        darkMark: "#6ea8ff",
+        darkInk: "#edf3f6",
       },
+      identity: "brand/logo/exports/identity",
     },
     null,
     2,

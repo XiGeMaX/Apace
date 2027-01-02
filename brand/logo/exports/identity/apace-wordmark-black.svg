@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 256" width="560" height="256" role="img" aria-labelledby="title description">
+  <title id="title">apace 字标</title>
+  <desc id="description">纯矢量几何小写 apace，字形之间无字体依赖。</desc>
+  <g transform="translate(17 -21)">
+  <g id="wordmark" fill="#000000" aria-label="apace">
+    <g transform="translate(0 0)"><path fill="#000000" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#000000"/></g>
+    <g transform="translate(112 0)"><path fill="#000000" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="0" y="86" width="18" height="128" fill="#000000"/></g>
+    <g transform="translate(224 0)"><path fill="#000000" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#000000"/></g>
+    <g transform="translate(336 0)"><path fill="#000000" fill-rule="evenodd" d="M78.67 155.09 A44 44 0 1 1 78.67 100.91 L64.49 111.99 A26 26 0 1 0 64.49 144.01 Z"/></g>
+    <g transform="translate(438 0)"><path fill="#000000" fill-rule="evenodd" d="M73.44 160.7 A44 44 0 1 1 88 128 L70 128 A26 26 0 1 0 61.4 147.32 Z"/><rect x="18" y="121" width="70" height="15" fill="#000000"/></g>
+  </g>
+  </g>
+</svg>

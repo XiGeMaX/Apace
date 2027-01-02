@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title description">
+  <title id="title">Apace 四路标志 · 深色</title>
+  <desc id="description">圆角本地端口经四条相切曲线展开为平行服务商轨道。</desc>
+  <g id="manifold" fill="#6ea8ff">
+    <g fill="none" stroke="#6ea8ff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+</svg>

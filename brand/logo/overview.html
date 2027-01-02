@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apace · 四路 Manifold</title>
+<style>
+*{box-sizing:border-box}
+html{background:#e9eef1;color:#17232c;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+body{margin:0;padding:56px 44px 64px;background:#e9eef1}
+.board{width:1390px;margin:0 auto}
+header{display:flex;align-items:flex-end;justify-content:space-between;margin:0 8px 28px}
+.eyebrow{font-size:13px;line-height:1;letter-spacing:.15em;font-weight:700;color:#2367c9}
+h1{margin:12px 0 8px;font-size:54px;line-height:1;letter-spacing:-.04em;font-weight:760}
+.sub{margin:0;color:#53636e;font-size:17px;line-height:1.55}
+.date{font-size:13px;color:#6d7b84;letter-spacing:.04em}
+.card{background:rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.96);border-radius:28px;box-shadow:0 18px 48px rgba(23,35,44,.09),0 1px 2px rgba(23,35,44,.05)}
+.hero{height:360px;display:flex;align-items:center;justify-content:center;padding:44px 76px}
+.hero svg{width:min(880px,100%);height:auto}
+.row{display:grid;grid-template-columns:1.25fr .75fr;gap:22px;margin-top:22px}
+.panel{padding:28px}
+.panel h2{font-size:14px;line-height:1.2;letter-spacing:.05em;margin:0 0 18px;color:#53636e}
+.icon-row{display:flex;align-items:flex-end;gap:28px}
+.icon-row figure{margin:0;text-align:center}
+.icon-row svg{display:block;width:100%;height:100%;filter:drop-shadow(0 8px 16px rgba(35,103,201,.18))}
+.icon-row figcaption{font-size:11px;color:#6d7b84;margin-top:8px;font-variant-numeric:tabular-nums}
+.dark{background:#111820;border-radius:28px;padding:26px;display:flex;flex-direction:column;justify-content:space-between}
+.dark h2{color:#b6c3cb;margin-bottom:8px}
+.dark .lock{display:flex;align-items:center;justify-content:center;min-height:136px}
+.dark .lock svg{width:440px;height:auto}
+.mini{display:grid;grid-template-columns:176px 1fr;align-items:center;gap:24px;background:#f5f8f9;border-radius:20px;padding:20px}
+.mini .word svg{width:100%;height:auto}
+.mini p{margin:0;font-size:13px;color:#53636e;line-height:1.55}
+.palette{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:22px}
+.swatch{background:rgba(255,255,255,.9);border-radius:20px;padding:13px;border:1px solid rgba(255,255,255,.95)}
+.swatch i{display:block;height:82px;border-radius:14px;background:var(--chip);box-shadow:inset 0 0 0 1px rgba(23,35,44,.08)}
+.swatch b{display:block;font-size:15px;margin-top:13px}
+.swatch span{display:block;font-size:11px;color:#6d7b84;margin:3px 0 7px}
+.swatch code{font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:#53636e}
+.specs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:22px}
+.spec{padding:22px 24px}
+.spec small{display:block;color:#2367c9;font-size:11px;font-weight:720;letter-spacing:.08em}
+.spec b{display:block;font-size:19px;margin:8px 0 7px}
+.spec p{margin:0;font-size:13px;color:#53636e;line-height:1.55}
+footer{display:flex;justify-content:space-between;margin:24px 8px 0;font-size:12px;color:#6d7b84}
+</style>
+</head>
+<body>
+<main class="board">
+  <header>
+    <div>
+      <div class="eyebrow">APACE · 四路 / MANIFOLD</div>
+      <h1>从本机出发，四条清晰的路。</h1>
+      <p class="sub">圆角本地端口沿连续曲线展开为四条平行轨道，表达同一配置下并行运行的四个服务商。</p>
+    </div>
+    <div class="date">VISUAL IDENTITY · v1.0</div>
+  </header>
+
+  <section class="card hero" aria-label="横排主标志"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 256" width="800" height="256" aria-hidden="true">
+  <g transform="translate(28 32) scale(0.72)">
+  <g fill="#2367c9">
+    <g fill="none" stroke="#2367c9" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+  <g transform="translate(220 -22)">
+  <g fill="#17232c" aria-label="apace">
+    <g transform="translate(0 0)"><path fill="#17232c" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#17232c"/></g>
+    <g transform="translate(112 0)"><path fill="#17232c" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="0" y="86" width="18" height="128" fill="#17232c"/></g>
+    <g transform="translate(224 0)"><path fill="#17232c" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#17232c"/></g>
+    <g transform="translate(336 0)"><path fill="#17232c" fill-rule="evenodd" d="M78.67 155.09 A44 44 0 1 1 78.67 100.91 L64.49 111.99 A26 26 0 1 0 64.49 144.01 Z"/></g>
+    <g transform="translate(438 0)"><path fill="#17232c" fill-rule="evenodd" d="M73.44 160.7 A44 44 0 1 1 88 128 L70 128 A26 26 0 1 0 61.4 147.32 Z"/><rect x="18" y="121" width="70" height="15" fill="#17232c"/></g>
+  </g>
+  </g>
+</svg>
+</section>
+
+  <section class="row">
+    <div class="card panel">
+      <h2>应用图标与尺寸阶梯</h2>
+      <div class="icon-row">
+        <figure><div style="width:156px;height:156px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect width="1024" height="1024" rx="224" fill="#2367c9"/>
+  <g transform="translate(38.4 38.4) scale(3.7)">
+  <g fill="#ffffff">
+    <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+</svg>
+</div><figcaption>256 / 应用图标</figcaption></figure>
+        <figure><div style="width:76px;height:76px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect width="1024" height="1024" rx="224" fill="#2367c9"/>
+  <g transform="translate(38.4 38.4) scale(3.7)">
+  <g fill="#ffffff">
+    <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+</svg>
+</div><figcaption>96</figcaption></figure>
+        <figure><div style="width:48px;height:48px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect width="1024" height="1024" rx="224" fill="#2367c9"/>
+  <g transform="translate(38.4 38.4) scale(3.7)">
+  <g fill="#ffffff">
+    <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+</svg>
+</div><figcaption>48</figcaption></figure>
+        <figure><div style="width:32px;height:32px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect width="1024" height="1024" rx="224" fill="#2367c9"/>
+  <g transform="translate(38.4 38.4) scale(3.7)">
+  <g fill="#ffffff">
+    <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+</svg>
+</div><figcaption>32</figcaption></figure>
+        <figure><div style="width:16px;height:16px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect width="1024" height="1024" rx="224" fill="#2367c9"/>
+  <g transform="translate(-38.4 -38.4) scale(4.3)">
+  <g fill="#ffffff">
+    <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+</svg>
+</div><figcaption>16 / 简化版</figcaption></figure>
+      </div>
+    </div>
+    <div class="dark">
+      <h2>深色表面</h2>
+      <div class="lock"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 256" width="800" height="256" aria-hidden="true">
+  <g transform="translate(28 32) scale(0.72)">
+  <g fill="#6ea8ff">
+    <g fill="none" stroke="#6ea8ff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+  <g transform="translate(220 -22)">
+  <g fill="#edf3f6" aria-label="apace">
+    <g transform="translate(0 0)"><path fill="#edf3f6" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#edf3f6"/></g>
+    <g transform="translate(112 0)"><path fill="#edf3f6" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="0" y="86" width="18" height="128" fill="#edf3f6"/></g>
+    <g transform="translate(224 0)"><path fill="#edf3f6" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#edf3f6"/></g>
+    <g transform="translate(336 0)"><path fill="#edf3f6" fill-rule="evenodd" d="M78.67 155.09 A44 44 0 1 1 78.67 100.91 L64.49 111.99 A26 26 0 1 0 64.49 144.01 Z"/></g>
+    <g transform="translate(438 0)"><path fill="#edf3f6" fill-rule="evenodd" d="M73.44 160.7 A44 44 0 1 1 88 128 L70 128 A26 26 0 1 0 61.4 147.32 Z"/><rect x="18" y="121" width="70" height="15" fill="#edf3f6"/></g>
+  </g>
+  </g>
+</svg>
+</div>
+      <div class="mini">
+        <div class="word"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 256" width="560" height="256" aria-hidden="true">
+  <g transform="translate(17 -21)">
+  <g fill="#17232c" aria-label="apace">
+    <g transform="translate(0 0)"><path fill="#17232c" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#17232c"/></g>
+    <g transform="translate(112 0)"><path fill="#17232c" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="0" y="86" width="18" height="128" fill="#17232c"/></g>
+    <g transform="translate(224 0)"><path fill="#17232c" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#17232c"/></g>
+    <g transform="translate(336 0)"><path fill="#17232c" fill-rule="evenodd" d="M78.67 155.09 A44 44 0 1 1 78.67 100.91 L64.49 111.99 A26 26 0 1 0 64.49 144.01 Z"/></g>
+    <g transform="translate(438 0)"><path fill="#17232c" fill-rule="evenodd" d="M73.44 160.7 A44 44 0 1 1 88 128 L70 128 A26 26 0 1 0 61.4 147.32 Z"/><rect x="18" y="121" width="70" height="15" fill="#17232c"/></g>
+  </g>
+  </g>
+</svg>
+</div>
+        <p>字标采用纯矢量几何小写，不依赖字体文件；深色环境使用浅蓝符号和雾白文字。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="palette" aria-label="品牌色板">
+    <div class="swatch" style="--chip:#2367c9;--chip-ink:#ffffff"><i></i><b>Route Blue</b><span>行动主色 / 标志主色</span><code>#2367C9</code></div>
+<div class="swatch" style="--chip:#087a5b;--chip-ink:#ffffff"><i></i><b>Signal Teal</b><span>在线与健康状态</span><code>#087A5B</code></div>
+<div class="swatch" style="--chip:#17232c;--chip-ink:#ffffff"><i></i><b>Ink</b><span>字标与正文</span><code>#17232C</code></div>
+<div class="swatch" style="--chip:#e9eef1;--chip-ink:#17232c"><i></i><b>Ground</b><span>冷灰工作场</span><code>#E9EEF1</code></div>
+<div class="swatch" style="--chip:#ffffff;--chip-ink:#17232c"><i></i><b>Surface</b><span>玻璃工作表面</span><code>#FFFFFF</code></div>
+  </section>
+
+  <section class="specs">
+    <div class="card spec"><small>COMPOSITION</small><b>源端口 60 × 60</b><p>轨道宽 24，间距 32，四条轨道在 256 网格中光学居中。</p></div>
+    <div class="card spec"><small>RESPONSE</small><b>16 px 仍读得出四路</b><p>16 px 与 favicon 使用放大版母版，保留清晰间距和圆头端点。</p></div>
+    <div class="card spec"><small>COLOR</small><b>一个标志，一种主色</b><p>标志内部不靠分色制造接缝；青绿只服务在线状态与界面反馈。</p></div>
+  </section>
+
+  <footer>
+    <span>Apace 快速隧道 · 本地中继台</span>
+    <span>Route Blue · Signal Teal · Cool Grey Glass</span>
+  </footer>
+</main>
+</body>
+</html>

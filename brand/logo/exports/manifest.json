@@ -1,8 +1,8 @@
 {
   "product": "Apace",
   "logo": "apace-logo",
-  "design": "Relay Mark",
-  "generatedFrom": "brand/logo/source",
+  "design": "Manifold / 四路",
+  "generatedFrom": "brand/logo/scripts/build_identity.py",
   "sizes": [
     16,
     24,
@@ -44,8 +44,13 @@
     "frontend/public/apple-touch-icon.png"
   ],
   "palette": {
-    "ink": "#102a32",
-    "ivory": "#f0f6f3",
-    "teal": "#087f75"
-  }
+    "routeBlue": "#2367c9",
+    "signalTeal": "#087a5b",
+    "ink": "#17232c",
+    "ground": "#e9eef1",
+    "surface": "#ffffff",
+    "darkMark": "#6ea8ff",
+    "darkInk": "#edf3f6"
+  },
+  "identity": "brand/logo/exports/identity"
 }

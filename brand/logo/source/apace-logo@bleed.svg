@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title id="title">Apace 四路触控图标</title>
+  <desc id="description">无透明圆角的满幅 Route Blue 版本，供系统触控图标裁切。</desc>
+  <rect width="1024" height="1024" fill="#2367c9"/>
+  <g transform="translate(-25.6 -25.6) scale(4.2)">
+  <g id="manifold" fill="#ffffff">
+    <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+</svg>

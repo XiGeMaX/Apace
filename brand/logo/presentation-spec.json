@@ -1,0 +1,49 @@
+{
+  "brand": "Apace",
+  "deck_title": "Apace identity",
+  "tagline": "把本机服务变成四条可观测的临时公网链接",
+  "brief": "Apace 是面向开发者和技术运维的本地优先隧道控制台。一个本地端口可以并行连接四个服务商，同时保留独立链接、健康证据、二维码和运行日志。",
+  "adjectives": [
+    "精确",
+    "安静",
+    "清晰",
+    "可控"
+  ],
+  "criteria": "标志必须在 16 px 仍能读出四路结构，在单色与深浅背景都成立，并与最新版冷灰玻璃界面、圆角控件和线性图标保持一致。",
+  "industry": "software",
+  "nav": [
+    "隧道",
+    "服务商",
+    "运行日志",
+    "设置"
+  ],
+  "brand_color": "#2367c9",
+  "tile_color": "#2367c9",
+  "greyscale": false,
+  "final": true,
+  "round": 1,
+  "concepts": [
+    {
+      "name": "C · 四路 / Manifold",
+      "symbol": "masters/apace-mark-color.svg",
+      "lockup": "masters/apace-lockup-horizontal-color.svg",
+      "stacked": "masters/apace-lockup-stacked-color.svg",
+      "avatar": "source/apace-logo.svg",
+      "symbol_on_tile": "exports/identity/apace-mark-white.svg",
+      "symbol_on_dark": "masters/apace-mark-dark.svg",
+      "lockup_on_dark": "masters/apace-lockup-horizontal-dark.svg",
+      "idea": "一个圆角本地端口沿相切曲线展开为四条平行轨道，直接对应同一配置下并行运行的四个服务商。",
+      "rationale": [
+        "源端口与轨道使用同一轮廓语言，接合处无断点、无悬浮部件",
+        "四条轨道等距展开，16 px 简化母版仍保留可辨认的间距",
+        "Route Blue 对应最新 UI 的行动主色，Signal Teal 只服务在线状态"
+      ]
+    }
+  ],
+  "recommendation": "四路是产品结构最直接的识别符号：它把“一个本地入口，多条可靠出路”压缩成一个 16 px 仍成立的轮廓。横向标志用于文档与发布页，蓝色圆角图标用于桌面、浏览器和社交头像。",
+  "next_steps": [
+    "使用 brand/logo/exports/identity 下的正式 SVG 与 PNG",
+    "桌面与浏览器图标由 make logo 统一重建",
+    "公开商用前完成商标近似检索"
+  ]
+}

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 256" width="800" height="256" role="img" aria-labelledby="title description">
+  <title id="title">Apace 横排标志</title>
+  <desc id="description">四路符号与几何小写 apace 字标的横向组合。</desc>
+  <g id="symbol" transform="translate(28 32) scale(0.72)">
+  <g id="manifold" fill="#ffffff">
+    <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round">
+    <path d="M68 128 C108 128 114 44 156 44 H208"/>
+    <path d="M68 128 C108 128 114 100 156 100 H208"/>
+    <path d="M68 128 C108 128 114 156 156 156 H208"/>
+    <path d="M68 128 C108 128 114 212 156 212 H208"/>
+    </g>
+    <rect x="36" y="98" width="60" height="60" rx="17"/>
+  </g>
+  </g>
+  <g transform="translate(220 -22)">
+  <g id="wordmark" fill="#ffffff" aria-label="apace">
+    <g transform="translate(0 0)"><path fill="#ffffff" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#ffffff"/></g>
+    <g transform="translate(112 0)"><path fill="#ffffff" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="0" y="86" width="18" height="128" fill="#ffffff"/></g>
+    <g transform="translate(224 0)"><path fill="#ffffff" fill-rule="evenodd" d="M44 84 A44 44 0 1 1 43.9 84 Z M44 102 A26 26 0 1 0 44.1 102 Z"/><rect x="70" y="86" width="18" height="84" fill="#ffffff"/></g>
+    <g transform="translate(336 0)"><path fill="#ffffff" fill-rule="evenodd" d="M78.67 155.09 A44 44 0 1 1 78.67 100.91 L64.49 111.99 A26 26 0 1 0 64.49 144.01 Z"/></g>
+    <g transform="translate(438 0)"><path fill="#ffffff" fill-rule="evenodd" d="M73.44 160.7 A44 44 0 1 1 88 128 L70 128 A26 26 0 1 0 61.4 147.32 Z"/><rect x="18" y="121" width="70" height="15" fill="#ffffff"/></g>
+  </g>
+  </g>
+</svg>

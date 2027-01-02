@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title description">
+  <title id="title">Apace concept E — Open a</title>
+  <desc id="description">A geometric lowercase a with a tangent bowl-to-stem join and a clean lower-right aperture.</desc>
+  <g fill="#111111">
+    <path fill-rule="evenodd" d="M153.96 207.89 A84 84 0 1 1 212 128 L184 128 A56 56 0 1 0 145.3 181.26 Z"/>
+    <rect x="184" y="48" width="28" height="160"/>
+  </g>
+</svg>
