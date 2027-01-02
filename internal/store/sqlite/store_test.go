@@ -105,7 +105,7 @@ UPDATE providers SET updated_at = ?, last_checked_at = ? WHERE id = ?`,
 	}
 	if _, err := store.db.ExecContext(
 		ctx,
-		`DELETE FROM goose_db_version WHERE version_id = 7`,
+		`DELETE FROM goose_db_version WHERE version_id >= 7`,
 	); err != nil {
 		t.Fatal(err)
 	}

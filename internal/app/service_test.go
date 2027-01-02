@@ -167,6 +167,19 @@ func TestAPIListenRequiresLoopbackAddress(t *testing.T) {
 	defer service.Close()
 	ctx := context.Background()
 
+	initial, err := service.GetLocalInterfaceSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initial.API.Enabled || initial.MCP.Enabled || initial.API.Listen != "" {
+		t.Fatalf("default local interface settings = %+v, want no TCP listener", initial)
+	}
+	if _, err := service.UpdateAPISettings(ctx, true, ""); !errors.Is(
+		err,
+		domain.ErrInvalidInput,
+	) {
+		t.Fatalf("enabled API without listen address error = %v, want invalid input", err)
+	}
 	if _, err := service.UpdateAPISettings(ctx, true, "0.0.0.0:17890"); !errors.Is(
 		err,
 		domain.ErrInvalidInput,
@@ -478,6 +491,66 @@ func TestStartTunnelStartsProvidersConcurrentlyAndToleratesPartialFailure(t *tes
 		if run.State != domain.RunStopped {
 			t.Fatalf("%s state after stop = %s, want STOPPED", run.ProviderID, run.State)
 		}
+	}
+}
+
+func TestStartTunnelStopsProviderWhenNoLinkArrivesBeforeTimeout(t *testing.T) {
+	service := newTestService(t)
+	defer service.Close()
+	ctx := context.Background()
+	service.providerTimeout = 40 * time.Millisecond
+
+	session := &silentSession{
+		events:  make(chan provider.Event),
+		stopped: make(chan struct{}),
+		done:    make(chan struct{}),
+	}
+	service.runners = map[domain.ProviderID]provider.Runner{
+		domain.ProviderCloudflare: silentRunner{
+			id:      domain.ProviderCloudflare,
+			session: session,
+		},
+	}
+	profile, err := service.CreateTunnel(ctx, domain.CreateTunnelInput{
+		Name:                  "link timeout",
+		LocalURL:              "http://127.0.0.1:8080",
+		ProviderID:            domain.ProviderCloudflare,
+		HealthPath:            "/",
+		HealthIntervalSeconds: 30,
+		ExpectedStatusMin:     200,
+		ExpectedStatusMax:     399,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartTunnel(ctx, profile.ID, domain.StartTunnelInput{}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-session.stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("provider session was not stopped after the link timeout")
+	}
+	select {
+	case <-session.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("provider run did not settle after the link timeout")
+	}
+
+	updated, err := service.GetTunnel(ctx, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := runForProvider(updated.ProviderRuns, domain.ProviderCloudflare)
+	if run == nil {
+		t.Fatal("timed out provider run is missing")
+	}
+	if run.State != domain.RunError || run.EndedAt == nil {
+		t.Fatalf("timed out run = %+v, want ended ERROR run", run)
+	}
+	if !strings.Contains(run.LastError, "did not generate a public link") {
+		t.Fatalf("timed out run error = %q, want clear link timeout message", run.LastError)
 	}
 }
 
@@ -916,6 +989,48 @@ type blockedRunner struct {
 	entered  chan<- domain.ProviderID
 	release  <-chan struct{}
 	startErr error
+}
+
+type silentRunner struct {
+	id      domain.ProviderID
+	session provider.Session
+}
+
+func (r silentRunner) ID() domain.ProviderID {
+	return r.id
+}
+
+func (silentRunner) Check(context.Context, domain.Provider) (domain.CoreStatus, error) {
+	return domain.CoreStatus{}, nil
+}
+
+func (r silentRunner) Start(context.Context, provider.StartRequest) (provider.Session, error) {
+	return r.session, nil
+}
+
+type silentSession struct {
+	events   chan provider.Event
+	stopped  chan struct{}
+	done     chan struct{}
+	stopOnce sync.Once
+	doneOnce sync.Once
+}
+
+func (s *silentSession) Events() <-chan provider.Event {
+	return s.events
+}
+
+func (s *silentSession) Stop(context.Context) error {
+	s.stopOnce.Do(func() {
+		if s.stopped != nil {
+			close(s.stopped)
+		}
+		close(s.events)
+		if s.done != nil {
+			s.doneOnce.Do(func() { close(s.done) })
+		}
+	})
+	return nil
 }
 
 func (r blockedRunner) ID() domain.ProviderID {

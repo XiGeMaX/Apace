@@ -32,7 +32,10 @@ type IdempotencyRecord = sqlitestore.IdempotencyRecord
 
 type EventSink func(name string, payload any)
 
-const initialHealthCheckDelay = 3 * time.Second
+const (
+	initialHealthCheckDelay     = 3 * time.Second
+	defaultProviderStartTimeout = 45 * time.Second
+)
 
 type Options struct {
 	Paths   config.Paths
@@ -54,27 +57,28 @@ type Service struct {
 	webhooks      *webhook.Service
 	webhookEvents chan domain.WebhookEvent
 
-	mu             sync.RWMutex
-	restoreMu      sync.Mutex
-	providerMu     sync.Mutex
-	bg             sync.WaitGroup
-	events         EventSink
-	runners        map[domain.ProviderID]provider.Runner
-	sessions       map[string]*activeSession
-	tunnelLocks    map[string]*sync.Mutex
-	healthCancels  map[string]context.CancelFunc
-	healthFailures map[string]int
-	closing        bool
-	apiState       string
-	apiError       string
-	mcpState       string
-	mcpError       string
-	apiToken       string
-	apiTokenSource string
-	apiRotatedAt   *time.Time
-	mcpToken       string
-	mcpTokenSource string
-	mcpRotatedAt   *time.Time
+	mu              sync.RWMutex
+	restoreMu       sync.Mutex
+	providerMu      sync.Mutex
+	bg              sync.WaitGroup
+	events          EventSink
+	runners         map[domain.ProviderID]provider.Runner
+	sessions        map[string]*activeSession
+	tunnelLocks     map[string]*sync.Mutex
+	healthCancels   map[string]context.CancelFunc
+	healthFailures  map[string]int
+	providerTimeout time.Duration
+	closing         bool
+	apiState        string
+	apiError        string
+	mcpState        string
+	mcpError        string
+	apiToken        string
+	apiTokenSource  string
+	apiRotatedAt    *time.Time
+	mcpToken        string
+	mcpTokenSource  string
+	mcpRotatedAt    *time.Time
 }
 
 type activeSession struct {
@@ -111,24 +115,25 @@ func New(ctx context.Context, options Options) (*Service, error) {
 	}
 	appCtx, cancel := context.WithCancel(ctx)
 	service := &Service{
-		ctx:            appCtx,
-		cancel:         cancel,
-		instanceLock:   instanceLock,
-		paths:          options.Paths,
-		store:          store,
-		static:         staticManager,
-		health:         health.New(),
-		core:           cloudflarecore.CloudflareManager{CoreDir: options.Paths.CoreDir},
-		version:        options.Version,
-		started:        time.Now().UTC(),
-		webhookEvents:  make(chan domain.WebhookEvent, 512),
-		runners:        make(map[domain.ProviderID]provider.Runner),
-		sessions:       make(map[string]*activeSession),
-		tunnelLocks:    make(map[string]*sync.Mutex),
-		healthCancels:  make(map[string]context.CancelFunc),
-		healthFailures: make(map[string]int),
-		apiState:       "DISABLED",
-		mcpState:       "DISABLED",
+		ctx:             appCtx,
+		cancel:          cancel,
+		instanceLock:    instanceLock,
+		paths:           options.Paths,
+		store:           store,
+		static:          staticManager,
+		health:          health.New(),
+		core:            cloudflarecore.CloudflareManager{CoreDir: options.Paths.CoreDir},
+		version:         options.Version,
+		started:         time.Now().UTC(),
+		webhookEvents:   make(chan domain.WebhookEvent, 512),
+		runners:         make(map[domain.ProviderID]provider.Runner),
+		sessions:        make(map[string]*activeSession),
+		tunnelLocks:     make(map[string]*sync.Mutex),
+		healthCancels:   make(map[string]context.CancelFunc),
+		healthFailures:  make(map[string]int),
+		providerTimeout: defaultProviderStartTimeout,
+		apiState:        "DISABLED",
+		mcpState:        "DISABLED",
 	}
 	service.runners[domain.ProviderCloudflare] = provider.Cloudflare{}
 	service.runners[domain.ProviderLocaltunnel] = provider.Localtunnel{}
@@ -1542,7 +1547,33 @@ func (s *Service) consumeEvents(profileID, runID string, session provider.Sessio
 	if active != nil {
 		defer close(active.done)
 	}
-	for event := range session.Events() {
+	events := session.Events()
+	linkTimeout := s.providerTimeout
+	if linkTimeout <= 0 {
+		linkTimeout = defaultProviderStartTimeout
+	}
+	linkTimer := time.NewTimer(linkTimeout)
+	defer linkTimer.Stop()
+	linkDeadline := linkTimer.C
+	for {
+		var event provider.Event
+		var open bool
+		select {
+		case event, open = <-events:
+			if !open {
+				return
+			}
+		case <-linkDeadline:
+			s.failStartingRun(
+				runID,
+				session,
+				fmt.Sprintf(
+					"provider did not generate a public link within %s; session stopped",
+					linkTimeout.Round(time.Second),
+				),
+			)
+			return
+		}
 		run, err := s.store.Run(s.ctx, runID)
 		if err != nil {
 			continue
@@ -1555,6 +1586,15 @@ func (s *Service) consumeEvents(profileID, runID string, session provider.Sessio
 		}
 		switch event.Type {
 		case provider.EventURL:
+			if linkDeadline != nil {
+				if !linkTimer.Stop() {
+					select {
+					case <-linkTimer.C:
+					default:
+					}
+				}
+				linkDeadline = nil
+			}
 			previousURL := run.PublicURL
 			previousState := run.State
 			run.PublicURL = event.URL
@@ -1565,6 +1605,14 @@ func (s *Service) consumeEvents(profileID, runID string, session provider.Sessio
 			s.emitTunnelState(run, previousState)
 			s.startHealthLoop(profileID, runID)
 		case provider.EventError:
+			if run.PublicURL == "" && run.State == domain.RunStarting {
+				message := strings.TrimSpace(event.Error)
+				if message == "" {
+					message = "provider failed before generating a public link"
+				}
+				s.failStartingRun(runID, session, message)
+				return
+			}
 			previousState := run.State
 			run.LastError = event.Error
 			if run.State == domain.RunOnline {
@@ -1606,6 +1654,35 @@ func (s *Service) consumeEvents(profileID, runID string, session provider.Sessio
 			}
 		}
 	}
+}
+
+func (s *Service) failStartingRun(runID string, session provider.Session, message string) {
+	run, err := s.store.Run(s.ctx, runID)
+	if err != nil || run.State != domain.RunStarting || run.PublicURL != "" {
+		return
+	}
+	previousState := run.State
+	now := time.Now().UTC()
+	run.State = domain.RunError
+	run.LastError = message
+	run.EndedAt = &now
+	if err := s.store.UpdateRun(s.ctx, run); err != nil {
+		return
+	}
+	_, _ = s.addTunnelLog(s.ctx, domain.LogEntry{
+		RunID: runID, ProviderID: run.ProviderID, Level: "ERROR", Message: message,
+	})
+	s.emitTunnelState(run, previousState)
+	s.emitTunnelRunEnded(run)
+
+	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_ = session.Stop(stopCtx)
+	cancel()
+	s.mu.Lock()
+	delete(s.sessions, runID)
+	delete(s.healthCancels, runID)
+	delete(s.healthFailures, runID)
+	s.mu.Unlock()
 }
 
 func (s *Service) CheckTunnelHealth(ctx context.Context, profileID string) (domain.HealthSnapshot, error) {
@@ -1850,11 +1927,17 @@ func (s *Service) GetAPISettings(ctx context.Context) (domain.APISettings, error
 
 func (s *Service) UpdateAPISettings(ctx context.Context, enabled bool, listen string) (domain.APISettings, error) {
 	listen = strings.TrimSpace(listen)
-	if listen == "" {
-		listen = "127.0.0.1:17890"
-	}
-	if err := validateLoopbackListen(listen); err != nil {
-		return domain.APISettings{}, fmt.Errorf("%w: invalid API listen address", domain.ErrInvalidInput)
+	if enabled {
+		if listen == "" {
+			return domain.APISettings{}, fmt.Errorf("%w: API listen address is required", domain.ErrInvalidInput)
+		}
+		if err := validateLoopbackListen(listen); err != nil {
+			return domain.APISettings{}, fmt.Errorf("%w: invalid API listen address", domain.ErrInvalidInput)
+		}
+	} else if listen != "" {
+		if err := validateLoopbackListen(listen); err != nil {
+			return domain.APISettings{}, fmt.Errorf("%w: invalid API listen address", domain.ErrInvalidInput)
+		}
 	}
 	if err := s.store.SetSetting(ctx, "apiEnabled", enabled); err != nil {
 		return domain.APISettings{}, err

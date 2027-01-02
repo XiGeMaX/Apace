@@ -178,7 +178,7 @@ ON CONFLICT(id) DO NOTHING`,
 	}
 	defaults := map[string]any{
 		"apiEnabled":            false,
-		"apiListen":             "127.0.0.1:17890",
+		"apiListen":             "",
 		"mcpEnabled":            false,
 		"mcpPermission":         domain.MCPPermissionBasic,
 		"mcpRiskAcknowledgedAt": nil,
