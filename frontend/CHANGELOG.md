@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — 2026-12-31 · frontend-kit v2.0 重构
+## 0.9.5 — 2027-01-02 · frontend-kit v2.0 重构
 
 - 删除 Vue 3 / TypeScript / Vite / Pinia / vue-i18n / GSAP 旧前端（`src/`、`vite.config.ts`、`tsconfig.json`、依赖全部移除）。
 - 换为 **frontend-kit v2.0** 单页：`kit/`（tokens / theme / motion / dots，原样引用、零改动）+ `app/`（业务层）+ 一段 `<head>` 首帧脚本（`app/boot.js`）。
