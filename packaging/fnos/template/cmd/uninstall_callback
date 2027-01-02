@@ -8,6 +8,18 @@ keep_home() {
   exit 0
 }
 
+is_safe_runtime_path() {
+  local value="${1:-}"
+  [[ "${value}" == /* && ! "${value}" =~ ^/+$ ]] || return 1
+  case "/${value}/" in
+    */../*|*/./* ) return 1 ;;
+  esac
+}
+
+if ! is_safe_runtime_path "${TRIM_PKGVAR:-}"; then
+  keep_home "fnOS runtime directory is unavailable; runtime files were preserved."
+fi
+
 choice_file="${TRIM_PKGVAR:-}/uninstall-choice"
 choice="keep"
 if [[ -f "${choice_file}" ]]; then
@@ -23,23 +35,10 @@ if [[ -f "${TRIM_PKGVAR:-}/apace.pid" ]]; then
   fi
 fi
 
-case "${TRIM_PKGHOME:-}" in
-  /*)
-    [[ "${TRIM_PKGHOME}" != "/" ]] || keep_home "Refusing to clean an unsafe data directory."
-    rm -rf -- "${TRIM_PKGHOME}/data"
-    ;;
-  *)
-    keep_home "fnOS application home is unavailable; application data was preserved."
-    ;;
-esac
+if ! is_safe_runtime_path "${TRIM_PKGHOME:-}"; then
+  keep_home "Refusing to clean an unsafe data directory."
+fi
+rm -rf -- "${TRIM_PKGHOME}/data"
 
-case "${TRIM_PKGVAR:-}" in
-  /*)
-    [[ "${TRIM_PKGVAR}" != "/" ]] || keep_home "Refusing to clean an unsafe runtime directory."
-    rm -f -- "${TRIM_PKGVAR}/apace.pid" "${TRIM_PKGVAR}/apace.log" "${TRIM_PKGVAR}/uninstall-choice"
-    ;;
-  *)
-    keep_home "fnOS runtime directory is unavailable; runtime files were preserved."
-    ;;
-esac
+rm -f -- "${TRIM_PKGVAR}/apace.pid" "${TRIM_PKGVAR}/apace.log" "${TRIM_PKGVAR}/uninstall-choice"
 exit 0

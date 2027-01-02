@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+umask 077
+
 action="${1:-}"
 
 fail() {
@@ -12,7 +14,19 @@ fail() {
   exit 1
 }
 
+if [[ "${action}" == "start" && "$(id -u)" -eq 0 ]]; then
+  fail "Apace must not start as root; use the fnOS package user."
+fi
+
 [[ -n "${TRIM_APPDEST:-}" ]] || fail "fnOS application directory is unavailable."
+if [[ "${TRIM_APPDEST}" != /* || "${TRIM_APPDEST}" =~ ^/+$ ]]; then
+  fail "fnOS application directory must be an absolute, non-root path."
+fi
+case "/${TRIM_APPDEST}/" in
+  */../*|*/./*)
+    fail "fnOS application directory must not contain traversal components."
+    ;;
+esac
 
 machine="$(printf '%s' "${TRIM_SYS_ARCH:-$(uname -m 2>/dev/null || true)}" | tr '[:upper:]' '[:lower:]')"
 case "${machine}" in

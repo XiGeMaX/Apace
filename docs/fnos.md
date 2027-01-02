@@ -51,16 +51,17 @@
 
 ### 外部依赖
 
-Cloudflare Quick Tunnel 需要 `cloudflared`：共享核心会探测 `PATH` 并支持在应用内安装/回滚 core 到数据目录；fnOS 包不额外内嵌该二进制，首次使用需要 NAS 可访问外网，缺失时由服务商检查返回可诊断状态。localtunnel、Serveo 与 localhost.run 由共享核心在进程内通过 HTTP/SSH 实现，不依赖 Node.js、Python 或系统 `ssh` 命令。
+Cloudflare Quick Tunnel 需要 `cloudflared`：共享核心会探测 `PATH` 并支持在应用内安装/回滚 core；fnOS 优先使用 `${TRIM_PKGHOME}/data/cores`，若该目录不可执行则自动回退到 `${TRIM_PKGVAR}/cores` 或 `${TRIM_APPDEST}/cores`。安装包先在临时目录实际执行 `cloudflared version` 验证架构与权限，通过后再原子替换正式文件。fnOS 包不额外内嵌该二进制，首次使用需要 NAS 可访问外网，缺失时由服务商检查返回可诊断状态。localtunnel、Serveo 与 localhost.run 由共享核心在进程内通过 HTTP/SSH 实现，不依赖 Node.js、Python 或系统 `ssh` 命令。
 
 ## 生命周期与卸载
 
 - `cmd/main` 按架构找到 `apace-fnos-x86` 或 `apace-fnos-arm`，把 `start` / `stop` / `status` 交给 `lifecycle` 子命令。
-- `lifecycle start` 先确保数据目录存在，已有匹配进程时幂等返回；否则以 `Setsid` 启动自身 `serve`，将输出写入 `${TRIM_PKGVAR}/apace.log`，把 PID 写入 `${TRIM_PKGVAR}/apace.pid`，并在 15 秒内轮询 Unix Socket 上的 `/app/apace/healthz` 直到返回 200。子进程提前退出或超时会返回可诊断错误并清理 PID 文件。
-- `lifecycle stop` 用 PID 文件定位进程，并通过 `/proc/<pid>/exe`（兼容升级后的 `(deleted)` 后缀）与 `/proc/<pid>/cmdline` 中的 `serve` 参数确认是本应用进程，避免误杀其它进程；先 `SIGTERM`，12 秒后仍未退出才 `SIGKILL`。重复 `stop` 幂等。
+- `lifecycle start` 与 `stop` 通过 `${TRIM_PKGVAR}/.lifecycle.lock` 串行执行。启动时若 PID 对应进程匹配但网关健康检查失败会重启；还会扫描同一应用用户的残留 `serve` 进程并清理，避免升级或异常退出后出现双实例。新进程以 `Setsid` 启动自身 `serve`，将输出写入 `${TRIM_PKGVAR}/apace.log`，把 PID、进程启动 ticks 和二进制名写入 `${TRIM_PKGVAR}/apace.pid`，并在 15 秒内轮询 Unix Socket 上的 `/app/apace/healthz` 直到返回 200。子进程提前退出或超时会返回可诊断错误并清理 PID 文件。
+- 进程身份以 PID、`/proc/<pid>/stat` 启动 ticks、应用 UID 和 `/proc/<pid>/cmdline` 中的二进制名 + `serve` 参数确认，不再要求 `/proc/<pid>/exe` 等于升级后的当前路径，因此升级后仍能正确查询和停止旧进程，也不会因 PID 复用或同名进程误杀。应用 UID 只接受包用户（`TRIM_UID`，或由 `TRIM_RUN_USERNAME` / `TRIM_USERNAME` 解析出的非 root 账户），root 拥有的进程永远不会被识别或停止。流程先 `SIGTERM`，12 秒后仍未退出才 `SIGKILL`；重复 `stop` 幂等。服务退出时只在 Socket inode 仍属于自己时删除网关 Socket，避免旧实例退出时删掉新实例的 Socket。
 - `lifecycle status` 运行中返回 `0`，未运行返回 `3`，无法定位可执行文件等错误返回 `1`。
-- `install_init` 校验五类 `TRIM_*` 目录；`install_callback` 以 0700 创建配置、运行、临时、用户目录与 `${TRIM_PKGHOME}/data`。
-- `upgrade_init` 不做额外写入，`upgrade_callback` 重新确认目录存在；数据库迁移属于共享核心，随 `serve` 启动按版本执行，升级不得覆盖已有数据。
+- 服务与 `lifecycle start` 明确拒绝以 root 运行；`cmd/main` 与全部进程入口都设置 `umask 077`，新建目录为 `0700`、数据库以及 Token/密钥文件为 `0600`。`install_init` 校验五类 `TRIM_*` 目录；`install_callback` 以 `0700` 创建配置、运行、临时、用户目录与 `${TRIM_PKGHOME}/data`。若 fnOS 以 root 执行安装/升级回调，只允许把已有目录递归交还给 `TRIM_UID` / `TRIM_GID`（或 `TRIM_USERNAME` / `TRIM_GROUPNAME`）对应的非 root 包用户，目标为 root 或无法解析包用户时直接失败，避免遗留 root 所有权。
+- `upgrade_init` 在替换文件前先修复已有数据所有权并显式停止旧服务，`upgrade_callback` 再用新版本生命周期入口清理一次残留实例，随后重新确认目录与所有权；数据库迁移属于共享核心，随 `serve` 启动按版本执行，升级不得覆盖已有数据。
+- 应用异常退出时仍在 `QUEUED` / `RUNNING` 的异步核心任务会在下次启动统一标记为 `FAILED`，错误说明为应用退出导致中断；前端等待并轮询任务结果，只有 `SUCCEEDED` 才显示完成，失败或中断会展示具体原因，不再把“已开始”误当成“已更新”。
 - 卸载向导 `wizard/uninstall` 默认“保留数据”。`uninstall_init` 先停止服务，再把 `keep` / `delete` 选择写入 `${TRIM_PKGVAR}/uninstall-choice`；`uninstall_callback` 只有在明确选择删除、且 PID 文件中的服务进程确实不在运行时，才删除 `${TRIM_PKGHOME}/data` 与 `${TRIM_PKGVAR}` 下的 `apace.pid`、`apace.log`、`uninstall-choice`。其它情况一律保留数据。
 
 ## 签名与发布
@@ -109,6 +110,7 @@ PR 与分支调试包不会读取签名材料，不会上传到 GitHub Release�
 - `bash .github/scripts/check-platform-isolation.sh all` 通过，证明默认依赖图、macOS / Windows / Linux 源文件选择以及可移植前端产物互相隔离。
 - macOS 的 `amd64` / `arm64`、Windows 的 `386` / `amd64` / `arm64` 与 Linux `amd64` 桌面入口按目标 OS 交叉编译通过；Windows PE 校验确认对应架构和 `.rsrc` 图标资源 section。Linux 的真实 GTK/WebKitGTK 原生打包仍由对应 Linux runner 验证。
 - 在本机以 `-tags fnos` 启动 `serve` 并对 Unix Socket 做冒烟：`/app/apace` 返回 308 到 `/app/apace/`、`/app/apace/healthz`、`ui-api/info` 与静态资源返回 200，响应头为 `frame-ancestors 'self'` 与 `X-Frame-Options: SAMEORIGIN`；前缀外路径、`/app/apace/api/v1/...` 与 `/app/apace/mcp` 返回 404；伪造 `Origin` 的 RPC 返回 403，飞牛网关丢失自定义端口的 authority 在同源浏览器证据下可恢复，明确的冲突主机、端口或缺少同源证据时仍返回 403。
+- `internal/fnos` 测试覆盖进程启动 ticks/命令行解析、升级前后路径变化与运行用户识别、root 进程拒绝、可执行目录回退、Socket inode 保护，以及升级脚本停止服务、修复数据所有权并拒绝 root 所有权。
 - 使用本机 `fnpack 1.3.3` 成功生成无签名调试 FPK，校验和通过；解包后确认 manifest 字段、两个架构的二进制、`ui/config`、`ui/images`、`cmd/*`、`config/*` 与 `wizard/uninstall` 均在包内。
 - 目标工作流 YAML 可解析，`actionlint`、`shellcheck -S warning` 与全部生命周期脚本的 `bash -n` 通过。
 

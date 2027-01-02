@@ -10,18 +10,24 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"time"
 
 	frontendassets "github.com/xigemax/apace/frontend"
 	httpapi "github.com/xigemax/apace/internal/api/http"
 	"github.com/xigemax/apace/internal/app"
 	"github.com/xigemax/apace/internal/config"
+	"github.com/xigemax/apace/internal/runuser"
 	"github.com/xigemax/apace/internal/uiapi"
 	"github.com/xigemax/apace/internal/version"
 	"github.com/xigemax/apace/internal/webui"
 )
 
 func Run(ctx context.Context, paths Paths) error {
+	if err := runuser.EnsureUnprivileged("apace-fnos"); err != nil {
+		return err
+	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
@@ -29,6 +35,7 @@ func Run(ctx context.Context, paths Paths) error {
 	if err != nil {
 		return err
 	}
+	dataPaths.CoreDir = selectCoreDirectory(paths, dataPaths.CoreDir)
 	service, err := app.New(ctx, app.Options{Paths: dataPaths, Version: version.String()})
 	if err != nil {
 		return err
@@ -57,9 +64,10 @@ func Run(ctx context.Context, paths Paths) error {
 		_ = service.Close()
 		return err
 	}
+	socketInfo := socketFileInfo(paths.SocketPath())
 	defer func() {
 		_ = listener.Close()
-		_ = removeSocket(paths.SocketPath())
+		_ = removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
 	}()
 
 	server := &http.Server{
@@ -93,10 +101,51 @@ func Run(ctx context.Context, paths Paths) error {
 	return errors.Join(runErr, shutdownErr, webErr, apiErr, serviceErr)
 }
 
+func selectCoreDirectory(paths Paths, preferred string) string {
+	for _, directory := range []string{
+		preferred,
+		filepath.Join(paths.PkgVar, "cores"),
+		filepath.Join(paths.AppDest, "cores"),
+	} {
+		if directorySupportsExecution(directory) {
+			return directory
+		}
+	}
+	return preferred
+}
+
+func directorySupportsExecution(directory string) bool {
+	if os.MkdirAll(directory, 0o700) != nil {
+		return false
+	}
+	file, err := os.CreateTemp(directory, ".apace-exec-*")
+	if err != nil {
+		return false
+	}
+	probe := file.Name()
+	if file.Close() != nil {
+		_ = os.Remove(probe)
+		return false
+	}
+	defer os.Remove(probe)
+	if os.WriteFile(probe, []byte("#!/bin/sh\nexit 0\n"), 0o700) != nil {
+		return false
+	}
+	if os.Chmod(probe, 0o700) != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, probe).Run() == nil
+}
+
 func listenGateway(socketPath string) (net.Listener, error) {
 	if info, err := os.Lstat(socketPath); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("gateway socket path exists and is not a socket: %s", socketPath)
+		}
+		if healthCheck(socketPath) == nil {
+			return nil, fmt.Errorf("fnOS gateway socket is already served by another process")
 		}
 		if err := os.Remove(socketPath); err != nil {
 			return nil, fmt.Errorf("removing stale gateway socket: %w", err)
@@ -116,15 +165,26 @@ func listenGateway(socketPath string) (net.Listener, error) {
 	return listener, nil
 }
 
-func removeSocket(socketPath string) error {
+func socketFileInfo(socketPath string) os.FileInfo {
 	info, err := os.Lstat(socketPath)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return nil
+	}
+	return info
+}
+
+func removeSocketIfUnchanged(socketPath string, expected os.FileInfo) error {
+	if expected == nil {
+		return nil
+	}
+	current, err := os.Lstat(socketPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if info.Mode()&os.ModeSocket == 0 {
+	if !os.SameFile(expected, current) || current.Mode()&os.ModeSocket == 0 {
 		return nil
 	}
 	return os.Remove(socketPath)

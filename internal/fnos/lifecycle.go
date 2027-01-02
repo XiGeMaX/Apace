@@ -3,6 +3,7 @@
 package fnos
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,33 +13,91 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/xigemax/apace/internal/runuser"
 )
 
+const procRoot = "/proc"
+
 type processRecord struct {
-	PID       int    `json:"pid"`
-	StartedAt string `json:"startedAt"`
+	PID        int    `json:"pid"`
+	StartedAt  string `json:"startedAt"`
+	StartTicks uint64 `json:"startTicks,omitempty"`
+	Binary     string `json:"binary,omitempty"`
+}
+
+type processIdentity struct {
+	PID        int
+	UID        uint32
+	State      byte
+	StartTicks uint64
+	Executable string
+	Args       []string
 }
 
 func Start(paths Paths) error {
+	if err := runuser.EnsureUnprivileged("apace-fnos"); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(paths.PkgVar, 0o700); err != nil {
 		return fmt.Errorf("creating fnOS runtime directory: %w", err)
 	}
 	if err := os.MkdirAll(paths.DataDirectory(), 0o700); err != nil {
 		return fmt.Errorf("creating fnOS data directory: %w", err)
 	}
+	unlock, err := lockLifecycle(paths)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	executable, err := currentExecutable()
 	if err != nil {
 		return err
 	}
-	if record, ok := readPID(paths.PIDPath()); ok && processMatches(record.PID, executable) {
-		return nil
+	socketInfo := socketFileInfo(paths.SocketPath())
+	healthyPID := 0
+	var healthyRecord processRecord
+	if record, ok := readPID(paths.PIDPath()); ok && processMatches(record, executable) {
+		healthyPID = record.PID
+		healthyRecord = record
+	}
+	processes, err := findServiceProcesses(executable)
+	if err != nil {
+		return fmt.Errorf("scanning existing fnOS service processes: %w", err)
+	}
+	for _, process := range processes {
+		if process.PID == os.Getpid() || process.PID == healthyPID {
+			continue
+		}
+		if err := terminate(process.PID, executable, process.StartTicks, 12*time.Second); err != nil {
+			return fmt.Errorf("stopping stale fnOS service PID %d: %w", process.PID, err)
+		}
+	}
+	if healthyPID != 0 {
+		if healthCheck(paths.SocketPath()) == nil {
+			return nil
+		}
+		if err := terminate(
+			healthyPID,
+			executable,
+			healthyRecord.StartTicks,
+			12*time.Second,
+		); err != nil {
+			return fmt.Errorf("stopping unhealthy fnOS service: %w", err)
+		}
+	}
+	if healthCheck(paths.SocketPath()) == nil {
+		return errors.New("fnOS gateway socket is reachable but no matching service process could be identified; refusing to replace it")
 	}
 	_ = os.Remove(paths.PIDPath())
-	if err := removeSocket(paths.SocketPath()); err != nil {
+	if err := removeSocketIfUnchanged(paths.SocketPath(), socketInfo); err != nil {
 		return fmt.Errorf("removing stale gateway socket: %w", err)
 	}
 
@@ -63,55 +122,87 @@ func Start(paths Paths) error {
 		return fmt.Errorf("starting fnOS service: %w", err)
 	}
 	pid := command.Process.Pid
+	startTicks, err := processStartTicks(pid)
+	if err != nil {
+		_ = command.Process.Kill()
+		_ = command.Process.Release()
+		return fmt.Errorf("reading started fnOS service identity: %w", err)
+	}
 	_ = command.Process.Release()
 	if err := writePID(paths.PIDPath(), processRecord{
-		PID:       pid,
-		StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		PID:        pid,
+		StartedAt:  time.Now().UTC().Format(time.RFC3339Nano),
+		StartTicks: startTicks,
+		Binary:     filepath.Base(executable),
 	}); err != nil {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+		_ = terminate(pid, executable, startTicks, 2*time.Second)
 		return fmt.Errorf("writing fnOS service PID: %w", err)
 	}
 
+	record, _ := readPID(paths.PIDPath())
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if healthCheck(paths.SocketPath()) == nil {
 			return nil
 		}
-		if !processMatches(pid, executable) {
+		if !processMatches(record, executable) {
 			_ = os.Remove(paths.PIDPath())
 			return errors.New("fnOS service exited during startup; inspect the application log")
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	_ = terminate(pid, executable, 2*time.Second)
+	_ = terminate(pid, executable, record.StartTicks, 2*time.Second)
 	_ = os.Remove(paths.PIDPath())
 	return errors.New("timed out waiting for the fnOS gateway socket; inspect the application log")
 }
 
 func Stop(paths Paths) error {
+	if err := os.MkdirAll(paths.PkgVar, 0o700); err != nil {
+		return fmt.Errorf("creating fnOS runtime directory: %w", err)
+	}
+	unlock, err := lockLifecycle(paths)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	executable, err := currentExecutable()
 	if err != nil {
 		return err
 	}
+	socketInfo := socketFileInfo(paths.SocketPath())
+	candidates := make(map[int]uint64)
 	record, ok := readPID(paths.PIDPath())
-	if !ok {
-		if healthCheck(paths.SocketPath()) == nil {
-			return errors.New("Apace fnOS service is reachable but its PID file is missing; refusing to remove the gateway socket")
+	if ok && processMatches(record, executable) {
+		candidates[record.PID] = record.StartTicks
+	}
+	processes, err := findServiceProcesses(executable)
+	if err != nil {
+		return fmt.Errorf("scanning fnOS service processes: %w", err)
+	}
+	for _, process := range processes {
+		candidates[process.PID] = process.StartTicks
+	}
+	if len(candidates) == 0 {
+		if ok && processAlive(record.PID) && !processMatches(record, executable) {
+			_ = os.Remove(paths.PIDPath())
 		}
-		return removeSocket(paths.SocketPath())
-	}
-	if !processAlive(record.PID) {
+		if healthCheck(paths.SocketPath()) == nil {
+			return errors.New("Apace fnOS service is reachable but no matching process could be identified; refusing to remove the gateway socket")
+		}
 		_ = os.Remove(paths.PIDPath())
-		return removeSocket(paths.SocketPath())
+		return removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
 	}
-	if !processMatches(record.PID, executable) {
-		return fmt.Errorf("refusing to stop PID %d: it is not this Apace fnOS service", record.PID)
+	for pid, startTicks := range candidates {
+		if err := terminate(pid, executable, startTicks, 12*time.Second); err != nil {
+			return err
+		}
 	}
-	if err := terminate(record.PID, executable, 12*time.Second); err != nil {
-		return err
+	if healthCheck(paths.SocketPath()) == nil {
+		return errors.New("Apace fnOS service is still reachable after stopping matching processes; refusing to remove the gateway socket")
 	}
 	_ = os.Remove(paths.PIDPath())
-	return removeSocket(paths.SocketPath())
+	return removeSocketIfUnchanged(paths.SocketPath(), socketInfo)
 }
 
 func Status(paths Paths) int {
@@ -120,10 +211,11 @@ func Status(paths Paths) int {
 		return 1
 	}
 	record, ok := readPID(paths.PIDPath())
-	if !ok {
-		return 3
+	if ok && processMatches(record, executable) {
+		return 0
 	}
-	if processMatches(record.PID, executable) {
+	processes, err := findServiceProcesses(executable)
+	if err == nil && len(processes) > 0 {
 		return 0
 	}
 	return 3
@@ -148,33 +240,174 @@ func processAlive(pid int) bool {
 	return syscall.Kill(pid, 0) == nil
 }
 
-func processMatches(pid int, executable string) bool {
-	if !processAlive(pid) {
+func processMatches(record processRecord, executable string) bool {
+	identity, err := readProcessIdentity(record.PID)
+	if err != nil || !isServiceIdentity(identity, executable) {
 		return false
 	}
-	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	if err != nil {
+	if record.StartTicks != 0 && identity.StartTicks != record.StartTicks {
 		return false
 	}
-	exe = strings.TrimSuffix(exe, " (deleted)")
-	if filepath.Clean(exe) != filepath.Clean(executable) {
-		return false
+	if record.Binary != "" {
+		name := filepath.Base(strings.TrimSuffix(identity.Args[0], " (deleted)"))
+		if name != record.Binary {
+			return false
+		}
 	}
-	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil {
-		return false
-	}
-	args := strings.Split(string(cmdline), "\x00")
-	return len(args) > 1 && args[1] == "serve"
+	return true
 }
 
-func terminate(pid int, executable string, timeout time.Duration) error {
+func readProcessIdentity(pid int) (processIdentity, error) {
+	directory := filepath.Join(procRoot, strconv.Itoa(pid))
+	info, err := os.Stat(directory)
+	if err != nil {
+		return processIdentity{}, err
+	}
+	statInfo, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return processIdentity{}, errors.New("process directory has no Unix owner")
+	}
+	statData, err := os.ReadFile(filepath.Join(directory, "stat"))
+	if err != nil {
+		return processIdentity{}, err
+	}
+	state, startTicks, err := parseProcessStat(statData)
+	if err != nil {
+		return processIdentity{}, err
+	}
+	cmdline, err := os.ReadFile(filepath.Join(directory, "cmdline"))
+	if err != nil {
+		return processIdentity{}, err
+	}
+	args := decodeProcessArgs(cmdline)
+	executable, _ := os.Readlink(filepath.Join(directory, "exe"))
+	return processIdentity{
+		PID:        pid,
+		UID:        statInfo.Uid,
+		State:      state,
+		StartTicks: startTicks,
+		Executable: strings.TrimSuffix(executable, " (deleted)"),
+		Args:       args,
+	}, nil
+}
+
+func processStartTicks(pid int) (uint64, error) {
+	data, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return 0, err
+	}
+	_, ticks, err := parseProcessStat(data)
+	return ticks, err
+}
+
+func parseProcessStat(data []byte) (byte, uint64, error) {
+	end := bytes.LastIndexByte(data, ')')
+	if end < 0 || end+2 >= len(data) {
+		return 0, 0, errors.New("malformed process stat")
+	}
+	fields := strings.Fields(string(data[end+1:]))
+	if len(fields) <= 19 || len(fields[0]) != 1 {
+		return 0, 0, errors.New("incomplete process stat")
+	}
+	ticks, err := strconv.ParseUint(fields[19], 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("parsing process start time: %w", err)
+	}
+	return fields[0][0], ticks, nil
+}
+
+func decodeProcessArgs(data []byte) []string {
+	parts := bytes.Split(data, []byte{0})
+	for len(parts) > 0 && len(parts[len(parts)-1]) == 0 {
+		parts = parts[:len(parts)-1]
+	}
+	args := make([]string, 0, len(parts))
+	for _, part := range parts {
+		args = append(args, string(part))
+	}
+	return args
+}
+
+func isServiceIdentity(identity processIdentity, executable string) bool {
+	if identity.State == 'Z' || identity.State == 'X' || !processOwnerAllowed(identity.UID) {
+		return false
+	}
+	if len(identity.Args) != 2 || identity.Args[1] != "serve" {
+		return false
+	}
+	name := filepath.Base(strings.TrimSuffix(identity.Args[0], " (deleted)"))
+	return name == filepath.Base(executable) || name == "apace-fnos-x86" || name == "apace-fnos-arm"
+}
+
+func processOwnerAllowed(uid uint32) bool {
+	expected, ok := serviceOwnerUID()
+	return ok && uid == expected
+}
+
+func serviceOwnerUID() (uint32, bool) {
+	if raw := strings.TrimSpace(os.Getenv("TRIM_UID")); raw != "" {
+		parsed, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil || parsed == 0 {
+			return 0, false
+		}
+		return uint32(parsed), true
+	}
+	if current := os.Geteuid(); current != 0 {
+		return uint32(current), true
+	}
+	for _, name := range []string{os.Getenv("TRIM_RUN_USERNAME"), os.Getenv("TRIM_USERNAME")} {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "root" {
+			continue
+		}
+		account, err := user.Lookup(name)
+		if err != nil {
+			continue
+		}
+		parsed, err := strconv.ParseUint(account.Uid, 10, 32)
+		if err != nil || parsed == 0 {
+			continue
+		}
+		return uint32(parsed), true
+	}
+	return 0, false
+}
+
+func findServiceProcesses(executable string) ([]processIdentity, error) {
+	entries, err := os.ReadDir(procRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	processes := make([]processIdentity, 0, 1)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil || pid <= 0 || pid == os.Getpid() {
+			continue
+		}
+		identity, err := readProcessIdentity(pid)
+		if err == nil && isServiceIdentity(identity, executable) {
+			processes = append(processes, identity)
+		}
+	}
+	return processes, nil
+}
+
+func terminate(pid int, executable string, startTicks uint64, timeout time.Duration) error {
+	if !processMatches(processRecord{PID: pid, StartTicks: startTicks}, executable) {
+		return nil
+	}
 	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return fmt.Errorf("stopping fnOS service PID %d: %w", pid, err)
 	}
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if !processMatches(pid, executable) {
+		if !processMatches(processRecord{PID: pid, StartTicks: startTicks}, executable) {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -182,12 +415,28 @@ func terminate(pid int, executable string, timeout time.Duration) error {
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 	killDeadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(killDeadline) {
-		if !processMatches(pid, executable) {
+		if !processMatches(processRecord{PID: pid, StartTicks: startTicks}, executable) {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	return fmt.Errorf("fnOS service PID %d did not stop", pid)
+}
+
+func lockLifecycle(paths Paths) (func(), error) {
+	path := filepath.Join(paths.PkgVar, ".lifecycle.lock")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("opening fnOS lifecycle lock: %w", err)
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("locking fnOS lifecycle: %w", err)
+	}
+	return func() {
+		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+		_ = file.Close()
+	}, nil
 }
 
 func healthCheck(socketPath string) error {

@@ -8,6 +8,19 @@ log_error() {
   fi
 }
 
+is_safe_runtime_path() {
+  local value="${1:-}"
+  [[ "${value}" == /* && ! "${value}" =~ ^/+$ ]] || return 1
+  case "/${value}/" in
+    */../*|*/./* ) return 1 ;;
+  esac
+}
+
+if ! is_safe_runtime_path "${TRIM_APPDEST:-}" || ! is_safe_runtime_path "${TRIM_PKGVAR:-}"; then
+  log_error "Refusing to use an unsafe fnOS runtime directory."
+  exit 1
+fi
+
 if ! "${TRIM_APPDEST}/cmd/main" stop; then
   log_error "Apace could not stop safely; uninstall stopped before data handling."
   exit 1

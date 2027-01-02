@@ -1,9 +1,80 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+log_error() {
+  printf '%s\n' "$1" >&2
+  if [[ -n "${TRIM_TEMP_LOGFILE:-}" ]]; then
+    printf '%s\n' "$1" >> "${TRIM_TEMP_LOGFILE}" 2>/dev/null || true
+  fi
+}
+
+is_non_root_id() {
+  [[ "$1" =~ ^[1-9][0-9]*$ ]]
+}
+
+is_non_root_name() {
+  [[ "$1" != "root" && ! "$1" =~ ^\+?[0-9]+$ ]]
+}
+
+validate_runtime_paths() {
+  local name value
+  for name in TRIM_APPDEST TRIM_PKGETC TRIM_PKGVAR TRIM_PKGTMP TRIM_PKGHOME; do
+    value="${!name:-}"
+    if [[ "${value}" != /* || "${value}" =~ ^/+$ ]]; then
+      log_error "Apace requires absolute, non-root runtime paths."
+      exit 1
+    fi
+    case "/${value}/" in
+      */../*|*/./*)
+        log_error "Apace refuses runtime paths containing traversal components."
+        exit 1
+        ;;
+    esac
+  done
+}
+
 umask 077
+validate_runtime_paths
 install -d -m 0700 "${TRIM_PKGETC}" "${TRIM_PKGVAR}" "${TRIM_PKGTMP}" "${TRIM_PKGHOME}"
 install -d -m 0700 "${TRIM_PKGHOME}/data"
+
+owner=""
+if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ -n "${TRIM_UID:-}" && -n "${TRIM_GID:-}" ]]; then
+    if ! is_non_root_id "${TRIM_UID}" || ! is_non_root_id "${TRIM_GID}"; then
+      log_error "Apace refuses to assign runtime files to root."
+      exit 1
+    fi
+    owner="${TRIM_UID}:${TRIM_GID}"
+  elif [[ -n "${TRIM_USERNAME:-}" && -n "${TRIM_GROUPNAME:-}" ]]; then
+    if ! is_non_root_name "${TRIM_USERNAME}" || ! is_non_root_name "${TRIM_GROUPNAME}"; then
+      log_error "Apace refuses to assign runtime files to root."
+      exit 1
+    fi
+    owner="${TRIM_USERNAME}:${TRIM_GROUPNAME}"
+  else
+    log_error "Apace cannot determine the package user for its runtime files."
+    exit 1
+  fi
+fi
+
+if [[ -n "${owner}" ]]; then
+  if ! chown -R -- "${owner}" \
+    "${TRIM_PKGETC}" "${TRIM_PKGVAR}" "${TRIM_PKGTMP}" "${TRIM_PKGHOME}" "${TRIM_PKGHOME}/data"; then
+    log_error "Apace could not assign its runtime files to the package user."
+    exit 1
+  fi
+fi
+
+main="${TRIM_APPDEST:-}/cmd/main"
+if [[ ! -x "${main}" ]]; then
+  log_error "Apace lifecycle entrypoint is missing after the upgrade."
+  exit 1
+fi
+if ! "${main}" stop; then
+  log_error "Apace could not clear the previous service instance after the upgrade."
+  exit 1
+fi
 
 # SQLite migrations are part of the shared application core and run on start.
 exit 0

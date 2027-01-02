@@ -3,6 +3,7 @@
 package fnos
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,18 +29,35 @@ func LoadPaths() (Paths, error) {
 		PkgTmp:  os.Getenv("TRIM_PKGTMP"),
 		PkgHome: os.Getenv("TRIM_PKGHOME"),
 	}
-	for name, value := range map[string]string{
-		"TRIM_APPDEST": paths.AppDest,
-		"TRIM_PKGETC":  paths.PkgEtc,
-		"TRIM_PKGVAR":  paths.PkgVar,
-		"TRIM_PKGTMP":  paths.PkgTmp,
-		"TRIM_PKGHOME": paths.PkgHome,
+	for name, value := range map[string]*string{
+		"TRIM_APPDEST": &paths.AppDest,
+		"TRIM_PKGETC":  &paths.PkgEtc,
+		"TRIM_PKGVAR":  &paths.PkgVar,
+		"TRIM_PKGTMP":  &paths.PkgTmp,
+		"TRIM_PKGHOME": &paths.PkgHome,
 	} {
-		if value == "" || strings.IndexByte(value, 0) >= 0 || !filepath.IsAbs(value) {
-			return Paths{}, fmt.Errorf("%s must be an absolute runtime path", name)
+		cleaned, err := cleanRuntimePath(*value)
+		if err != nil {
+			return Paths{}, fmt.Errorf("%s %w", name, err)
 		}
+		*value = cleaned
 	}
 	return paths, nil
+}
+
+func cleanRuntimePath(value string) (string, error) {
+	if value == "" || strings.IndexByte(value, 0) >= 0 || !filepath.IsAbs(value) {
+		return "", errors.New("must be an absolute runtime path")
+	}
+	withoutTrailingSeparators := strings.TrimRight(value, string(filepath.Separator))
+	if withoutTrailingSeparators == "" {
+		return "", errors.New("must not target the filesystem root")
+	}
+	cleaned := filepath.Clean(value)
+	if cleaned != withoutTrailingSeparators {
+		return "", errors.New("must not contain relative path components")
+	}
+	return cleaned, nil
 }
 
 func (p Paths) SocketPath() string {
