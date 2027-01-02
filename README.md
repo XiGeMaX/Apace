@@ -480,7 +480,7 @@ FPK 打包、签名与发布由 GitHub Actions 完成，步骤与本地验证范
 
 ## 版本与发布
 
-当前版本：`0.9.7`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
+当前版本：`0.9.8`。根目录 `VERSION` 是版本源，Go 默认版本、OpenAPI、前端包、Dockerfile、Compose 和 `.env.example` 的一致性由 `go test ./internal/version` 校验。
 
 本地生成桌面发布包：
 
@@ -536,17 +536,17 @@ GitHub Release 正文由 `.github/release-notes/download-guide.md` 生成，按�
 示例：
 
 ```bash
-git tag v0.9.7
-git push origin v0.9.7
+git tag v0.9.8
+git push origin v0.9.8
 ```
 
 镜像地址：
 
 ```text
 ghcr.io/xigemax/apace:latest
-ghcr.io/xigemax/apace:0.9.7
+ghcr.io/xigemax/apace:0.9.8
 xigemax/apace:latest
-xigemax/apace:0.9.7
+xigemax/apace:0.9.8
 ```
 
 `com.apple.quarantine` 由用户所在 Mac 在下载完成后添加，GitHub Actions

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG VERSION=0.9.7
+ARG VERSION=0.9.8
 
 FROM node:24.11.1-bookworm-slim AS frontend-build
 
