@@ -43,6 +43,9 @@
   var tokens = { api: '', mcp: '' };      // 仅内存；不落盘
   var page = 0;
   var F = null;                           // 当前 sheet 表单上下文
+  var asciiPreset = '';
+  var asciiBg = null;
+  var asciiCards = [];
 
   var ORDER = ['cloudflare', 'localtunnel', 'serveo', 'localhost.run', 'srv.us'];
   var PNAME = { cloudflare: 'Cloudflare', localtunnel: 'localtunnel', serveo: 'Serveo', 'localhost.run': 'localhost.run', 'srv.us': 'srv.us' };
@@ -354,8 +357,11 @@
     var lastError = run && run.lastError ? run.lastError : '';
     var html;
     if (url) {
-      html = '<button type="button" class="lnk mono" data-act="openUrl" data-key="' + esc(url) + '" title="' + esc(url) + '">' +
-        '<span class="u">' + esc(dispUrl(url, 46)) + '</span>' + IC.svg('ext') + '</button>';
+      html = backend === 'web'
+        ? '<a class="lnk mono" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' +
+          '<span class="u">' + esc(dispUrl(url, 46)) + '</span>' + IC.svg('ext') + '</a>'
+        : '<button type="button" class="lnk mono" data-act="openUrl" data-key="' + esc(url) + '" title="' + esc(url) + '">' +
+          '<span class="u">' + esc(dispUrl(url, 46)) + '</span>' + IC.svg('ext') + '</button>';
     } else if (!pOn) {
       html = '<span class="pending">' + T('服务商已停用') + '</span>';
     } else if (!enabled) {
@@ -633,6 +639,33 @@
 
   var listenBusy = false;
 
+  function syncAsciiControls() {
+    $$('#asciiGrid .ascii-card').forEach(function (card) {
+      card.setAttribute('aria-pressed', card.dataset.key === asciiPreset ? 'true' : 'false');
+    });
+    if (el('asciiOff')) el('asciiOff').setAttribute('aria-pressed', asciiPreset ? 'false' : 'true');
+  }
+
+  function applyAsciiPreset(persist) {
+    var canvas = el('asciiBg');
+    if (canvas) canvas.hidden = !asciiPreset;
+    if (asciiBg) asciiBg.setPreset(asciiPreset);
+    syncAsciiControls();
+    if (persist) KIT.kv.set('ascii', asciiPreset);
+  }
+
+  function initAscii() {
+    asciiPreset = KIT.kv.get('ascii', '');
+    if (!window.ASCII || !window.ASCII.isPreset(asciiPreset)) asciiPreset = '';
+    if (!window.ASCII || !el('asciiBg')) return;
+    asciiBg = window.ASCII.mount(el('asciiBg'), asciiPreset, { lazy: false });
+    asciiCards = [];
+    $$('#asciiGrid .ascii-card').forEach(function (card) {
+      asciiCards.push(window.ASCII.mount(card.querySelector('canvas'), card.dataset.key, { lazy: true }));
+    });
+    applyAsciiPreset(false);
+  }
+
   function syncListen() {
     var d = listenDirty();
     var j = joinListen(el('listenHost').value, el('listenPort').value);
@@ -699,6 +732,7 @@
     put1(el('appRuntime'), 'text', (backend === 'desktop' ? 'Wails · ' : 'Web · ') + (version || ''));
     if (segLang) segLang.set(window.I18N.lang === 'en-US' ? 1 : 0, true);
     if (segTheme) segTheme.set(KIT.theme.i, true);
+    syncAsciiControls();
     syncListen();
   }
   function setIf(input, v) { if (document.activeElement !== input) input.value = v == null ? '' : String(v); }
@@ -768,7 +802,9 @@
 
   function readTunnelForm() {
     var ids = [];
-    $$('#fProvs input:checked').forEach(function (c) { ids.push(c.value); });
+    $$('#fProvs [role="switch"][aria-checked="true"]').forEach(function (sw) {
+      if (!sw.disabled) ids.push(sw.dataset.provider);
+    });
     return {
       name: el('fName').value.trim(),
       sourceType: el('fSrc') && el('fSrc')._v ? el('fSrc')._v : 'LOCAL',
@@ -800,14 +836,18 @@
   function renderTunnelSheet() {
     var d = F.draft, isNew = F.isNew;
     var provs = providers.slice().sort(function (a, b) { return a.priority - b.priority; });
-    var chk = provs.map(function (p) {
+    var routes = provs.map(function (p) {
       var on = d.ids.indexOf(p.id) >= 0;
-      return '<label class="chk">' +
-        '<input type="checkbox" value="' + esc(p.id) + '"' + (on ? ' checked' : '') + (p.isEnabled === false ? ' disabled' : '') + '>' +
+      var name = PNAME[p.id] || p.name;
+      var off = p.isEnabled === false;
+      return '<div class="rw prw' + (off ? ' off' : '') + '">' +
         '<span class="ty sm" aria-hidden="true">' + (PMARK[p.id] || '') + '</span>' +
-        '<span class="chk-t"><b>' + esc(PNAME[p.id] || p.name) + '</b>' +
-        '<small>' + esc(p.isEnabled === false ? T('已全局停用') : T(PDESC[p.id] || '')) + '</small></span>' +
-        '</label>';
+        '<span class="t"><b>' + esc(name) + '</b>' +
+        '<small>' + esc(off ? T('已全局停用') : T(PDESC[p.id] || '')) + '</small></span>' +
+        '<button type="button" class="sw" role="switch" data-provider="' + esc(p.id) + '" aria-checked="' +
+          (!off && on ? 'true' : 'false') + '" aria-label="' + esc(T('启用 {provider}', { provider: name })) + '"' +
+          (off ? ' disabled' : '') + '><i></i></button>' +
+        '</div>';
     }).join('');
 
     var srcSeg = isNew
@@ -843,7 +883,7 @@
         '<label class="fld" id="fUrlRow"' + (d.sourceType === 'STATIC' ? ' hidden' : '') + '><span class="lbl">' + esc(T('本地地址')) + '</span>' +
           '<span class="in2"><input id="fUrl" autocomplete="off" placeholder="http://localhost:3000" value="' + esc(d.localUrl) + '"></span></label>' +
         staticRow +
-        '<div class="fld"><span class="lbl">' + esc(T('服务商路由')) + '</span><div class="chks" id="fProvs">' + chk + '</div></div>' +
+        '<div class="fld"><span class="lbl">' + esc(T('服务商路由')) + '</span><div class="chks" id="fProvs">' + routes + '</div></div>' +
         '<div class="rw"><div class="t"><b>' + esc(T('自动启动')) + '</b><small>' + esc(T('应用打开时启动此隧道。')) + '</small></div>' +
           '<button type="button" class="sw2" id="fAuto" role="switch" aria-checked="' + (d.autoStart ? 'true' : 'false') + '"></button></div>' +
         '<div class="row4">' +
@@ -853,6 +893,7 @@
           '<label class="fld nr"><span class="lbl">' + esc(T('最大状态码')) + '</span><span class="in2"><input id="fMax" inputmode="numeric" value="' + esc(d.max) + '"></span></label>' +
         '</div>' +
         '<p class="hint">' + esc(T('公网连续失败三次后，路由会标记为降级，但链接不会自动替换。')) + '</p>' +
+        '<p class="hint">' + esc(T('服务商 45 秒内未生成公网链接时，会自动停止该路由。')) + '</p>' +
         '<p class="err" id="fErr" role="alert"></p>' +
       '</div>' +
       '<footer class="sh-foot">' +
@@ -862,6 +903,9 @@
 
     window.UI.openSheet(html, { center: true, focus: false });
     el('fName').focus();
+    $$('#fProvs [role="switch"]').forEach(function (routeSwitch) {
+      window.UI.bindSwitch(routeSwitch, routeSwitch.getAttribute('aria-checked') === 'true');
+    });
 
     if (el('fSrc')) {
       var seg = window.UI.Seg(el('fSrc'), function (v) {
@@ -1519,6 +1563,11 @@
 
     /* —— 设置 —— */
     lang: function (t) { setLang(t.dataset.key); },
+    pickAscii: function (t) {
+      var next = t.dataset.key || '';
+      asciiPreset = window.ASCII && window.ASCII.isPreset(next) ? next : '';
+      applyAsciiPreset(true);
+    },
     toggleApiToken: function () {
       if (tokens.api) { tokens.api = ''; renderSettings(); return; }
       api('RevealAPIToken').then(function (r) { if (r.ok) { tokens.api = r.data || ''; renderSettings(); } else window.UI.toast(r.error, 'err'); });
@@ -1713,18 +1762,48 @@
   }
 
   /* ══════════════════════════════════════════════════════════ 语言切换 */
-  function setLang(lang) {
+  function commitLang(lang) {
     window.I18N.set(lang);
     document.documentElement.lang = lang;
     document.title = T('Apace 快速隧道');
     window.I18N.apply(document);
-    $$('#langPop .mi').forEach(function (b) { b.setAttribute('aria-checked', b.dataset.key === lang ? 'true' : 'false'); });
     window.UI.buildRail();
     window.UI.aim();
     rebuildLists = true;
     el('logTunnel')._sig = '';
     if (window.STAGE && window.STAGE.relabel) window.STAGE.relabel();
     renderAll();
+  }
+
+  function setLang(lang, event) {
+    if (
+      !event ||
+      !document.startViewTransition ||
+      KIT.calm ||
+      KIT.QL > 1 ||
+      !event.clientX
+    ) {
+      commitLang(lang);
+      return;
+    }
+    var x = event.clientX;
+    var y = event.clientY;
+    var radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    document.startViewTransition(function () { commitLang(lang); }).ready.then(function () {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            'circle(0 at ' + x + 'px ' + y + 'px)',
+            'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'
+          ]
+        },
+        {
+          duration: 520,
+          easing: 'cubic-bezier(.4,0,.2,1)',
+          pseudoElement: '::view-transition-new(root)'
+        }
+      );
+    }).catch(function () { });
   }
 
   /* ══════════════════════════════════════════════════════════ 控件接线 */
@@ -1809,7 +1888,9 @@
       if (i !== KIT.theme.i) KIT.theme.set(i, e, true);
     });
     segTheme.set(KIT.theme.i, true);
-    segLang = window.UI.Seg(el('langSeg'), function (key) { if (key !== window.I18N.lang) setLang(key); });
+    segLang = window.UI.Seg(el('langSeg'), function (key, event) {
+      if (key !== window.I18N.lang) setLang(key, event);
+    });
     $$('details.fold').forEach(function (d) {
       window.UI.bindFold(d);
       d.addEventListener('toggle', function () {
@@ -1822,6 +1903,7 @@
 
     swMcp = window.UI.bindSwitch(el('mcpSw'), !!(mcpSet && mcpSet.enabled), onMcpToggle);
     swWh = window.UI.bindSwitch(el('whSw'), !!(whSet && whSet.enabled), onWhToggle);
+    initAscii();
   }
 
   /* ══════════════════════════════════════════════════════════════ 启动 */

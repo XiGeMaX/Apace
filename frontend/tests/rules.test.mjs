@@ -116,7 +116,7 @@ test('index.html：无内联脚本 / 无内联事件（CSP script-src self），
   assert.equal(/\son[a-z]+\s*=\s*["']/.test(html), false, '出现内联事件处理器');
   const srcs = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(srcs, [
-    'app/boot.js', 'app/icons.js', 'app/i18n.js', 'app/qr.js', 'app/app.js',
+    'app/boot.js', 'app/icons.js', 'app/i18n.js', 'app/qr.js', 'app/ascii.js', 'app/app.js',
     'kit/motion.js', 'kit/dots.js', 'kit/theme.js',
     'app/ui.js', 'app/start.js',
   ]);
@@ -349,6 +349,66 @@ test('路由故障文案只在 ERROR 状态显示，历史健康错误不误报'
   const stoppingIdx = body.indexOf("run.state === 'STOPPING'");
   assert.ok(errIdx >= 0 && errIdx < faultIdx && faultIdx < stoppingIdx, '故障文案必须只在 ERROR 分支');
   assert.match(body, /run\.state === 'STOPPED' \|\| run\.state === 'INTERRUPTED'/);
+});
+
+test('服务商路由使用全局同款弹簧开关，打开即选中', async () => {
+  const src = await js();
+  const start = src.indexOf('function renderTunnelSheet');
+  const end = src.indexOf('\n  function uploadStaticFiles', start);
+  const body = src.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(body, /class="sw" role="switch"/);
+  assert.match(body, /data-provider="' \+ esc\(p\.id\)/);
+  assert.match(body, /aria-checked="'/);
+  assert.equal(body.includes('type="checkbox"'), false, '服务商路由不应再使用复选框');
+  assert.match(src, /#fProvs \[role="switch"\]/);
+  assert.match(src, /window\.UI\.bindSwitch\(routeSwitch/);
+});
+
+test('公网蓝色链接由浏览器直接新标签打开，桌面版继续交给外部打开器', async () => {
+  const src = await js();
+  const start = src.indexOf('if (url) {\n      html = backend');
+  const end = src.indexOf('    } else if (!pOn)', start);
+  const body = src.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(body, /<a class="lnk mono" href="' \+ esc\(url\)/);
+  assert.match(body, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(body, /data-act="openUrl"/);
+});
+
+test('语言切换复用主题的圆形揭示动效，并保留键盘降级', async () => {
+  const src = await js();
+  assert.match(src, /function setLang\(lang, event\)/);
+  assert.match(src, /document\.startViewTransition\(function \(\) \{ commitLang\(lang\); \}\)/);
+  assert.match(src, /duration: 520/);
+  assert.match(src, /setLang\(key, event\)/);
+});
+
+test('显示设置提供 OpenMailX 的全部八种动态 ASCII 背景与实时预览', async () => {
+  const html = await read('index.html');
+  const ascii = await read('app/ascii.js');
+  const ids = ['rain', 'wave', 'orbit', 'terrain', 'aurora', 'vortex', 'pulse', 'starfield'];
+  for (const id of ids) {
+    assert.ok(html.includes(`data-act="pickAscii" data-key="${id}"`), '缺背景卡片 ' + id);
+    assert.ok(html.includes(`<canvas data-preset="${id}"`), '缺实时预览 ' + id);
+    assert.ok(ascii.includes(`{ id: '${id}' }`), '缺渲染预设 ' + id);
+  }
+  assert.equal((html.match(/class="ascii-card"/g) || []).length, 8);
+  assert.ok(html.includes('https://github.com/XiGeMaX/OpenMailX'));
+  assert.equal(ascii.includes('requestAnimationFrame'), false, '不应创建第二个动画帧循环');
+  assert.match(ascii, /KIT\.scene/);
+  assert.match(ascii, /prefers-reduced-motion|KIT\.calm/);
+});
+
+test('二维码弹窗中的成品图不参与纵向收缩，完整比例始终显示', async () => {
+  const c = await css();
+  const start = c.indexOf('.qr-box {');
+  const end = c.indexOf('\n.qr-url', start);
+  const body = c.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(body, /flex:\s*none/);
+  assert.match(body, /height:\s*auto/);
+  assert.equal(/aspect-ratio/.test(body), false, '不能用强制比例裁剪二维码成品图');
 });
 
 /* ───────────────────────────────────────────── 按钮对齐基线（2026-12 审查的回归守卫） */

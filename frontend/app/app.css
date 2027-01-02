@@ -19,6 +19,12 @@ code, kbd { font-family: var(--mono) }
 }
 .app:not(.ready) { opacity: 0 }
 
+/* 动态 ASCII 背景：位于所有页面之后，不参与交互 */
+.ascii-bg {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  pointer-events: none; color: var(--blue); opacity: var(--ascii-opacity, .42);
+}
+
 /* 页面：一次只显示一个；滚动只发生在页面内部 */
 .page { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; visibility: hidden }
 .page::-webkit-scrollbar { display: none }
@@ -263,11 +269,10 @@ code, kbd { font-family: var(--mono) }
 .rw .t small { color: var(--ink2); font-size: 12px; line-height: 1.45 }
 
 .chks { display: flex; flex-direction: column; gap: 6px }
-.chk { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 10px; background: var(--fill); cursor: pointer }
-.chk input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--blue) }
-.chk-t { min-width: 0; display: flex; flex-direction: column; gap: 1px }
-.chk-t b { font-size: 13px; font-weight: 600 }
-.chk-t small { color: var(--ink2); font-size: 11.5px; line-height: 1.45 }
+.prw { min-height: 58px; padding: 8px 10px; border-radius: 10px; background: var(--fill) }
+.prw .ty { flex: none }
+.prw.off { opacity: .58 }
+.prw .sw { margin-left: auto }
 
 .drop { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; border: 1px dashed var(--line); background: var(--fill) }
 
@@ -296,6 +301,30 @@ code, kbd { font-family: var(--mono) }
 .drow + .drow { padding-top: 12px; box-shadow: inset 0 .5px 0 var(--line) }
 .drow-c { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 2px }
 .drow-c small { color: var(--ink2); font-size: 11.5px; line-height: 1.45 }
+.ascii-set { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; box-shadow: inset 0 .5px 0 var(--line) }
+.ascii-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 10px }
+.ascii-card {
+  position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px;
+  padding: 8px; border-radius: 13px; text-align: left; background: var(--fill);
+  box-shadow: inset 0 0 0 .5px var(--line); transition: box-shadow .2s, background .2s, transform .2s;
+}
+.ascii-card:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 36%, transparent); transform: translateY(-1px) }
+.ascii-card[aria-pressed="true"] { background: color-mix(in srgb, var(--blue) 9%, var(--sf)); box-shadow: inset 0 0 0 1.5px var(--blue) }
+.ascii-card canvas {
+  display: block; width: 100%; height: 78px; border-radius: 9px; color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 5%, var(--sf));
+}
+.ascii-card-c { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0 2px 2px }
+.ascii-card-c b { font-size: 12.5px; font-weight: 650 }
+.ascii-card-c small { color: var(--ink2); font-size: 11px; line-height: 1.4 }
+.ascii-card[aria-pressed="true"]::after {
+  content: "✓"; position: absolute; top: 13px; right: 13px; width: 20px; height: 20px;
+  display: grid; place-items: center; border-radius: 50%; color: var(--prif);
+  background: var(--blue); font-size: 11px; font-weight: 700;
+}
+.ascii-head { align-items: center }
+.ascii-head .btn[aria-pressed="true"] { background: var(--blue); color: var(--prif) }
+.ascii-source a { color: var(--blue); font-weight: 600 }
 .ctrow { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .ctrow.end { justify-content: flex-end; flex-wrap: wrap }
 
@@ -385,7 +414,7 @@ code, kbd { font-family: var(--mono) }
 .rt-health b { display: block; font-size: 13px; font-weight: 620 }
 .rt-hl { display: block; font-size: 10.5px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .rt-act { display: flex; align-items: center; gap: 8px }
-.lnk { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 6px; margin-left: -6px; border-radius: 8px; color: var(--blue); font-size: 12.5px; font-weight: 560; text-align: left; transition: background .2s }
+.lnk { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 6px; margin-left: -6px; border-radius: 8px; color: var(--blue); font-size: 12.5px; font-weight: 560; text-align: left; text-decoration: none; transition: background .2s }
 .lnk:hover { background: color-mix(in srgb, var(--blue) 11%, transparent) }
 .lnk svg.i { width: 14px; height: 14px }
 .lnk .u { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
@@ -463,8 +492,12 @@ code, kbd { font-family: var(--mono) }
 
 /* ══════════════════════════════════════════════════════════════ 17 · 二维码 */
 .qr-body { align-items: center; text-align: center; gap: 12px }
-.qr-box { width: min(316px, 72cqw); padding: 8px; overflow: hidden; border-radius: 26px; background: var(--qr-canvas); box-shadow: 0 18px 46px var(--qr-shadow-soft), 0 0 0 .5px var(--line) }
-.qr-box canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; border-radius: 19px }
+.qr-box {
+  flex: none; width: min(316px, 100%, max(120px, calc((100dvh - 270px) * 0.8)));
+  padding: 8px; overflow: hidden; border-radius: 26px; background: var(--qr-canvas);
+  box-shadow: 0 18px 46px var(--qr-shadow-soft), 0 0 0 .5px var(--line);
+}
+.qr-box canvas { display: block; width: 100%; height: auto; border-radius: 19px }
 .qr-url { max-width: 100%; font-size: 12px; color: var(--ink2); overflow-wrap: anywhere }
 
 /* ══════════════════════════════════════════════════════════════ 18 · 窄屏 */

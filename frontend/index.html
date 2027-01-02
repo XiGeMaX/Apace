@@ -21,6 +21,7 @@
 <body>
 
 <div id="app" class="app">
+  <canvas id="asciiBg" class="ascii-bg" aria-hidden="true" hidden></canvas>
   <nav id="rail" class="rail glass" aria-label="主导航">
     <i class="blob" aria-hidden="true"></i>
   </nav>
@@ -236,7 +237,7 @@
         <summary class="fold-summary">
           <span class="fold-title">
             <span class="ct" id="set-display" data-t="显示设置">显示设置</span>
-            <small class="fold-note" data-t="深色模式与界面语言">深色模式与界面语言</small>
+            <small class="fold-note" data-t="深色模式、界面语言与动态背景">深色模式、界面语言与动态背景</small>
           </span>
           <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
         </summary>
@@ -265,6 +266,55 @@
                 <button type="button" role="radio" data-key="zh-CN" aria-checked="true">简体中文</button>
                 <button type="button" role="radio" data-key="en-US" aria-checked="false">English</button>
               </div>
+            </div>
+            <div class="ascii-set">
+              <div class="drow ascii-head">
+                <div class="drow-c">
+                  <b class="ct2" data-t="动态 ASCII 背景">动态 ASCII 背景</b>
+                  <small data-t="将实时字符动画作为整个工作区的背景。">将实时字符动画作为整个工作区的背景。</small>
+                </div>
+                <button type="button" class="btn sm" id="asciiOff" data-act="pickAscii" data-key="" aria-pressed="true" data-t="关闭背景">关闭背景</button>
+              </div>
+              <div class="ascii-grid" id="asciiGrid">
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="rain" aria-pressed="false">
+                  <canvas data-preset="rain" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="数据雨">数据雨</b><small data-t="纵深流动的数据字符与明暗尾迹">纵深流动的数据字符与明暗尾迹</small></span>
+                </button>
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="wave" aria-pressed="false">
+                  <canvas data-preset="wave" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="等值波场">等值波场</b><small data-t="连续起伏的字符密度波">连续起伏的字符密度波</small></span>
+                </button>
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="orbit" aria-pressed="false">
+                  <canvas data-preset="orbit" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="轨道星群">轨道星群</b><small data-t="缓慢环绕的多层粒子与高亮轨迹">缓慢环绕的多层粒子与高亮轨迹</small></span>
+                </button>
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="terrain" aria-pressed="false">
+                  <canvas data-preset="terrain" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="数字地形">数字地形</b><small data-t="横向铺展的 ASCII 山脊地貌">横向铺展的 ASCII 山脊地貌</small></span>
+                </button>
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="aurora" aria-pressed="false">
+                  <canvas data-preset="aurora" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="极光流带">极光流带</b><small data-t="交错起伏的字符光带">交错起伏的字符光带</small></span>
+                </button>
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="vortex" aria-pressed="false">
+                  <canvas data-preset="vortex" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="字符旋涡">字符旋涡</b><small data-t="围绕中心缓慢旋转的螺旋字符">围绕中心缓慢旋转的螺旋字符</small></span>
+                </button>
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="pulse" aria-pressed="false">
+                  <canvas data-preset="pulse" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="脉冲波纹">脉冲波纹</b><small data-t="由中心向外扩散的同心字符波">由中心向外扩散的同心字符波</small></span>
+                </button>
+                <button type="button" class="ascii-card" data-act="pickAscii" data-key="starfield" aria-pressed="false">
+                  <canvas data-preset="starfield" aria-hidden="true"></canvas>
+                  <span class="ascii-card-c"><b data-t="星航">星航</b><small data-t="穿行于深空的 ASCII 星群">穿行于深空的 ASCII 星群</small></span>
+                </button>
+              </div>
+              <p class="hint ascii-source">
+                <span data-t="减少动态效果时显示静止画面；背景选择保存在当前设备上。">减少动态效果时显示静止画面；背景选择保存在当前设备上。</span>
+                <span> · </span>
+                <span data-t="动态字符效果参考自">动态字符效果参考自</span>
+                <a href="https://github.com/XiGeMaX/OpenMailX" target="_blank" rel="noopener noreferrer">OpenMailX</a>
+              </p>
             </div>
           </div>
         </div></div>
@@ -311,6 +361,7 @@
 <script src="app/icons.js"></script>
 <script src="app/i18n.js"></script>
 <script src="app/qr.js"></script>
+<script src="app/ascii.js"></script>
 <script src="app/app.js"></script>
 <script src="kit/motion.js"></script>
 <script src="kit/dots.js"></script>

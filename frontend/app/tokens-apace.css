@@ -28,6 +28,7 @@ html.hd { --host: #111820; }       /* 深色 ground，首帧脚本先写 html.hd
   --idle: 23, 35, 44;
   /* 玻璃 */
   --gl: rgba(252, 253, 254, .74);
+  --ascii-opacity: .42;
   --rim: rgba(255, 255, 255, .92);  --rim2: rgba(255, 255, 255, .5);
   --edge: rgba(118, 139, 150, .22);
   --gsh: 0 10px 30px rgba(23, 35, 44, .10), 0 1px 3px rgba(23, 35, 44, .06);
@@ -62,6 +63,7 @@ html.hd { --host: #111820; }       /* 深色 ground，首帧脚本先写 html.hd
   --redbg: #9e342e; --redfg: #ffffff;
   --idle: 237, 243, 246;
   --gl: rgba(23, 32, 39, .8);
+  --ascii-opacity: .34;
   --rim: rgba(255, 255, 255, .13);  --rim2: rgba(255, 255, 255, .07);
   --edge: rgba(165, 190, 204, .17);
   --gsh: 0 12px 34px rgba(0, 0, 0, .42), 0 1px 3px rgba(0, 0, 0, .3);

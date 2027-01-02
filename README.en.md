@@ -166,7 +166,7 @@ Requires Go 1.26+, Node.js 24.11+, and pnpm 11.25+.
 
 ## REST API and MCP
 
-Disabled by default. Enable them under **Settings → Local interfaces**. Both share the loopback listener `127.0.0.1:17890` and use separate bearer tokens.
+Disabled by default, with no TCP listen address configured. Fill in a loopback address under **Settings → Local interfaces** and save to enable them; both share that listener (`127.0.0.1:17890` is offered as the restore value) and use separate bearer tokens.
 
 | Endpoint | URL | Auth |
 | --- | --- | --- |
