@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Apace 前端构建 · 无打包器（frontend-kit：静态目录就是产物）
    把 index.html / kit/ / app/ / public/ 原样拷进 dist/；Go 侧 //go:embed all:dist 内嵌。
-   服务端给非 index 资源设了 immutable 缓存，所以这里给 HTML 里的本地资源加 ?v=<VERSION> 破缓存。 */
+   服务端给非 index 资源设了 immutable 缓存，所以这里给 HTML 里的本地资源加 ?v=<VERSION>-<内容哈希> 破缓存。 */
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,23 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 
 const html = await readFile(join(root, 'index.html'), 'utf8');
-const stamped = html.replace(/\b(href|src)="(?!https?:|\/\/|data:|#)([^"?#]+)"/g, (_, k, p) => `${k}="${p}?v=${version}"`);
+const refs = [...html.matchAll(/\b(href|src)="(?!https?:|\/\/|data:|#)([^"?#]+)"/g)];
+async function assetVersion(path) {
+  const clean = path.replace(/^\/+/, '');
+  for (const candidate of [join(root, clean), join(root, 'public', clean)]) {
+    const content = await readFile(candidate).catch(() => null);
+    if (content === null) continue;
+    return version + '-' + createHash('sha256').update(content).digest('hex').slice(0, 10);
+  }
+  return version;
+}
+let stamped = '', cursor = 0;
+for (const match of refs) {
+  const [whole, attr, path] = match;
+  stamped += html.slice(cursor, match.index) + `${attr}="${path}?v=${await assetVersion(path)}"`;
+  cursor = match.index + whole.length;
+}
+stamped += html.slice(cursor);
 await writeFile(join(dist, 'index.html'), stamped);
 
 for (const dir of ['kit', 'app']) {

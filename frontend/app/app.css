@@ -41,7 +41,6 @@ code, kbd { font-family: var(--mono) }
 .glass::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   box-shadow: inset 1.2px 1.4px .8px -.6px var(--rim), inset -1px -1.2px .8px -.6px var(--rim), inset 0 0 12px -3px var(--rim2);
-  background: radial-gradient(130px circle at var(--mx, -200px) var(--my, -200px), var(--rim2), transparent 70%);
 }
 
 /* ═══════════════════════════════════════════════════════════ 2 · 导航 */
@@ -304,6 +303,22 @@ code, kbd { font-family: var(--mono) }
 .ct { font-size: 15px; font-weight: 680 }
 .ct2 { font-size: 13.5px; font-weight: 650 }
 .cb { color: var(--ink2); font-size: 12.5px; line-height: 1.55 }
+.fold { gap: 0 }
+.fold-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-width: 0; cursor: pointer; list-style: none;
+}
+.fold-summary::-webkit-details-marker { display: none }
+.fold-title { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0 }
+.fold-note { color: var(--ink2); font-size: 11.5px; line-height: 1.4 }
+.fold-icon { transform: rotate(0deg); transition: transform .26s cubic-bezier(.3, 1.3, .4, 1) }
+.fold[open] .fold-icon { transform: rotate(180deg) }
+.fold.closing .fold-icon { transform: rotate(0deg) }
+.fold > .fold-reveal { display: none }
+.fold[open] > .fold-reveal { display: block }
+.fold > .fold-reveal > .fold-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px }
+.fold.folding > .fold-reveal { overflow: hidden; will-change: height, opacity, transform }
+.fold-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 12px }
 .ctrow { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .ctrow.end { justify-content: flex-end; flex-wrap: wrap }
 

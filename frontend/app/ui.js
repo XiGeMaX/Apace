@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   var KIT = window.KIT, app = KIT.app;
+  var mqReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   var $ = window.$ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = window.$$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -131,8 +132,8 @@
   var tx = new KIT.Sp(0, 460, 30), thDrag = null;
 
   var thInit = 0;
-  function thPaint() {
-    var i = KIT.theme.i;
+  function thPaint(target) {
+    var i = target === undefined ? KIT.theme.i : target;
     tx.t = i * 34;
     if (!thInit) { thInit = 1; tx.set(i * 34); }     // 首帧直接落位，不做入场滑动
     $$('button', th).forEach(function (b, k) { b.setAttribute('aria-checked', k === i ? 'true' : 'false'); });
@@ -157,22 +158,23 @@
   function thEnd(e) {
     if (!thDrag) return;
     var d = thDrag; thDrag = null;
-    if (d.moved) KIT.theme.set(Math.round(tx.t / 34), e, true);
-    else KIT.theme.set(d.k, e, true);
-    thPaint();
+    var next = d.moved ? Math.round(tx.t / 34) : d.k;
+    KIT.theme.set(next, e, true);
+    thPaint(next);
   }
   th.addEventListener('pointerup', thEnd);
   th.addEventListener('pointercancel', function () { thDrag = null; thPaint(); });
   th.addEventListener('click', function (e) {           // 键盘 Space/Enter（detail === 0）
     if (e.detail) return;
     var b = e.target.closest('button'); if (!b) return;
-    KIT.theme.set(+b.dataset.k, e, true); thPaint();
+    var next = +b.dataset.k;
+    KIT.theme.set(next, e, true); thPaint(next);
   });
   th.addEventListener('keydown', function (e) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     var i = KIT.theme.i + (e.key === 'ArrowRight' ? 1 : -1);
-    i = (i + 3) % 3; KIT.theme.set(i, null, true); thPaint();
+    i = (i + 3) % 3; KIT.theme.set(i, null, true); thPaint(i);
     var b = $$('button', th)[i]; if (b) b.focus();
   });
 
@@ -193,10 +195,10 @@
       active = i;
       btns.forEach(function (b, k) { b.setAttribute('aria-checked', k === i ? 'true' : 'false'); });
       up(silent);
-      if (!silent && onChange) onChange(i);
+      if (!silent && onChange) onChange(btns[i].dataset.key !== undefined ? btns[i].dataset.key : i);
     }
     btns.forEach(function (b, k) {
-      b.addEventListener('click', function (e) { if (e.detail) return; set(k); });
+      b.addEventListener('click', function () { set(k); });
     });
     el.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -441,15 +443,6 @@
   });
   function closeTip() { tipEl.classList.remove('on'); }
 
-  /* ---------------------------------------------------- 玻璃高光（指针跟随） */
-  app.addEventListener('pointermove', function (e) {
-    if (KIT.QL > 1) return;
-    var g = e.target.closest ? e.target.closest('.glass') : null; if (!g) return;
-    var r = g.getBoundingClientRect();
-    g.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-    g.style.setProperty('--my', (e.clientY - r.top) + 'px');
-  }, { passive: true });
-
   /* ---------------------------------------------------- .ctl 滚动收起 + 尺寸 */
   var ctl = $('.ctl'), lastY = 0;
   app.addEventListener('scroll', function (e) {
@@ -458,7 +451,7 @@
     var y = p.scrollTop, d = y - lastY;
     if (Math.abs(d) < 6) return;
     lastY = y;
-    ctl.classList.toggle('up', d > 0 && y > 24);
+    if (ctl) ctl.classList.toggle('up', d > 0 && y > 24);
     if (d > 0) closePop();
   }, true);
 
@@ -469,11 +462,79 @@
   }
   window.addEventListener('resize', relayout);
 
+  /* ---------------------------------------------------------- 折叠动画 */
+  var foldAnims = new Map();
+
+  function foldMotionOff() {
+    return mqReduce.matches || KIT.calm || KIT.QL > 2;
+  }
+
+  function finishFold(d, state) {
+    if (foldAnims.get(d) !== state) return;
+    foldAnims.delete(d);
+    d.open = state.opening;
+    d.classList.remove('folding', 'closing');
+    delete d.dataset.foldState;
+    state.reveal.style.height = '';
+    state.reveal.style.opacity = '';
+    state.reveal.style.transform = '';
+  }
+
+  KIT.loops.push(function () {
+    if (!foldAnims.size) return;
+    var now = performance.now();
+    foldAnims.forEach(function (s, d) {
+      var p = Math.min(1, (now - s.start) / s.dur);
+      var e = s.opening ? 1 - Math.pow(1 - p, 4) :
+        (p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+      s.h = s.fromH + (s.toH - s.fromH) * e;
+      s.o = s.fromO + (s.toO - s.fromO) * e;
+      s.y = s.fromY + (s.toY - s.fromY) * e;
+      s.reveal.style.height = s.h.toFixed(2) + 'px';
+      s.reveal.style.opacity = s.o.toFixed(3);
+      s.reveal.style.transform = 'translateY(' + s.y.toFixed(2) + 'px)';
+      if (p >= 1) finishFold(d, s);
+    });
+  });
+
+  function bindFold(d) {
+    var summary = d.querySelector(':scope > summary');
+    var reveal = d.querySelector(':scope > .fold-reveal');
+    var body = reveal && reveal.querySelector(':scope > .fold-body');
+    if (!summary || !reveal || !body) return;
+    summary.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || foldMotionOff()) return;
+      e.preventDefault();
+      var active = foldAnims.get(d);
+      var opening = active ? !active.opening : !d.open;
+      var cs = getComputedStyle(reveal);
+      var fromH = active ? active.h : (d.open ? reveal.getBoundingClientRect().height : 0);
+      var fromO = active ? active.o : (d.open ? +cs.opacity : 0);
+      var fromY = active ? active.y : (d.open ? 0 : -4);
+      if (active) foldAnims.delete(d);
+      d.open = true;
+      var fullH = body.getBoundingClientRect().height;
+      reveal.style.height = fromH + 'px';
+      reveal.style.opacity = String(fromO);
+      reveal.style.transform = 'translateY(' + fromY + 'px)';
+      d.classList.toggle('closing', !opening);
+      d.classList.add('folding');
+      d.dataset.foldState = opening ? 'opening' : 'closing';
+      foldAnims.set(d, {
+        reveal: reveal, opening: opening, start: performance.now(), dur: opening ? 320 : 240,
+        fromH: fromH, fromO: fromO, fromY: fromY,
+        toH: opening ? fullH : 0, toO: opening ? 1 : 0, toY: opening ? 0 : -4,
+        h: fromH, o: fromO, y: fromY
+      });
+    });
+  }
+
   /* ---------------------------------------------------------------- export */
   window.UI = {
     go: go, buildRail: buildRail, aim: aim, toast: toast, copy: copy,
     openSheet: openSheet, closeSheet: closeSheet, confirm: confirmBox,
     openPop: openPop, closePop: closePop, Seg: Seg, bindSwitch: bindSwitch,
+    bindFold: bindFold,
     thPaint: thPaint, relayout: relayout, get page() { return page; },
     get sheetOpen() { return sheetOpen; }
   };

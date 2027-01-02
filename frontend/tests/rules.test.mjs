@@ -67,7 +67,7 @@ test('断点常量一致：CSS 的 @container max-width 与 motion.js 的 narrow
 });
 
 test('不用 scrollIntoView', async () => {
-  for (const f of ['app/app.js', 'app/ui.js', 'app/stage.js']) {
+  for (const f of ['app/app.js', 'app/ui.js']) {
     assert.equal(/scrollIntoView/.test(await read(f)), false, f);
   }
 });
@@ -98,7 +98,7 @@ test('ui.js 的每个 KIT.loops 循环里不读布局、不改 className', async
   }
 });
 
-test('app.js 里没有布局读取（只允许在事件/尺寸回调里的 ui.js / stage.js 出现）', async () => {
+test('app.js 里没有布局读取（只允许在事件/尺寸回调里的 ui.js 出现）', async () => {
   assert.equal(/getBoundingClientRect|offsetWidth|offsetHeight/.test(await js()), false);
 });
 
@@ -118,7 +118,7 @@ test('index.html：无内联脚本 / 无内联事件（CSP script-src self），
   assert.deepEqual(srcs, [
     'app/boot.js', 'app/icons.js', 'app/i18n.js', 'app/qr.js', 'app/app.js',
     'kit/motion.js', 'kit/dots.js', 'kit/theme.js',
-    'app/ui.js', 'app/stage.js', 'app/start.js',
+    'app/ui.js', 'app/start.js',
   ]);
   assert.ok(srcs.indexOf('app/app.js') < srcs.indexOf('kit/motion.js'), 'app.js 必须在 motion.js 之前（kv 前缀）');
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
@@ -157,6 +157,40 @@ test('index.html 的 class 都能在 CSS 里找到定义', async () => {
   assert.deepEqual(miss, []);
 });
 
+test('设置折叠与独立保存按钮保持可用性契约', async () => {
+  const html = await read('index.html');
+  const cards = html.match(/<details class="card in fold"/g) || [];
+  assert.equal(cards.length, 5, '设置页所有卡片都应折叠');
+  assert.equal((html.match(/class="fold-reveal"/g) || []).length, 5, '折叠内容应使用统一动画容器');
+  for (const key of ['setIf', 'setWh', 'setData', 'setLang', 'setApp']) {
+    assert.ok(html.includes(`id="${key}Body"`), key + ' 缺少折叠内容');
+  }
+  assert.equal(html.includes('toggleSettingsFold'), false, '折叠应由原生 details 完成');
+  assert.ok(html.includes('data-act="saveListen"'), '本机接口应有独立保存按钮');
+  assert.equal(html.includes('id="langBtn"'), false, '顶栏语言弹层应移除');
+  assert.equal(html.includes('<div class="ctl">'), false, '全局主题控件应移到设置页');
+  assert.equal(html.includes('id="stage"'), false, '首页隧道场景应删除');
+  const langBody = html.slice(html.indexOf('id="setLangBody"'), html.indexOf('</details>', html.indexOf('id="setLangBody"')));
+  assert.ok(langBody.includes('id="th"'), '主题控件应放在界面语言折叠内容中');
+  assert.equal(langBody.includes('data-t="主题"'), false, '主题控件不应再显示文字标签');
+  assert.ok(langBody.includes('class="fold-controls"'), '主题与语言控件应使用统一布局');
+  const whBody = html.slice(html.indexOf('id="setWhBody"'), html.indexOf('</details>', html.indexOf('id="setWhBody"')));
+  assert.ok(whBody.includes('id="whSw"'), 'Webhook 开关应放在折叠内容中');
+});
+
+test('玻璃材质不响应鼠标位置生成光晕', async () => {
+  const css = await read('app/app.css');
+  const src = await read('app/ui.js');
+  assert.equal(css.includes('radial-gradient(130px circle at var(--mx'), false);
+  assert.equal(src.includes("style.setProperty('--mx'"), false);
+});
+
+test('前端构建按资源内容生成缓存版本', async () => {
+  const src = await readFile(join(root, 'scripts', 'build.mjs'), 'utf8');
+  assert.match(src, /createHash\('sha256'\)/);
+  assert.match(src, /digest\('hex'\)/);
+});
+
 test('所有 data-act 都能在 window.ACT 里找到同名动作', async () => {
   const src = await js();
   const start = src.indexOf('var ACT = {');
@@ -189,7 +223,7 @@ test('界面里出现的中文文案都有英文翻译（key = 源语言文字�
   vm.runInContext(src, sandbox);
   const EN = sandbox.window.I18N.EN;
   const keys = new Set();
-  for (const f of ['app/app.js', 'app/stage.js', 'app/ui.js']) {
+  for (const f of ['app/app.js', 'app/ui.js']) {
     const s = await read(f);
     for (const m of s.matchAll(/\bT\(\s*'((?:[^'\\]|\\.)*)'/g)) keys.add(m[1].replace(/\\'/g, "'"));
     for (const m of s.matchAll(/\bT\(\s*"((?:[^"\\]|\\.)*)"/g)) keys.add(m[1]);

@@ -39,20 +39,6 @@
         </button>
       </header>
 
-      <div class="stage in" id="stage" style="--n:1">
-        <canvas id="dots" aria-hidden="true"></canvas>
-        <div class="st-meta">
-          <span class="orb" id="stOrb" aria-hidden="true"></span>
-          <div class="st-num">
-            <b class="tnum" id="stNum">0 / 0</b>
-            <small id="stLbl" data-t="条路由在线">条路由在线</small>
-          </div>
-        </div>
-        <div class="tn" id="tnL"><span class="bx"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 5h16v11H4zM8 20h8M12 16v4"/></svg></span><em data-t="本机">本机</em></div>
-        <div class="tn" id="tnR"><span class="bx"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.4 3 14.6 0 18M12 3c-3 3.4-3 14.6 0 18"/></svg></span><em data-t="公网">公网</em></div>
-        <p class="st-alt" id="stAlt"></p>
-      </div>
-
       <div id="tunnelList" class="tl"></div>
 
       <div class="empty in" id="tunnelEmpty" style="--n:2" hidden>
@@ -131,124 +117,154 @@
       </header>
 
       <!-- 本机接口 -->
-      <section class="card in" style="--n:1" aria-labelledby="set-if">
-        <h2 class="ct" id="set-if" data-t="本机接口">本机接口</h2>
-        <p class="cb" data-t="设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。">设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。</p>
-        <div class="row2">
-          <label class="fld"><span class="lbl" data-t="主机地址">主机地址</span>
-            <span class="in2"><input id="listenHost" type="text" inputmode="url" placeholder="127.0.0.1" autocomplete="off"></span></label>
-          <label class="fld nr"><span class="lbl" data-t="端口">端口</span>
-            <span class="in2"><input id="listenPort" type="text" inputmode="numeric" placeholder="17890" autocomplete="off"></span></label>
-        </div>
-        <p class="hint" id="listenHint"></p>
-        <div class="ifgrid">
-          <div class="ifbox">
-            <div class="ifh"><b>REST API</b><span class="pst" id="apiPst"></span></div>
-            <p class="cb" data-t="为本机脚本和自动化工具提供版本化控制接口。">为本机脚本和自动化工具提供版本化控制接口。</p>
-            <div class="kv"><span class="l">Base URL</span><span class="v mono" id="apiBase">—</span>
-              <button type="button" class="ib h" data-act="copyApiBase" data-ta="复制 Base URL"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button></div>
-            <div class="kv"><span class="l" data-t="令牌">令牌</span><span class="v mono" id="apiToken">••••••</span>
-              <button type="button" class="ib h" data-act="toggleApiToken" data-ta="显示令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
-              <button type="button" class="ib h" data-act="copyApiToken" data-ta="复制令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button>
-              <button type="button" class="ib h" data-act="rotateApiToken" data-ta="轮换令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></svg></button></div>
+      <details class="card in fold" style="--n:1">
+        <summary class="fold-summary">
+          <span class="fold-title">
+            <span class="ct" id="set-if" data-t="本机接口">本机接口</span>
+            <small class="fold-note" data-t="REST API、MCP 和监听地址">REST API、MCP 和监听地址</small>
+          </span>
+          <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="fold-reveal"><div class="fold-body" id="setIfBody">
+          <p class="cb" data-t="设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。">设置回环监听地址。REST 与 MCP 会同步更新并使用同一地址。</p>
+          <div class="row2">
+            <label class="fld"><span class="lbl" data-t="主机地址">主机地址</span>
+              <span class="in2"><input id="listenHost" type="text" inputmode="url" placeholder="127.0.0.1" autocomplete="off"></span></label>
+            <label class="fld nr"><span class="lbl" data-t="端口">端口</span>
+              <span class="in2"><input id="listenPort" type="text" inputmode="numeric" placeholder="17890" autocomplete="off"></span></label>
           </div>
-          <div class="ifbox">
-            <div class="ifh"><b>MCP</b><span class="pst" id="mcpPst"></span>
-              <button type="button" class="sw" id="mcpSw" role="switch" aria-checked="false" data-ta="启用 MCP"><i></i></button></div>
-            <p class="cb" data-t="向支持 Streamable HTTP 的 MCP 客户端开放 Apace 工具。">向支持 Streamable HTTP 的 MCP 客户端开放 Apace 工具。</p>
-            <div class="kv"><span class="l" data-t="地址">地址</span><span class="v mono" id="mcpUrl">—</span>
-              <button type="button" class="ib h" data-act="copyMcpUrl" data-ta="复制 MCP 地址"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button></div>
-            <div class="kv"><span class="l" data-t="权限级别">权限级别</span>
-              <div class="sg sm" id="mcpPerm" role="radiogroup" data-ta="MCP 权限级别">
-                <i class="th" aria-hidden="true"></i>
-                <button type="button" role="radio" data-key="BASIC" aria-checked="true" data-t="基础">基础</button>
-                <button type="button" role="radio" data-key="ADVANCED" aria-checked="false" data-t="高级">高级</button>
-                <button type="button" role="radio" data-key="FULL" aria-checked="false" data-t="完整">完整</button>
-              </div>
+          <p class="hint" id="listenHint"></p>
+          <div class="ifgrid">
+            <div class="ifbox">
+              <div class="ifh"><b>REST API</b><span class="pst" id="apiPst"></span></div>
+              <p class="cb" data-t="为本机脚本和自动化工具提供版本化控制接口。">为本机脚本和自动化工具提供版本化控制接口。</p>
+              <div class="kv"><span class="l">Base URL</span><span class="v mono" id="apiBase">—</span>
+                <button type="button" class="ib h" data-act="copyApiBase" data-ta="复制 Base URL"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button></div>
+              <div class="kv"><span class="l" data-t="令牌">令牌</span><span class="v mono" id="apiToken">••••••</span>
+                <button type="button" class="ib h" data-act="toggleApiToken" data-ta="显示令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
+                <button type="button" class="ib h" data-act="copyApiToken" data-ta="复制令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button>
+                <button type="button" class="ib h" data-act="rotateApiToken" data-ta="轮换令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></svg></button></div>
             </div>
-            <p class="hint" id="mcpPermHint"></p>
-            <div class="kv"><span class="l" data-t="令牌">令牌</span><span class="v mono" id="mcpToken">••••••</span>
-              <button type="button" class="ib h" data-act="toggleMcpToken" data-ta="显示 MCP 令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
-              <button type="button" class="ib h" data-act="copyMcpToken" data-ta="复制 MCP 令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button>
-              <button type="button" class="ib h" data-act="rotateMcpToken" data-ta="轮换 MCP 令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></svg></button></div>
+            <div class="ifbox">
+              <div class="ifh"><b>MCP</b><span class="pst" id="mcpPst"></span>
+                <button type="button" class="sw" id="mcpSw" role="switch" aria-checked="false" data-ta="启用 MCP"><i></i></button></div>
+              <p class="cb" data-t="向支持 Streamable HTTP 的 MCP 客户端开放 Apace 工具。">向支持 Streamable HTTP 的 MCP 客户端开放 Apace 工具。</p>
+              <div class="kv"><span class="l" data-t="地址">地址</span><span class="v mono" id="mcpUrl">—</span>
+                <button type="button" class="ib h" data-act="copyMcpUrl" data-ta="复制 MCP 地址"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button></div>
+              <div class="kv"><span class="l" data-t="权限级别">权限级别</span>
+                <div class="sg sm" id="mcpPerm" role="radiogroup" data-ta="MCP 权限级别">
+                  <i class="th" aria-hidden="true"></i>
+                  <button type="button" role="radio" data-key="BASIC" aria-checked="true" data-t="基础">基础</button>
+                  <button type="button" role="radio" data-key="ADVANCED" aria-checked="false" data-t="高级">高级</button>
+                  <button type="button" role="radio" data-key="FULL" aria-checked="false" data-t="完整">完整</button>
+                </div>
+              </div>
+              <p class="hint" id="mcpPermHint"></p>
+              <div class="kv"><span class="l" data-t="令牌">令牌</span><span class="v mono" id="mcpToken">••••••</span>
+                <button type="button" class="ib h" data-act="toggleMcpToken" data-ta="显示 MCP 令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
+                <button type="button" class="ib h" data-act="copyMcpToken" data-ta="复制 MCP 令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M9 9h11v11H9zM5 15V4h11"/></svg></button>
+                <button type="button" class="ib h" data-act="rotateMcpToken" data-ta="轮换 MCP 令牌"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></svg></button></div>
+            </div>
           </div>
-        </div>
-        <p class="hint" data-t="REST 与 MCP 默认停用。启用后只接受 Bearer 令牌，并仅监听回环地址。">REST 与 MCP 默认停用。启用后只接受 Bearer 令牌，并仅监听回环地址。</p>
-      </section>
+          <p class="hint" data-t="REST 与 MCP 默认停用。启用后只接受 Bearer 令牌，并仅监听回环地址。">REST 与 MCP 默认停用。启用后只接受 Bearer 令牌，并仅监听回环地址。</p>
+        </div></div>
+      </details>
 
       <!-- Webhook 投递 -->
-      <section class="card in" style="--n:2" aria-labelledby="set-wh">
-        <div class="ctrow">
-          <h2 class="ct" id="set-wh" data-t="Webhook 投递">Webhook 投递</h2>
-          <button type="button" class="sw" id="whSw" role="switch" aria-checked="false" data-ta="Webhook 投递"><i></i></button>
-        </div>
-        <p class="cb" data-t="统一控制所有隧道的出站事件、重试预算、超时和并发数。">统一控制所有隧道的出站事件、重试预算、超时和并发数。</p>
-        <div class="row5">
-          <label class="fld"><span class="lbl" data-t="请求超时（秒）">请求超时（秒）</span><span class="in2"><input id="whTimeout" type="text" inputmode="numeric"></span></label>
-          <label class="fld"><span class="lbl" data-t="最大尝试次数">最大尝试次数</span><span class="in2"><input id="whAttempts" type="text" inputmode="numeric"></span></label>
-          <label class="fld"><span class="lbl" data-t="重试基础延迟（秒）">重试基础延迟（秒）</span><span class="in2"><input id="whRetry" type="text" inputmode="numeric"></span></label>
-          <label class="fld"><span class="lbl" data-t="连续失败后停用">连续失败后停用</span><span class="in2"><input id="whFail" type="text" inputmode="numeric"></span></label>
-          <label class="fld"><span class="lbl" data-t="最大并发数">最大并发数</span><span class="in2"><input id="whConc" type="text" inputmode="numeric"></span></label>
-        </div>
-        <div class="ctrow end">
-          <span class="hint tnum" id="whEvents"></span>
-          <button type="button" class="btn sm pri" data-act="saveWebhookPolicy"><span data-t="保存投递策略">保存投递策略</span></button>
-        </div>
-      </section>
+      <details class="card in fold" style="--n:2">
+        <summary class="fold-summary">
+          <span class="fold-title">
+              <span class="ct" id="set-wh" data-t="Webhook 投递">Webhook 投递</span>
+              <small class="fold-note" data-t="事件、重试、超时和并发数">事件、重试、超时和并发数</small>
+          </span>
+          <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="fold-reveal"><div class="fold-body" id="setWhBody">
+          <div class="kv"><span class="l" data-t="启用">启用</span>
+            <button type="button" class="sw" id="whSw" role="switch" aria-checked="false" data-ta="Webhook 投递"><i></i></button></div>
+          <p class="cb" data-t="统一控制所有隧道的出站事件、重试预算、超时和并发数。">统一控制所有隧道的出站事件、重试预算、超时和并发数。</p>
+          <div class="row5">
+            <label class="fld"><span class="lbl" data-t="请求超时（秒）">请求超时（秒）</span><span class="in2"><input id="whTimeout" type="text" inputmode="numeric"></span></label>
+            <label class="fld"><span class="lbl" data-t="最大尝试次数">最大尝试次数</span><span class="in2"><input id="whAttempts" type="text" inputmode="numeric"></span></label>
+            <label class="fld"><span class="lbl" data-t="重试基础延迟（秒）">重试基础延迟（秒）</span><span class="in2"><input id="whRetry" type="text" inputmode="numeric"></span></label>
+            <label class="fld"><span class="lbl" data-t="连续失败后停用">连续失败后停用</span><span class="in2"><input id="whFail" type="text" inputmode="numeric"></span></label>
+            <label class="fld"><span class="lbl" data-t="最大并发数">最大并发数</span><span class="in2"><input id="whConc" type="text" inputmode="numeric"></span></label>
+          </div>
+          <div class="ctrow end">
+            <span class="hint tnum" id="whEvents"></span>
+            <button type="button" class="btn sm pri" data-act="saveWebhookPolicy"><span data-t="保存投递策略">保存投递策略</span></button>
+          </div>
+        </div></div>
+      </details>
 
       <!-- 本地数据 -->
-      <section class="card in" style="--n:3" aria-labelledby="set-data">
-        <h2 class="ct" id="set-data" data-t="本地数据">本地数据</h2>
-        <p class="cb" data-t="隧道、运行、日志和接口设置都存储在当前设备上。">隧道、运行、日志和接口设置都存储在当前设备上。</p>
-        <div class="bgroup">
-          <button type="button" class="btn sm" data-act="backup"><span data-t="备份数据">备份数据</span></button>
-          <button type="button" class="btn sm" data-act="restorePick"><span data-t="恢复数据">恢复数据</span></button>
-          <input type="file" id="restoreFile" accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3" hidden>
-          <span class="hint" id="dataHint"></span>
-        </div>
-        <div class="kv"><span class="l" data-t="上次使用的地址">上次使用的地址</span><span class="v mono" id="lastLocal">—</span></div>
-        <h3 class="ct2" data-t="静态站点文件">静态站点文件</h3>
-        <div id="siteList" class="sl"></div>
-      </section>
+      <details class="card in fold" style="--n:3">
+        <summary class="fold-summary">
+          <span class="fold-title">
+            <span class="ct" id="set-data" data-t="本地数据">本地数据</span>
+            <small class="fold-note" data-t="备份、恢复和静态站点">备份、恢复和静态站点</small>
+          </span>
+          <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="fold-reveal"><div class="fold-body" id="setDataBody">
+          <p class="cb" data-t="隧道、运行、日志和接口设置都存储在当前设备上。">隧道、运行、日志和接口设置都存储在当前设备上。</p>
+          <div class="bgroup">
+            <button type="button" class="btn sm" data-act="backup"><span data-t="备份数据">备份数据</span></button>
+            <button type="button" class="btn sm" data-act="restorePick"><span data-t="恢复数据">恢复数据</span></button>
+            <input type="file" id="restoreFile" accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3" hidden>
+            <span class="hint" id="dataHint"></span>
+          </div>
+          <div class="kv"><span class="l" data-t="上次使用的地址">上次使用的地址</span><span class="v mono" id="lastLocal">—</span></div>
+          <h3 class="ct2" data-t="静态站点文件">静态站点文件</h3>
+          <div id="siteList" class="sl"></div>
+        </div></div>
+      </details>
 
       <!-- 语言 -->
-      <section class="card in" style="--n:4" aria-labelledby="set-lang">
-        <h2 class="ct" id="set-lang" data-t="界面语言">界面语言</h2>
-        <p class="cb" data-t="在你手动选择前，Apace 会跟随系统语言启动。">在你手动选择前，Apace 会跟随系统语言启动。</p>
-        <div class="sg" id="langSeg" role="radiogroup" data-ta="界面语言">
-          <i class="th" aria-hidden="true"></i>
-          <button type="button" role="radio" data-key="zh-CN" aria-checked="true">简体中文</button>
-          <button type="button" role="radio" data-key="en-US" aria-checked="false">English</button>
-        </div>
-      </section>
+      <details class="card in fold" style="--n:4">
+        <summary class="fold-summary">
+          <span class="fold-title">
+            <span class="ct" id="set-lang" data-t="界面语言">界面语言</span>
+            <small class="fold-note" data-t="跟随系统语言启动">跟随系统语言启动</small>
+          </span>
+          <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="fold-reveal"><div class="fold-body" id="setLangBody">
+          <p class="cb" data-t="在你手动选择前，Apace 会跟随系统语言启动。">在你手动选择前，Apace 会跟随系统语言启动。</p>
+          <div class="fold-controls">
+            <div class="seg glass" id="th" role="radiogroup" data-ta="主题">
+              <i class="th" aria-hidden="true"></i>
+              <button type="button" role="radio" data-k="0" aria-checked="true" data-ta="固定浅色主题"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 4V2M12 22v-2M4 12H2M22 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M17.7 6.3l1.4-1.4M4.9 19.1l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
+              <button type="button" role="radio" data-k="1" aria-checked="false" data-ta="主题跟随系统"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 5h16v11H4zM9 20h6M12 16v4"/></svg></button>
+              <button type="button" role="radio" data-k="2" aria-checked="false" data-ta="固定深色主题"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
+            </div>
+            <div class="sg" id="langSeg" role="radiogroup" data-ta="界面语言">
+              <i class="th" aria-hidden="true"></i>
+              <button type="button" role="radio" data-key="zh-CN" aria-checked="true">简体中文</button>
+              <button type="button" role="radio" data-key="en-US" aria-checked="false">English</button>
+            </div>
+          </div>
+        </div></div>
+      </details>
 
       <!-- 应用 -->
-      <section class="card in" style="--n:5" aria-labelledby="set-app">
-        <h2 class="ct" id="set-app" data-t="应用">应用</h2>
-        <div class="kv"><span class="l" data-t="版本">版本</span><span class="v mono" id="appVersion">—</span></div>
-        <div class="kv"><span class="l" data-t="运行时">运行时</span><span class="v mono" id="appRuntime">—</span></div>
-      </section>
+      <details class="card in fold" style="--n:5">
+        <summary class="fold-summary">
+          <span class="fold-title">
+            <span class="ct" id="set-app" data-t="应用">应用</span>
+            <small class="fold-note" data-t="版本和运行时">版本和运行时</small>
+          </span>
+          <svg class="i d fold-icon" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="fold-reveal"><div class="fold-body" id="setAppBody">
+          <div class="kv"><span class="l" data-t="版本">版本</span><span class="v mono" id="appVersion">—</span></div>
+          <div class="kv"><span class="l" data-t="运行时">运行时</span><span class="v mono" id="appRuntime">—</span></div>
+        </div></div>
+      </details>
     </div>
   </section>
 
   <!-- ───────────────────────────── 控件 / 浮层 ───────────────────────────── -->
-  <div class="ctl">
-    <div class="seg glass" id="th" role="radiogroup" data-ta="主题">
-      <i class="th" aria-hidden="true"></i>
-      <button type="button" role="radio" data-k="0" aria-checked="true" data-ta="固定浅色主题"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 4V2M12 22v-2M4 12H2M22 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M17.7 6.3l1.4-1.4M4.9 19.1l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
-      <button type="button" role="radio" data-k="1" aria-checked="false" data-ta="主题跟随系统"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 5h16v11H4zM9 20h6M12 16v4"/></svg></button>
-      <button type="button" role="radio" data-k="2" aria-checked="false" data-ta="固定深色主题"><svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
-    </div>
-    <button type="button" class="sq glass h" id="langBtn" data-pop="langPop" aria-expanded="false" data-ta="语言">
-      <svg class="i d" viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.4 3 14.6 0 18M12 3c-3 3.4-3 14.6 0 18"/></svg>
-    </button>
-  </div>
-
-  <div class="pop glass" id="langPop" role="menu" aria-labelledby="langBtn">
-    <button type="button" class="mi" role="menuitemradio" data-act="lang" data-key="zh-CN" aria-checked="true">简体中文</button>
-    <button type="button" class="mi" role="menuitemradio" data-act="lang" data-key="en-US" aria-checked="false">English</button>
-  </div>
-
   <div class="sheet-veil" id="sheetVeil" hidden></div>
   <aside id="sheet" class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" inert></aside>
   <div class="confirm-layer" id="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmBody" hidden>
@@ -265,7 +281,7 @@
   <div id="save" class="save glass" inert>
     <div class="save-t"><b id="saveTitle" data-t="监听地址尚未应用">监听地址尚未应用</b><small id="saveSub"></small></div>
     <button type="button" class="btn sm" data-act="resetListen"><span data-t="重置">重置</span></button>
-    <button type="button" class="btn sm pri" data-act="applyListen"><span data-t="保存并应用">保存并应用</span></button>
+    <button type="button" class="btn sm pri" data-act="saveListen"><span data-t="保存">保存</span></button>
     <i class="pg" aria-hidden="true"></i>
   </div>
 
@@ -284,7 +300,6 @@
 <script src="kit/dots.js"></script>
 <script src="kit/theme.js"></script>
 <script src="app/ui.js"></script>
-<script src="app/stage.js"></script>
 <script src="app/start.js"></script>
 </body>
 </html>

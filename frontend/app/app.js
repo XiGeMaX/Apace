@@ -682,17 +682,7 @@
     renderLogs();
     renderSettings();
     renderSites();
-    if (window.STAGE) window.STAGE.sync(stageState());
     rebuildLists = false;
-  }
-
-  function stageState() {
-    var o = { online: 0, err: 0, starting: 0, total: 0 };
-    tunnels.forEach(function (t) {
-      var a = aggregate(t);
-      o.online += a.online; o.err += a.err; o.starting += a.starting; o.total += a.total;
-    });
-    return o;
   }
 
   function applySnapshot(s) {
@@ -813,8 +803,7 @@
     el('fName').focus();
 
     if (el('fSrc')) {
-      var seg = window.UI.Seg(el('fSrc'), function (i) {
-        var v = i === 0 ? 'LOCAL' : 'STATIC';
+      var seg = window.UI.Seg(el('fSrc'), function (v) {
         el('fSrc')._v = v;
         el('fUrlRow').hidden = v === 'STATIC';
         el('fStaticRow').hidden = v !== 'STATIC';
@@ -1370,6 +1359,7 @@
       el('listenHost').value = c.host; el('listenPort').value = c.port;
       syncSaveBar();
     },
+    saveListen: function () { ACT.applyListen(); },
     saveWebhookPolicy: function () {
       var input = {
         timeoutSeconds: parseInt(el('whTimeout').value, 10) || 10,
@@ -1485,8 +1475,7 @@
   /* ══════════════════════════════════════════════════════════ 控件接线 */
   var segLog = null;
 
-  function onMcpPerm(i) {
-    var perm = ['BASIC', 'ADVANCED', 'FULL'][i];
+  function onMcpPerm(perm) {
     var cur = mcpSet ? mcpSet.permission : 'BASIC';
     if (perm === cur) return;
     var enabling = mcpSet && mcpSet.enabled;
@@ -1551,9 +1540,17 @@
     ['listenHost', 'listenPort'].forEach(function (id) { el(id).addEventListener('input', syncSaveBar); });
     el('restoreFile').addEventListener('change', onRestoreFile);
 
-    segLog = window.UI.Seg(el('logLevel'), function (i) { logLevel = ['all', 'info', 'warn', 'error'][i]; renderLogs(); });
+    segLog = window.UI.Seg(el('logLevel'), function (key) { logLevel = key; renderLogs(); });
     segMcp = window.UI.Seg(el('mcpPerm'), onMcpPerm);
-    segLang = window.UI.Seg(el('langSeg'), function (i) { if ((i === 0 ? 'zh-CN' : 'en-US') !== window.I18N.lang) setLang(i === 0 ? 'zh-CN' : 'en-US'); });
+    segLang = window.UI.Seg(el('langSeg'), function (key) { if (key !== window.I18N.lang) setLang(key); });
+    $$('details.fold').forEach(function (d) {
+      window.UI.bindFold(d);
+      d.addEventListener('toggle', function () {
+        if (!d.open) return;
+        if (d.querySelector('#mcpPerm') && segMcp) segMcp.up(true);
+        if (d.querySelector('#langSeg') && segLang) segLang.up(true);
+      });
+    });
 
     swMcp = window.UI.bindSwitch(el('mcpSw'), !!(mcpSet && mcpSet.enabled), onMcpToggle);
     swWh = window.UI.bindSwitch(el('whSw'), !!(whSet && whSet.enabled), onWhToggle);
@@ -1588,8 +1585,6 @@
 
   function onPage(p) {
     page = p;
-    if (p === 0 && window.STAGE) window.STAGE.setActive(true);
-    else if (window.STAGE) window.STAGE.setActive(false);
     if (p === 2) {
       if (segLog) segLog.up(true);                      // 分段滑块量一次（隐藏时量不到）
       if (!selTunnel && tunnels.length) selTunnel = tunnels[0].id;
