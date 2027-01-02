@@ -420,7 +420,8 @@ EOF
 
 	web_stage="$work_dir/web-$goos-$goarch"
 	mkdir -p "$web_stage"
-	cp README.md VERSION "$web_stage/"
+	cp packaging/web/README.md "$web_stage/README.md"
+	cp LICENSE VERSION "$web_stage/"
 	web_binary="$web_stage/apace-web"
 	if [[ "$goos" == "windows" ]]; then
 		web_binary="$web_binary.exe"

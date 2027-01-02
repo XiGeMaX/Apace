@@ -1,6 +1,9 @@
 <div align="center">
-  <img src="brand/logo/exports/app-icons/apace-256.png" alt="Apace" width="88" height="88" />
-  <h1>Apace 快速隧道</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo/exports/identity/apace-lockup-horizontal-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="brand/logo/exports/identity/apace-lockup-horizontal-color.png" />
+    <img src="brand/logo/exports/identity/apace-lockup-horizontal-color.png" alt="Apace 快速隧道" width="360" />
+  </picture>
   <p>把本机 HTTP 服务变成临时公网链接，并确认链接当前是否可用。</p>
   <p>
     <a href="https://github.com/xigemax/apace/releases"><img src="https://img.shields.io/github/v/release/xigemax/apace?display_name=tag&sort=semver&style=flat-square" alt="GitHub Release" /></a>
@@ -8,6 +11,9 @@
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white&style=flat-square" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-314C45?style=flat-square" alt="MCP Streamable HTTP" />
     <img src="https://img.shields.io/badge/license-GPL--3.0--only-blue?style=flat-square" alt="GPL-3.0-only" />
+  </p>
+  <p>
+    <strong>简体中文</strong> · <a href="README.en.md">English</a>
   </p>
   <p>
     <a href="#快速开始">快速开始</a> ·
@@ -64,52 +70,32 @@
 新建 `compose.yaml`：
 
 ```yaml
-name: apace
-
 services:
   apace:
     container_name: apace
     image: ghcr.io/xigemax/apace:latest
     user: "10001:10001"
-    init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     environment:
-      APACE_DATA_DIR: /data
-      APACE_WEB_LISTEN: 0.0.0.0:8080
       TZ: Asia/Shanghai
     volumes:
       - apace-data:/data
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m,mode=1777
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    stop_grace_period: 15s
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/healthz"]
-      interval: 30s
-      timeout: 5s
-      start_period: 10s
-      retries: 5
 
 volumes:
   apace-data:
+    name: apace-data
 ```
 
 ```bash
 docker compose up -d
 ```
 
-打开 `http://127.0.0.1:8080/`。容器内访问宿主机服务使用 `http://host.docker.internal:<端口>`。
+打开 `http://127.0.0.1:8080/`，局域网内可通过 `http://<宿主机 IP>:8080/` 访问。
 
 > [!WARNING]
-> Web 控制台没有登录。示例仅绑定 `127.0.0.1`；需要局域网或公网访问时，放到防火墙或认证反向代理之后。
+> Web 控制台没有登录。默认对局域网开放，请仅在可信网络中使用；需要公网访问时，放到带认证的反向代理之后。
 
 ### 无头客户端
 

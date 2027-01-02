@@ -167,6 +167,7 @@ jobs:
             tar -xzf "$web_package" -C "$web_dir"
             test -x "$web_dir/apace-web"
             test -f "$web_dir/README.md"
+            test -f "$web_dir/LICENSE"
             test -f "$web_dir/VERSION"
             file_output="$(file "$web_dir/apace-web")"
             grep -q 'Mach-O' <<<"$file_output"
@@ -249,6 +250,7 @@ jobs:
             tar -xzf "$web_package" -C "$web_dir"
             test -s "$web_dir/apace-web.exe"
             test -f "$web_dir/README.md"
+            test -f "$web_dir/LICENSE"
             test -f "$web_dir/VERSION"
             go run scripts/verify_windows_exe.go "$web_dir/apace-web.exe" "$arch" --headless
             rm -rf "$web_dir"
@@ -366,6 +368,7 @@ jobs:
           tar -xzf "$web_package" -C "$web_dir"
           test -x "$web_dir/apace-web"
           test -f "$web_dir/README.md"
+          test -f "$web_dir/LICENSE"
           test -f "$web_dir/VERSION"
           version_output="$("$web_dir/apace-web" --version)"
           grep -q "^apace-web ${version}" <<<"$version_output"
