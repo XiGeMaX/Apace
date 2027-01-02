@@ -60,10 +60,6 @@ Temporary tunnels have no SLA; when a link fails, rely on health status and run 
 
 ![Settings](docs/screenshots/settings.png)
 
-### QR code
-
-<p align="center"><img src="docs/screenshots/qr.png" alt="QR code" width="460" /></p>
-
 ## Quick start
 
 ### Docker

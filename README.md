@@ -60,10 +60,6 @@
 
 ![设置](docs/screenshots/settings.png)
 
-### 二维码
-
-<p align="center"><img src="docs/screenshots/qr.png" alt="二维码" width="460" /></p>
-
 ## 快速开始
 
 ### Docker

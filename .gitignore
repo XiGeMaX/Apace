@@ -15,4 +15,5 @@ frontend/.vite/
 *.db-wal
 *.log
 coverage.out
+store-screenshots/
 
